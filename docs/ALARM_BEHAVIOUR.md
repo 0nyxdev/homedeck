@@ -15,7 +15,7 @@ Source of truth: `app/src/main/java/com/homedeck/alarm/AlarmEvaluator.kt`. Pure 
 | Stale after | 20 min |
 | Snooze: urgent low / low / high / stale | 15 / 10 / 30 / 15 min |
 
-`Settings` and `AlarmSettings` agree on these defaults. **Known gap:** `SettingsRepository` still reads a missing stored high threshold as 180 mg/dL and a missing stale limit as 15 min. Reconcile those fallbacks. Users must set medical thresholds explicitly; the app should not silently impose them.
+`Settings`, `AlarmSettings` and the `SettingsRepository` fallbacks all use these defaults.
 
 Validation: `thresholdsConsistent()` requires urgent low < low < high, hysteresis >= 0, stale > 0.
 

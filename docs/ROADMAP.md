@@ -54,7 +54,6 @@ Last reviewed at commit `0c1d9dd` (app wiring). Test status is from reading the 
 
 ## Known inconsistencies
 
-- [ ] `SettingsRepository` reads a missing high threshold as 180 mg/dL and a missing stale limit as 15 min, while the `Settings` and `AlarmSettings` defaults are 250 mg/dL and 20 min. Reconcile the fallbacks.
 - [ ] Alarm evaluator does not reject future-dated readings as stale (see `docs/ALARM_BEHAVIOUR.md`).
 - [ ] Android backup not disabled (see `docs/SECURITY.md`).
 

@@ -46,8 +46,8 @@ class SettingsRepository(context: Context) {
             nightBrightness = p[NIGHT_BRIGHTNESS] ?: 5,
             urgentLowMgDl = p[URGENT_LOW] ?: 55,
             lowMgDl = p[LOW] ?: 70,
-            highMgDl = p[HIGH] ?: 180,
-            staleMinutes = p[STALE] ?: 15,
+            highMgDl = p[HIGH] ?: 250,
+            staleMinutes = p[STALE] ?: 20,
             alarmEnabled = p[ALARM_ENABLED] ?: true,
         )
     }

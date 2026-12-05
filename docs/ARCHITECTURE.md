@@ -44,6 +44,6 @@ HomeDeckApp: glucose.state + settings + 30 s tick
 
 ## Known inconsistencies
 
-- Default thresholds: `Settings` and `AlarmSettings` default to 250 mg/dL high and 20 min stale, but `SettingsRepository` reads a missing stored value as 180 mg/dL and 15 min. The fallbacks in `SettingsRepository` still need reconciling.
+- Default thresholds: 250 mg/dL high and 20 min stale, consistent across `Settings`, `AlarmSettings` and `SettingsRepository`.
 - Glucose database and DataStore are not excluded from Android backup (`allowBackup` not set in the manifest; default is true at targetSdk 30).
 - Evaluator does not reject future-dated readings as stale (see `docs/ALARM_BEHAVIOUR.md`).
