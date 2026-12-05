@@ -1,5 +1,6 @@
 package com.homedeck.alarm
 
+import android.util.Log
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -270,6 +271,14 @@ object AlarmController {
             .setFullScreenIntent(pending, true)
             .build()
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        // Android only promotes a full-screen intent to an activity when the device is locked/screen off;
+        // while HomeDeck (the home app) is in use it degrades to a heads-up. Launch directly as well:
+        // the home app is always allowed to start activities. The notification stays as the fallback.
+        try {
+            context.startActivity(intent)
+        } catch (e: RuntimeException) {
+            Log.w("AlarmController", "Direct alarm launch failed; relying on full-screen notification", e)
+        }
     }
 
     fun titleFor(type: AlarmType): String = when (type) {
