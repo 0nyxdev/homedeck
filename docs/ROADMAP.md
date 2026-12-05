@@ -8,6 +8,8 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 
 ## Done (code exists and unit-tested)
 
+- [x] Distinct missing-data and connection warnings, repeat reminders and a bounded persistent monitoring audit. See [alarm behavior](ALARM_BEHAVIOUR.md#monitoring-interruptions).
+
 - [x] Glucose unit conversion (mmol/L <-> mg/dL) - `AlarmEvaluatorTest.unitConversion`
 - [x] Alarm threshold evaluation (urgent low, low, high, boundaries) - `AlarmEvaluatorTest`
 - [x] Alarm prioritisation and urgent-low pre-emption of low - `AlarmEvaluatorTest`

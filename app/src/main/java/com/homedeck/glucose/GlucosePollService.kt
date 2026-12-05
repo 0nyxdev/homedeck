@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.SystemClock
 import com.homedeck.diagnostics.DiagLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -93,11 +94,11 @@ class GlucosePollService : Service() {
             } catch (e: LibreLinkUpException.RateLimited) {
                 failures++
                 waitMs = e.retryAfterSeconds?.times(1000) ?: backoffMs(failures)
-                rateLimitedUntil = System.currentTimeMillis() + waitMs
+                rateLimitedUntil = SystemClock.elapsedRealtime() + waitMs
             } catch (e: Exception) {
                 failures++
                 waitMs = backoffMs(failures)
-                DiagLog.log("poll", "failed (${failures}x): ${e.message ?: e::class.simpleName}")
+                DiagLog.log("poll", "failed (${failures}x): ${repo.state.value.failure?.name ?: "UNKNOWN"}")
             }
             _health.value = PollHealth(
                 consecutiveFailures = failures,
@@ -109,13 +110,13 @@ class GlucosePollService : Service() {
 
     /** Sleeps [waitMs], returning early only when a network wake is allowed by [shouldPollEarly]. */
     private suspend fun waitOrWake(waitMs: Long, failures: Int, rateLimitedUntil: Long) {
-        val deadline = System.currentTimeMillis() + waitMs
+        val deadline = SystemClock.elapsedRealtime() + waitMs
         while (true) {
-            val remaining = deadline - System.currentTimeMillis()
+            val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) return
             // withTimeoutOrNull yields null on timer expiry, Unit when a network wake arrives.
             withTimeoutOrNull(remaining) { wake.receive() } ?: return
-            if (shouldPollEarly(failures, System.currentTimeMillis(), rateLimitedUntil)) return
+            if (shouldPollEarly(failures, SystemClock.elapsedRealtime(), rateLimitedUntil)) return
         }
     }
 
@@ -160,6 +161,7 @@ class GlucosePollService : Service() {
                     dao = HomeDeckDatabase.create(context.applicationContext).glucoseDao(),
                     credentials = { credentialsProvider?.invoke() },
                     preferredPatientId = { preferredPatientIdProvider?.invoke() },
+                    elapsedClock = SystemClock::elapsedRealtime,
                 ).also { repo = it }
             }
 

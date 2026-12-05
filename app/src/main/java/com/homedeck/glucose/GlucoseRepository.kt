@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.withLock
 
 const val STALE_AFTER_MINUTES = 15L
 const val DELAYED_AFTER_MINUTES = 5L
-private const val FUTURE_TOLERANCE_MINUTES = 5L
+internal const val FUTURE_TOLERANCE_MILLIS = 5 * 60_000L
 private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 private const val RENEW_MARGIN_MILLIS = 60_000L
 
@@ -28,14 +28,17 @@ data class GlucoseState(
     val notConfigured: Boolean = false,
     /** True while demo mode is on. UI must label every value shown from this state as simulated. */
     val demo: Boolean = false,
+    val failure: MonitoringIssue? = null,
+    val failureSinceElapsedMillis: Long? = null,
+    val lastNewReadingMillis: Long? = null,
 ) {
     /** Minutes since the measurement (not the fetch). Null when there is no reading. */
     fun ageMinutes(nowMillis: Long): Long? =
         latest?.let { (nowMillis - it.timestampMillis) / 60_000 }
 
     fun isStale(nowMillis: Long, thresholdMinutes: Long = STALE_AFTER_MINUTES): Boolean {
-        val age = ageMinutes(nowMillis) ?: return true
-        return age > thresholdMinutes || age < -FUTURE_TOLERANCE_MINUTES
+        val timestamp = latest?.timestampMillis ?: return true
+        return nowMillis - timestamp !in -FUTURE_TOLERANCE_MILLIS..thresholdMinutes * 60_000
     }
 
     /** Calculated mg/dL per minute from the last two readings. Null when unknown or the gap is over 15 min. */
@@ -71,6 +74,7 @@ class GlucoseRepository(
     /** Selected person (LibreLinkUp patientId), or null for the first connection. */
     private val preferredPatientId: suspend () -> String? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
+    private val elapsedClock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     /** Retention for real and demo history, set from settings. */
     @Volatile
@@ -100,14 +104,23 @@ class GlucoseRepository(
     suspend fun poll(): GlucoseReading? = mutex.withLock {
         if (demoMode) return null
         try {
-            if (!hydrated) hydrate()
-            val readings = fetch()
+            val preferred = preferredPatientId()
+            if (!hydrated) hydrate(preferred)
+            val current = _state.value
+            if (preferred != null && current.latest?.connectionId != null && current.latest.connectionId != preferred) {
+                _state.value = GlucoseState()
+            }
+            if (preferred != null && session?.patientId != preferred) session = null
+            val readings = fetch(preferred)
+            if (preferred != preferredPatientId()) return null
             val newest = store(readings, ReadingSource.LIBRE_LINK_UP, clock())
             _state.value = _state.value.copy(
                 lastSuccessMillis = clock(),
                 error = null,
                 authRequired = false,
                 notConfigured = false,
+                failure = null,
+                failureSinceElapsedMillis = null,
             )
             newest
         } catch (e: CancellationException) {
@@ -117,6 +130,15 @@ class GlucoseRepository(
                 error = (e as? LibreLinkUpException)?.message ?: "Connection problem, will retry",
                 authRequired = e is LibreLinkUpException.InvalidCredentials,
                 notConfigured = e is LibreLinkUpException.NotConfigured,
+                failure = when (e) {
+                    is LibreLinkUpException.NotConfigured -> null
+                    is LibreLinkUpException.InvalidCredentials, is LibreLinkUpException.TermsNotAccepted,
+                    is LibreLinkUpException.SessionExpired -> MonitoringIssue.AUTHENTICATION
+                    is LibreLinkUpException.NoConnections -> MonitoringIssue.NO_SHARED_SOURCE
+                    is LibreLinkUpException.RateLimited -> MonitoringIssue.RATE_LIMITED
+                    else -> MonitoringIssue.REQUEST_FAILED
+                },
+                failureSinceElapsedMillis = _state.value.failureSinceElapsedMillis ?: elapsedClock(),
             )
             throw e
         }
@@ -126,10 +148,14 @@ class GlucoseRepository(
     suspend fun deleteAll() = mutex.withLock {
         dao.deleteAll()
         session = null
+        _state.value = GlucoseState(demo = demoMode)
     }
 
-    /** Drop the cached session, e.g. after the credentials were changed. */
-    suspend fun forgetSession() = mutex.withLock { session = null }
+    /** Drop the session and any live reading when changing the account or selected person. */
+    suspend fun forgetSession() = mutex.withLock {
+        session = null
+        if (!demoMode) _state.value = GlucoseState()
+    }
 
     /** Switches to demo mode: clears old demo rows and the real state. Real polls become no-ops. */
     suspend fun enterDemo() = mutex.withLock {
@@ -154,36 +180,46 @@ class GlucoseRepository(
     }
 
     /** Seeds the state from the newest stored real reading, so the UI is not empty after a restart. */
-    private suspend fun hydrate() {
+    private suspend fun hydrate(preferred: String?) {
         hydrated = true
-        val recent = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 2).map { it.toReading() }
+        val recent = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 2, preferred).map { it.toReading() }
         if (recent.isNotEmpty()) _state.value = merge(_state.value, recent)
     }
 
     /** Upserts, prunes, and folds the readings into state. Returns the newest of [readings]. */
     private suspend fun store(readings: List<GlucoseReading>, source: ReadingSource, now: Long): GlucoseReading? {
-        val rows = readings.map { it.copy(source = source, receivedAt = it.receivedAt ?: now) }
+        val current = _state.value
+        val rows = readings
+            .filter { it.timestampMillis <= now + FUTURE_TOLERANCE_MILLIS }
+            .associateBy { it.timestampMillis }.values
+            .map { it.copy(source = source, receivedAt = it.receivedAt ?: now) }
         dao.upsert(rows.map { it.toEntity() })
         dao.pruneOlderThan(now - historyRetentionDays * DAY_MILLIS)
-        _state.value = merge(_state.value, rows)
+        val merged = merge(current, rows)
+        val newest = merged.latest
+        _state.value = if (newest != null && (current.latest == null ||
+                newest.connectionId != current.latest.connectionId || newest.timestampMillis > current.latest.timestampMillis)
+        ) merged.copy(lastNewReadingMillis = now) else merged
         return rows.maxByOrNull { it.timestampMillis }
     }
 
-    /** Keeps the two newest distinct readings. Existing state wins on a timestamp tie. */
+    /** Keeps the two newest distinct readings. Incoming corrections win on a timestamp tie. */
     private fun merge(current: GlucoseState, incoming: List<GlucoseReading>): GlucoseState {
-        val newest = (listOfNotNull(current.latest, current.previous) + incoming)
+        val connection = incoming.firstOrNull()?.connectionId ?: current.latest?.connectionId
+        val newest = (incoming + listOfNotNull(current.latest, current.previous))
+            .filter { it.connectionId == connection }
             .distinctBy { it.timestampMillis }
             .sortedByDescending { it.timestampMillis }
         return current.copy(latest = newest.getOrNull(0), previous = newest.getOrNull(1))
     }
 
-    private suspend fun fetch(): List<GlucoseReading> {
+    private suspend fun fetch(preferred: String?): List<GlucoseReading> {
         val creds = credentials() ?: throw LibreLinkUpException.NotConfigured()
         return try {
-            graphFor(activeSession(creds))
+            graphFor(activeSession(creds), preferred)
         } catch (e: LibreLinkUpException.SessionExpired) {
             session = null
-            graphFor(activeSession(creds))
+            graphFor(activeSession(creds), preferred)
         }
     }
 
@@ -192,11 +228,14 @@ class GlucoseRepository(
         return client.login(creds).also { session = it }
     }
 
-    private suspend fun graphFor(current: LibreLinkUpSession): List<GlucoseReading> {
+    private suspend fun graphFor(current: LibreLinkUpSession, preferred: String?): List<GlucoseReading> {
         val patientId = current.patientId
-            ?: chooseConnection(client.connections(current), preferredPatientId())?.patientId
+            ?: chooseConnection(client.connections(current), preferred)?.patientId
             ?: throw LibreLinkUpException.NoConnections()
         session = current.copy(patientId = patientId)
+        if (_state.value.latest?.connectionId?.let { it != patientId } == true) {
+            _state.value = GlucoseState()
+        }
         return client.graph(current, patientId).map { it.copy(connectionId = patientId) }
     }
 }

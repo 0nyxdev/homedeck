@@ -11,8 +11,8 @@ interface GlucoseDao {
     @Upsert
     suspend fun upsert(readings: List<GlucoseEntity>)
 
-    @Query("SELECT * FROM glucose WHERE source = :source ORDER BY timestamp DESC LIMIT :limit")
-    suspend fun recent(source: String, limit: Int): List<GlucoseEntity>
+    @Query("SELECT * FROM glucose WHERE source = :source AND (:connectionId IS NULL OR connectionId = :connectionId) ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun recent(source: String, limit: Int, connectionId: String? = null): List<GlucoseEntity>
 
     @Query("SELECT * FROM glucose WHERE source = :source AND timestamp BETWEEN :fromMillis AND :toMillis ORDER BY timestamp ASC")
     fun range(fromMillis: Long, toMillis: Long, source: String): Flow<List<GlucoseEntity>>

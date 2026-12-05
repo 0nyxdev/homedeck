@@ -82,6 +82,8 @@ internal fun diagnosticRows(
         "App heap" to facts.appHeap,
         "Last successful request" to (glucose.lastSuccessMillis?.let { durationText(nowMillis - it) + " ago" } ?: "never"),
         "Last poll result" to lastPoll,
+        "Last new measurement received" to (glucose.lastNewReadingMillis?.let { durationText(nowMillis - it) + " ago" } ?: "unknown"),
+        "Monitoring warning" to (alarm.display.monitoringIssue?.title ?: "none"),
         "Consecutive failures" to poll.consecutiveFailures.toString(),
         "Next poll" to (poll.nextAttemptAtMillis?.let { "in " + durationText(it - nowMillis) } ?: "not scheduled"),
         "Start refused by OS" to poll.startRefused.toString(),
@@ -90,6 +92,7 @@ internal fun diagnosticRows(
         "Alarm sounding" to (alarm.sounding?.name ?: "silent"),
         "Alarms acknowledged" to alarm.state.acknowledged.joinToString().ifEmpty { "none" },
         "Alarm playback failed" to alarm.playbackFailed.toString(),
+        "Alarm audio muted" to alarm.audioMuted.toString(),
     )
 }
 
@@ -158,7 +161,7 @@ fun DiagnosticsScreen(
             }
             Button(
                 onClick = {
-                    val report = diagnosticsReport(rows, DiagLog.lines())
+                    val report = diagnosticsReport(rows, DiagLog.lines() + MonitoringAudit(context).lines())
                     context.getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("HomeDeck diagnostics", report))
                 },

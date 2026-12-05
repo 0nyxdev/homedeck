@@ -13,8 +13,8 @@ class FakeGlucoseDao : GlucoseDao {
         readings.forEach { rows[it.timestamp to it.source] = it }
     }
 
-    override suspend fun recent(source: String, limit: Int): List<GlucoseEntity> =
-        rows.values.filter { it.source == source }.sortedByDescending { it.timestamp }.take(limit)
+    override suspend fun recent(source: String, limit: Int, connectionId: String?): List<GlucoseEntity> =
+        rows.values.filter { it.source == source && (connectionId == null || it.connectionId == connectionId) }.sortedByDescending { it.timestamp }.take(limit)
 
     override fun range(fromMillis: Long, toMillis: Long, source: String): Flow<List<GlucoseEntity>> =
         flowOf(rows.values.filter { it.source == source && it.timestamp in fromMillis..toMillis }.sortedBy { it.timestamp })

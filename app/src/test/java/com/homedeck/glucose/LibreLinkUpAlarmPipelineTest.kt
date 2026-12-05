@@ -74,6 +74,43 @@ class LibreLinkUpAlarmPipelineTest {
         }
     }
 
+    @Test
+    fun correctedMeasurementAndChangedFollowerReplaceLiveReading() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val now = Instant.parse("2026-12-05T09:31:00Z").toEpochMilli()
+            var selected = "fixture-patient-1"
+            val repo = GlucoseRepository(
+                client = LibreLinkUpClient(baseUrl = server.url("/").toString().trimEnd('/')),
+                dao = FakeGlucoseDao(),
+                credentials = { LibreLinkUpCredentials("follower@example.test", "synthetic-password") },
+                preferredPatientId = { selected },
+                clock = { now },
+            )
+            val graph = fixtureText("graph.json")
+            server.enqueue(fixture("login_ok.json"))
+            server.enqueue(fixture("connections_multi.json"))
+            server.enqueue(fixture("graph.json"))
+            repo.poll()
+
+            val firstArrival = repo.state.value.lastNewReadingMillis
+            server.enqueue(MockResponse().setBody(graph.replaceFirst("104.0", "52.0")))
+            repo.poll()
+            assertEquals(52.0, repo.state.value.latest!!.mgdl, 0.0)
+            assertEquals(firstArrival, repo.state.value.lastNewReadingMillis)
+
+            selected = "fixture-patient-2"
+            server.enqueue(fixture("login_ok.json"))
+            server.enqueue(fixture("connections_multi.json"))
+            server.enqueue(MockResponse().setBody(graph
+                .replace("fixture-patient-1", selected)
+                .replace("9:30:00 AM", "9:29:00 AM")))
+            repo.poll()
+            assertEquals(selected, repo.state.value.latest!!.connectionId)
+            assertEquals(selected, repo.state.value.previous!!.connectionId)
+        }
+    }
+
     private fun fixture(name: String) = MockResponse().setBody(fixtureText(name))
 
     private fun fixtureText(name: String): String =

@@ -1,6 +1,9 @@
 package com.homedeck
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.os.SystemClock
+import com.homedeck.diagnostics.MonitoringAudit
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmSettings
 import com.homedeck.alarm.AlarmType
@@ -12,7 +15,9 @@ import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseRepository
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.LibreLinkUpCredentials
+import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.glucose.Trend
+import com.homedeck.glucose.monitoringIssue
 import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
@@ -45,6 +50,11 @@ class HomeDeckApp : Application() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val processStartMillis = System.currentTimeMillis()
+    private val monitoringAudit by lazy { MonitoringAudit(this) }
+    private var offlineSince: Long? = null
+    private var monitoringSince: Long? = null
+    private var awaitingFirstAlarmInput = true
+    private var alarmSource: Pair<Boolean, String>? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -56,7 +66,7 @@ class HomeDeckApp : Application() {
             settingsRepo.settings.first().lluPatientId.ifBlank { null }
         }
         scope.launch {
-            if (settingsRepo.lluCredentials() != null) GlucosePollService.start(this@HomeDeckApp)
+            if (settingsRepo.settings.first().lluEmailPresent) GlucosePollService.start(this@HomeDeckApp)
         }
         bridgeGlucoseToAlarms()
         runWebDashboard()
@@ -108,7 +118,10 @@ class HomeDeckApp : Application() {
             "LibreLinkUp: demo mode is on, real connection not tested"
         } else {
             runCatching { glucose.poll() }.fold(
-                onSuccess = { if (it == null) "LibreLinkUp: connected, no readings yet" else "LibreLinkUp: connected, reading received" },
+                onSuccess = {
+                    GlucosePollService.start(this)
+                    if (it == null) "LibreLinkUp: connected, no readings yet" else "LibreLinkUp: connected, reading received"
+                },
                 onFailure = { "LibreLinkUp: ${it.message ?: "failed"}" },
             )
         }
@@ -132,19 +145,51 @@ class HomeDeckApp : Application() {
                 delay(30_000L)
             }
         }
-        combine(glucose.state, settingsRepo.settings, ticks) { state, settings, _ -> state to settings }
-            .onEach { (state, settings) ->
+        combine(glucose.state, settingsRepo.settings, GlucosePollService.health, ticks) { state, settings, poll, _ ->
+            Triple(state, settings, poll.startRefused)
+        }
+            .onEach { (state, settings, startRefused) ->
                 GlucosePollService.setPollIntervalMs(settings.pollIntervalSeconds * 1000L)
                 glucose.historyRetentionDays = settings.historyRetentionDays
-                applyAlarms(state, settings)
+                applyAlarms(state, settings, startRefused)
             }
             .launchIn(scope)
     }
 
-    private suspend fun applyAlarms(state: GlucoseState, settings: Settings) {
-        val reading = state.latest?.let { AlarmReading(it.timestampMillis, it.mgdl.roundToInt()) }
-        // Alarms need a finished onboarding (no silent treatment thresholds) and a source: real credentials or demo.
-        val configured = settings.onboardingComplete && (state.demo || settingsRepo.lluCredentials() != null)
+    private suspend fun applyAlarms(state: GlucoseState, settings: Settings, startRefused: Boolean) {
+        val now = System.currentTimeMillis()
+        val elapsed = SystemClock.elapsedRealtime()
+        val selected = settings.lluPatientId
+        val latest = state.latest?.takeIf { state.demo || selected.isBlank() || it.connectionId == selected }
+        val reading = latest?.let { AlarmReading(it.timestampMillis, it.mgdl.roundToInt()) }
+        val configured = settings.onboardingComplete && (state.demo || settings.lluEmailPresent)
+        val offline = configured && !state.demo &&
+            getSystemService(ConnectivityManager::class.java).activeNetwork == null
+        offlineSince = if (offline) offlineSince ?: elapsed else null
+        monitoringSince = if (configured) monitoringSince ?: elapsed else null
+        val monitoringStarted = now - (elapsed - (monitoringSince ?: elapsed))
+        val issue = if (configured) state.copy(latest = latest).monitoringIssue(
+            nowMillis = now,
+            elapsedMillis = elapsed,
+            offlineSince = offlineSince,
+            monitoringStartedMillis = monitoringStarted,
+            staleMinutes = settings.staleMinutes,
+            startRefused = startRefused,
+            credentialsUnavailable = !state.demo && state.notConfigured,
+        ) else null
+        if (!state.demo) {
+            monitoringAudit.record(
+                issue = issue ?: if (offline) MonitoringIssue.OFFLINE else state.failure,
+                configured = configured,
+                receiving = state.lastSuccessMillis != null && latest != null,
+                now = now,
+            )
+        }
+        if (awaitingFirstAlarmInput && configured && !state.demo && reading == null && issue == null) return
+        awaitingFirstAlarmInput = false
+        val source = state.demo to (latest?.connectionId ?: selected)
+        val sourceChanged = alarmSource != null && alarmSource != source
+        alarmSource = source
         val thresholds = AlarmSettings(
             enabled = settings.alarmEnabled,
             urgentLowMgdl = settings.urgentLowMgDl,
@@ -153,7 +198,8 @@ class HomeDeckApp : Application() {
             hysteresisMgdl = settings.hysteresisMgDl,
             staleMinutes = settings.staleMinutes,
             glucoseConfigured = configured,
-            monitoringStartedMillis = processStartMillis,
+            monitoringStartedMillis = monitoringStarted,
+            monitoringInterrupted = issue != null,
             snoozeMinutes = AlarmType.entries.associateWith { settings.alarmSnoozeMinutes },
         )
         // Inconsistent thresholds (e.g. low above high) fall back to the defaults rather than silencing alarms.
@@ -162,14 +208,17 @@ class HomeDeckApp : Application() {
         val display = AlarmController.Display(
             mmol = settings.units == GlucoseUnit.MMOL,
             brightness = settings.alarmBrightnessPercent / 100f,
-            trend = trendLabel(state.latest?.trend),
-            trendDirection = state.latest?.trend,
+            trend = trendLabel(latest?.trend),
+            trendDirection = latest?.trend,
+            monitoringIssue = issue,
         )
         AlarmController.update(
             reading,
             alarmSettings,
             volumePercent = settings.alarmVolumePercent,
+            nowMillis = now,
             display = display,
+            resetEpisode = sourceChanged,
         )
     }
 

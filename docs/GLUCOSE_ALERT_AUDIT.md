@@ -2,6 +2,12 @@
 
 Audited production code at `f1d7698` on an Android 11 x86_64 emulator configured to 960 × 480 at 160 dpi. All measurements and follower responses were synthetic. HomeDeck provides supplementary alerts. Keep the primary glucose monitor and its official alarms active.
 
+## Follow-up hardening
+
+The follow-up adds cause-specific monitoring warnings, bounded dismissals, a persistent monitoring transition log, and regression coverage for corrected readings and selected follower changes. The original findings below describe the audited baseline. See [current alarm behavior](ALARM_BEHAVIOUR.md#monitoring-interruptions) and the [opt-in Android disconnect test](../app/src/androidTest/java/com/homedeck/glucose/MonitoringDisconnectTest.kt).
+
+Follow-up verification passed 187 JVM tests and 20 Android 11 emulator tests with the network test enabled. The emulator lost both Wi-Fi and mobile data, showed an offline warning, and recorded it in the audit. After network restoration, the warning changed to missing data until a reading was available. The separate mock HTTP pipeline verified provider recovery and urgent-low alerting on new data.
+
 ## Findings
 
 | Priority | Finding | Evidence |

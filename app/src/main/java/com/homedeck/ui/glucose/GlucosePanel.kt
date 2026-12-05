@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.glucose.FreshnessState
+import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.glucose.GlucoseEntity
 import com.homedeck.glucose.GlucoseReading
 import com.homedeck.glucose.GlucoseRepository
@@ -120,6 +121,7 @@ fun GlucosePanel(
     glucose: GlucoseState,
     settings: Settings,
     modifier: Modifier = Modifier,
+    monitoringIssue: MonitoringIssue? = null,
 ) {
     val p = LocalPalette.current
     val now by rememberNowMillis()
@@ -134,7 +136,7 @@ fun GlucosePanel(
     val age = glucose.ageMinutes(now)
     val band = current?.let { bandOf(it.mgdl, settings.lowMgDl, settings.highMgDl) }
     val valueColor by animateColorAsState(band?.let { bandColor(it, p) } ?: p.muted, tween(600), label = "value")
-    val message = when (freshness) {
+    val message = monitoringIssue?.title ?: when (freshness) {
         FreshnessState.Live -> null
         FreshnessState.Delayed -> "Latest reading is $age min old"
         FreshnessState.Stale -> "Last reading $age min ago · not current"

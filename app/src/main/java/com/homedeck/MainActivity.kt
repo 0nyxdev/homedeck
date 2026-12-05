@@ -274,12 +274,14 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         glucose = glucose,
                         onGlucoseTap = { goTo(PAGE_GLUCOSE) },
                         onLongPress = { settingsOpen = true },
+                        monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         modifier = Modifier.fillMaxSize(),
                     )
                     PAGE_GLUCOSE -> GlucosePanel(
                         repo = app.glucose,
                         glucose = glucose,
                         settings = settings,
+                        monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         modifier = Modifier.fillMaxSize(),
                     )
                     else -> DeckPage(app, onNavigate = { goTo(it) })

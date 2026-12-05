@@ -137,7 +137,8 @@ private fun AlarmScreen(
         modifier = Modifier.fillMaxSize().background(Color.Black),
     ) {
         Text(
-            text = if (test) "TEST - ${AlarmController.titleFor(type)}" else AlarmController.titleFor(type),
+            text = if (test) "TEST - ${AlarmController.titleFor(type)}"
+                else AlarmController.titleFor(type, display.monitoringIssue),
             color = if (test || type == AlarmType.STALE) Color.Black else Color.White,
             fontSize = 30.sp,
             fontWeight = FontWeight.Black,
@@ -200,9 +201,16 @@ private fun AlarmScreen(
                     )
                 }
 
-                if (status.playbackFailed) {
+                if (!test && type == AlarmType.STALE) {
+                    display.monitoringIssue?.let {
+                        Text(it.detail, color = Color.White, fontSize = 22.sp, textAlign = TextAlign.Center)
+                    }
+                }
+
+                if (status.playbackFailed || status.audioMuted) {
                     Text(
-                        text = "Alarm sound could not play. Check device sound settings.",
+                        text = if (status.audioMuted) "Alarm audio is muted. Check volume and Do Not Disturb."
+                        else "Alarm sound could not play. Check device sound settings.",
                         color = Color.Yellow,
                         fontSize = 18.sp,
                         textAlign = TextAlign.Center,

@@ -1,6 +1,7 @@
 package com.homedeck.alarm
 
 import android.util.Log
+import com.homedeck.glucose.MonitoringIssue
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,6 +15,7 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +39,7 @@ object AlarmController {
         val brightness: Float = 1f,
         val trend: String? = null,
         val trendDirection: com.homedeck.glucose.Trend? = null,
+        val monitoringIssue: MonitoringIssue? = null,
     )
 
     data class Status(
@@ -44,6 +47,7 @@ object AlarmController {
         val sounding: AlarmType? = null,
         val reading: GlucoseReading? = null,
         val playbackFailed: Boolean = false,
+        val audioMuted: Boolean = false,
         val display: Display = Display(),
     )
 
@@ -65,17 +69,22 @@ object AlarmController {
     private var state = AlarmState()
     private var track: AudioTrack? = null
     private var playingType: AlarmType? = null
+    private var lastPlaybackAttempt = 0L
+    private var restoredDeadlinesPending = true
     private var testing = false
     private var activityVisible = false
     private var soundStartedAt = 0L
+    private val snoozeEpoch = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+    private fun snoozeNow() = snoozeEpoch + SystemClock.elapsedRealtime()
     private var wakeLock: PowerManager.WakeLock? = null
     private var focusRequest: AudioFocusRequest? = null
+    private var priorAlarmVolume: Int? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private val ramp = object : Runnable {
         override fun run() {
             if (track == null) return
-            track?.setVolume(AlarmTones.escalatedVolume(System.currentTimeMillis() - soundStartedAt, ceiling()))
+            track?.setVolume(AlarmTones.escalatedVolume(SystemClock.elapsedRealtime() - soundStartedAt, ceiling()))
             handler.postDelayed(this, RAMP_STEP_MILLIS)
         }
     }
@@ -112,25 +121,38 @@ object AlarmController {
         volumePercent: Int = 100,
         nowMillis: Long = System.currentTimeMillis(),
         display: Display = this.display,
+        resetEpisode: Boolean = false,
     ) {
+        if (resetEpisode) state = AlarmState()
         this.settings = settings
         this.volumePercent = volumePercent.coerceIn(0, 100)
         this.display = display
         lastReading = reading
-        apply(AlarmEvaluator.evaluate(reading, nowMillis, settings, state))
+        val snoozeTime = snoozeNow()
+        if (restoredDeadlinesPending) {
+            restoredDeadlinesPending = false
+            val invalid = state.snoozedUntil.filter { (type, deadline) ->
+                val maxMillis = if (type == AlarmType.URGENT_LOW) {
+                    AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES * MINUTE_MILLIS
+                } else settings.snoozeMillis(type)
+                deadline > snoozeTime + maxMillis
+            }.keys
+            state = state.copy(acknowledged = state.acknowledged - invalid, snoozedUntil = state.snoozedUntil - invalid)
+        }
+        apply(AlarmEvaluator.evaluate(reading, nowMillis, settings, state, snoozeTime))
     }
 
     @Synchronized
     fun acknowledge(type: AlarmType) {
         state = state.acknowledge(type)
-        apply(AlarmEvaluator.evaluate(lastReading, System.currentTimeMillis(), settings, state))
+        apply(AlarmEvaluator.evaluate(lastReading, System.currentTimeMillis(), settings, state, snoozeNow()))
     }
 
     @Synchronized
     fun snooze(type: AlarmType) {
-        val now = System.currentTimeMillis()
-        state = state.snooze(type, now, settings)
-        apply(AlarmEvaluator.evaluate(lastReading, now, settings, state))
+        val snoozeTime = snoozeNow()
+        state = state.snooze(type, snoozeTime, settings)
+        apply(AlarmEvaluator.evaluate(lastReading, System.currentTimeMillis(), settings, state, snoozeTime))
     }
 
     /**
@@ -145,7 +167,7 @@ object AlarmController {
         val started = startSound(type, escalate = false)
         testing = true
         handler.postDelayed(endTest, TEST_MILLIS)
-        _status.value = Status(state, type, lastReading, playbackFailed = !started, display = display)
+        _status.value = Status(state, type, lastReading, playbackFailed = !started, audioMuted = audioMuted(), display = display)
         context.startActivity(alarmIntent(context, type, test = true))
     }
 
@@ -185,22 +207,31 @@ object AlarmController {
             stopSound()
             val failed = !startSound(sound, escalate = true)
             playingType = sound
-            _status.value = Status(state, sound, lastReading, playbackFailed = failed, display = display)
+            _status.value = Status(state, sound, lastReading, playbackFailed = failed, audioMuted = audioMuted(), display = display)
             if (context != null) postFullScreenNotification(context, sound)
         } else {
-            _status.value = _status.value.copy(state = state, sounding = sound, reading = lastReading, display = display)
+            val failed = _status.value.playbackFailed
+            val retry = failed && SystemClock.elapsedRealtime() - lastPlaybackAttempt >= 30_000
+            val playbackFailed = if (retry) !startSound(sound, escalate = true) else failed
+            playingType = sound
+            _status.value = Status(state, sound, lastReading, playbackFailed, audioMuted(), display)
         }
     }
 
     private fun ceiling(): Float = volumePercent / 100f
 
+    private fun audioMuted(): Boolean = volumePercent == 0 ||
+        appContext?.getSystemService(AudioManager::class.java)?.isStreamMute(AudioManager.STREAM_ALARM) == true
+
     private fun startSound(type: AlarmType, escalate: Boolean): Boolean {
         val context = appContext ?: return false
-        requestFocus(context)
-        acquireWakeLock(context)
+        lastPlaybackAttempt = SystemClock.elapsedRealtime()
         return try {
+            requestFocus(context)
+            acquireWakeLock(context)
             // A muted system alarm stream would silence everything; loudness is governed by the track volume below.
             (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).let { am ->
+                priorAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
                 am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
             }
             val samples = AlarmTones.samples(type)
@@ -216,13 +247,13 @@ object AlarmController {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .setBufferSizeInBytes(samples.size * 2)
                 .build()
-            t.write(samples, 0, samples.size)
-            t.setLoopPoints(0, samples.size, -1)
+            track = t
+            check(t.write(samples, 0, samples.size) == samples.size)
+            check(t.setLoopPoints(0, samples.size, -1) == AudioTrack.SUCCESS)
             // Never above the configured ceiling; escalation starts quiet and climbs to it.
             t.setVolume(if (escalate) AlarmTones.escalatedVolume(0, ceiling()) else ceiling())
             t.play()
-            track = t
-            soundStartedAt = System.currentTimeMillis()
+            soundStartedAt = SystemClock.elapsedRealtime()
             if (escalate) handler.postDelayed(ramp, RAMP_STEP_MILLIS)
             true
         } catch (e: Exception) {
@@ -247,6 +278,16 @@ object AlarmController {
         focusRequest = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
+        priorAlarmVolume?.let { prior ->
+            val audio = appContext?.getSystemService(AudioManager::class.java)
+            if (audio != null) runCatching {
+                val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+                if (current == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) && current != prior) {
+                    audio.setStreamVolume(AudioManager.STREAM_ALARM, prior, 0)
+                }
+            }
+        }
+        priorAlarmVolume = null
     }
 
     private fun alarmAttributes(): AudioAttributes = AudioAttributes.Builder()
@@ -301,7 +342,7 @@ object AlarmController {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(titleFor(type))
+            .setContentTitle(titleFor(type, display.monitoringIssue))
             .setContentText("Open HomeDeck to acknowledge or snooze")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -313,11 +354,11 @@ object AlarmController {
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
-    fun titleFor(type: AlarmType): String = when (type) {
+    fun titleFor(type: AlarmType, issue: MonitoringIssue? = null): String = when (type) {
         AlarmType.URGENT_LOW -> "URGENT LOW glucose"
         AlarmType.LOW -> "Low glucose"
         AlarmType.HIGH -> "High glucose"
-        AlarmType.STALE -> "No recent glucose data"
+        AlarmType.STALE -> (issue ?: MonitoringIssue.MISSING_DATA).title
     }
 }
 

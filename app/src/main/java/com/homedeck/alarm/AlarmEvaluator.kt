@@ -1,12 +1,13 @@
 package com.homedeck.alarm
 
+import com.homedeck.glucose.FUTURE_TOLERANCE_MILLIS
 import kotlin.math.roundToInt
 
 /** Supplementary glucose alarms. Not a certified medical device. */
 
 const val MGDL_PER_MMOL = 18.0182
 
-/** Declaration order is priority order: earlier = higher priority. */
+/** Declaration order ranks glucose thresholds. Monitoring interruptions yield to fresh threshold alarms. */
 enum class AlarmType { URGENT_LOW, LOW, STALE, HIGH }
 
 object GlucoseUnits {
@@ -30,6 +31,7 @@ data class AlarmSettings(
      * so a cold start or first poll does not alarm. Zero means no grace.
      */
     val monitoringStartedMillis: Long = 0L,
+    val monitoringInterrupted: Boolean = false,
     /** Snooze length per type. Urgent low is capped at [URGENT_LOW_SNOOZE_CAP_MINUTES] regardless. */
     val snoozeMinutes: Map<AlarmType, Int> = mapOf(
         AlarmType.URGENT_LOW to 15,
@@ -88,17 +90,20 @@ object AlarmEvaluator {
         nowMillis: Long,
         settings: AlarmSettings,
         state: AlarmState,
+        snoozeNowMillis: Long = nowMillis,
     ): AlarmEvaluation {
         if (!settings.glucoseConfigured) return AlarmEvaluation(AlarmState(), null)
 
         // Expired snoozes drop their acknowledgement so the alarm re-fires if still active.
-        val expired = state.snoozedUntil.filterValues { it <= nowMillis }.keys
+        val expired = state.snoozedUntil.filterValues { it <= snoozeNowMillis }.keys
         val acknowledged = state.acknowledged - expired
         // Urgent low can never be silenced indefinitely: a dismissal becomes a capped snooze.
-        val snoozes = (state.snoozedUntil - expired).let {
-            if (AlarmType.URGENT_LOW in acknowledged && AlarmType.URGENT_LOW !in it) {
-                it + (AlarmType.URGENT_LOW to nowMillis + AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES * MINUTE_MILLIS)
-            } else it
+        val snoozes = (state.snoozedUntil - expired).toMutableMap()
+        if (AlarmType.URGENT_LOW in acknowledged && AlarmType.URGENT_LOW !in snoozes) {
+            snoozes[AlarmType.URGENT_LOW] = snoozeNowMillis + AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES * MINUTE_MILLIS
+        }
+        if (AlarmType.STALE in acknowledged && AlarmType.STALE !in snoozes) {
+            snoozes[AlarmType.STALE] = snoozeNowMillis + settings.snoozeMillis(AlarmType.STALE)
         }
 
         val h = settings.hysteresisMgdl
@@ -111,9 +116,10 @@ object AlarmEvaluator {
             (nowMillis - reading.timestampMillis) in -FUTURE_TOLERANCE_MILLIS..staleLimitMillis
         // No reading yet: STALE waits out a grace period from monitoring start. A reading that is present but old is stale at once.
         val graceOver = reading != null || nowMillis - settings.monitoringStartedMillis >= staleLimitMillis
-        if (!fresh) {
-            if (settings.enabled && graceOver) raised += AlarmType.STALE
-        } else {
+        if (settings.enabled && (settings.monitoringInterrupted || (!fresh && graceOver))) {
+            raised += AlarmType.STALE
+        }
+        if (fresh) {
             val v = reading.mgdl
             // Urgent low cannot be disabled.
             if (v <= settings.urgentLowMgdl || (AlarmType.URGENT_LOW in wasActive && v < settings.urgentLowMgdl + h)) {
@@ -140,11 +146,12 @@ object AlarmEvaluator {
 
         // Urgent low pre-empts low: low is subsumed while urgent low is active.
         val candidates = AlarmType.entries.filter { it in raised && !(it == AlarmType.LOW && AlarmType.URGENT_LOW in raised) }
-        val sound = candidates.firstOrNull { it !in next.acknowledged }
+        // A fresh threshold breach gets first use of the audio channel.
+        val sound = candidates.firstOrNull { it != AlarmType.STALE && it !in next.acknowledged }
+            ?: AlarmType.STALE.takeIf { it in candidates && it !in next.acknowledged }
 
         return AlarmEvaluation(next, sound)
     }
 }
 
 internal const val MINUTE_MILLIS = 60_000L
-private const val FUTURE_TOLERANCE_MILLIS = 5 * MINUTE_MILLIS

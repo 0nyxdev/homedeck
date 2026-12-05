@@ -21,12 +21,12 @@ Validation: `thresholdsConsistent()` requires urgent low < low < high, hysteresi
 
 ## Alarm types and priority
 
-Declaration order is priority: **URGENT_LOW > LOW > STALE > HIGH**.
+Alarm audio priority is **URGENT_LOW > LOW > HIGH > STALE**.
 
 - URGENT_LOW: reading <= urgent-low threshold. Cannot be disabled.
 - LOW: reading <= low threshold. Suppressed while URGENT_LOW is active.
 - HIGH: reading >= high threshold. Only when alarms are enabled.
-- STALE: no reading, or the latest reading is older than the stale limit. Only when alarms are enabled.
+- STALE: missing data or a monitoring interruption. Only when alarms are enabled.
 
 Only one sound plays: the highest-priority active type that is not acknowledged.
 
@@ -45,24 +45,27 @@ A condition raised stays raised until the value moves back past the threshold by
 - **Urgent low cap:** urgent-low snooze is capped at 15 min regardless of configuration. If urgent low is acknowledged without a snooze, it gets a 15 min snooze. It cannot be silenced indefinitely.
 - When a condition resolves, its acknowledgement and snooze are forgotten.
 
-## Stale data
+## Monitoring interruptions
 
-- Stale is raised when there is no reading or the reading age exceeds `staleMinutes`.
-- A stale historical reading never raises LOW or HIGH.
-- Known gap: a reading timestamped in the future is treated as fresh by the evaluator (`nowMillis - timestamp` is negative and passes the check). `GlucoseState` in the repository does reject clearly future timestamps, but the evaluator does not. Fix before relying on it.
+- No reading after startup grace, or a reading older than the configured limit, triggers a missing-data warning. A successful poll of an unchanged reading does not reset its measurement age.
+- No Android default network and repeated LibreLinkUp request failures warn after the shorter of two minutes and the configured stale limit. The app evaluates the deadline on its 30-second tick. If data is already stale, it shows the known cause immediately.
+- Rejected sign-in, unavailable sharing, and a foreground service start refused by Android warn as soon as detected. Rate limiting has its own warning and respects the provider's retry deadline.
+- Fresh glucose threshold alarms have audio priority. A stale reading cannot trigger a glucose threshold alarm.
+- Snooze and Dismiss silence the warning for the configured snooze interval. The reason stays visible on the clock and glucose pages while the issue persists. Restoring network connectivity can change the warning to missing data until a fresh reading arrives.
+- Open Diagnostics from Settings to see the current warning, the last successful poll and the last new measurement received. The copied report includes the last 100 on-device monitoring transitions across restarts. Entries contain timestamps and fixed state names, with no glucose values, credentials, or follower IDs.
+- Demo mode uses simulated measurement freshness without real network warnings or persistent audit entries.
 
 ## Playback (`AlarmController`)
 
-- Sound: the device's default alarm ringtone (`RingtoneManager.TYPE_ALARM`), looping, `USAGE_ALARM`. Bundled sounds are not implemented.
-- Volume: sets the alarm stream to the configured percentage of its maximum. Check on device that this never exceeds the user's intent (UNVERIFIED).
+- Sound: distinct looping PCM tones on an Android `USAGE_ALARM` track.
+- Volume: temporarily raises the device alarm stream and applies the configured ceiling to the app track. Cleanup restores the previous stream level if it is still at the level HomeDeck set.
 - Partial wake lock held while sounding, auto-released after 10 min.
 - Full-screen notification (`AlarmActivity`) when a sound starts. Playback failure is reported in status (`playbackFailed`).
-- Do Not Disturb and muted-audio bypass are **not** verified. Do not assume alarms sound through DND.
+- Android Total Silence muted the emulator alarm stream. The alarm screen flags a muted stream or zero app alarm volume. Physical speaker audibility remains unverified.
 
 ## Driving and state
 
 - `HomeDeckApp` calls `AlarmController.update()` on every glucose state or settings change and every 30 s, so staleness fires without a new reading.
-- Alarm state (acknowledge, snooze) is in memory only. A process restart clears it. Persistence is on the roadmap.
+- Acknowledgements and snooze deadlines are persisted. Snooze duration uses elapsed time within a running process. On startup, a restored deadline beyond the allowed remaining duration is discarded.
 - Snooze and acknowledge from `AlarmActivity` are wired through `AlarmController`; the activity is not yet verified on device.
-- No demo-mode alarm labelling.
 - UNVERIFIED on device: speaker audibility, screen wake, screen-off behaviour, reboot recovery, and Do Not Disturb interaction (OUTSTANDING).

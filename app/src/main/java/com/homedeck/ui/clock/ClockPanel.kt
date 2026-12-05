@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.glucose.GlucoseState
+import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.settings.Settings
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.formatGlucose
@@ -41,6 +42,7 @@ fun ClockPanel(
     onGlucoseTap: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
+    monitoringIssue: MonitoringIssue? = null,
 ) {
     val p = LocalPalette.current
     val nowMs by rememberNowMillis(if (settings.clockShowSeconds) 1_000L else 60_000L)
@@ -83,7 +85,14 @@ fun ClockPanel(
             Text(text = date, color = p.muted, fontSize = 30.sp)
         }
 
-        if (settings.clockShowGlucose) {
+        if (monitoringIssue != null) {
+            Text(
+                text = monitoringIssue.title,
+                color = p.warn,
+                fontSize = 20.sp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).clickable(onClick = onGlucoseTap),
+            )
+        } else if (settings.clockShowGlucose) {
             GlucoseIndicator(settings, glucose, nowMs, onGlucoseTap, Modifier.align(Alignment.BottomEnd))
         }
     }
