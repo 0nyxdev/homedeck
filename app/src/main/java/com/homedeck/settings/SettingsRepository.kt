@@ -20,6 +20,9 @@ internal val Context.homeDeckStore: DataStore<Preferences> by preferencesDataSto
 enum class GlucoseUnit { MG_DL, MMOL }
 enum class Panel { CLOCK, GLUCOSE, DECK }
 enum class ThemeMode { AUTO, DAY, NIGHT }
+
+/** Night look: the normal range colours dimmed (default, readable), or all-red for dark adaptation. */
+enum class NightStyle { DIM_COLOUR, RED }
 enum class ClockFont { SANS, SERIF, MONO }
 
 /** Inclusive ranges enforced by [Settings.validationError] and clamped on load. */
@@ -62,6 +65,11 @@ data class Settings(
     val showPageIndicators: Boolean = true,
     val animationsEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.AUTO,
+    val nightStyle: NightStyle = NightStyle.DIM_COLOUR,
+    /** LAN web dashboard. Off by default; [webToken] is the access code the browser must send. */
+    val webEnabled: Boolean = false,
+    val webPort: Int = 8080,
+    val webToken: String = "",
     val defaultPanel: Panel = Panel.CLOCK,
     val enabledPanels: Set<Panel> = Panel.entries.toSet(),
     val panelOrder: List<Panel> = listOf(Panel.CLOCK, Panel.GLUCOSE, Panel.DECK),
@@ -117,6 +125,7 @@ fun Settings.validationError(): String? = when {
     hysteresisMgDl !in SettingsLimits.HYSTERESIS_MGDL -> "Hysteresis must be 0-30 mg/dL"
     nightDimStartHour !in SettingsLimits.HOURS || nightDimEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
     nightBrightness !in SettingsLimits.PERCENT -> "Night brightness must be 0-100"
+    webEnabled && webPort !in 1024..65535 -> "Web port must be 1024-65535"
     dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
         "Brightness must be 1-100"
     alarmVolumePercent !in SettingsLimits.PERCENT -> "Alarm volume must be 0-100"
@@ -156,6 +165,10 @@ class SettingsRepository(context: Context) {
             it[PAGE_INDICATORS] = s.showPageIndicators
             it[ANIMATIONS] = s.animationsEnabled
             it[THEME] = s.themeMode.name
+            it[NIGHT_STYLE] = s.nightStyle.name
+            it[WEB_ENABLED] = s.webEnabled
+            it[WEB_PORT] = s.webPort
+            it[WEB_TOKEN] = s.webToken
             it[DEFAULT_PANEL] = s.defaultPanel.name
             it[ENABLED_PANELS] = s.enabledPanels.toList().encodePanels()
             it[PANEL_ORDER] = s.panelOrder.encodePanels()
@@ -234,6 +247,10 @@ class SettingsRepository(context: Context) {
             showPageIndicators = this[PAGE_INDICATORS] ?: d.showPageIndicators,
             animationsEnabled = this[ANIMATIONS] ?: d.animationsEnabled,
             themeMode = enumOr(this[THEME], d.themeMode),
+            nightStyle = enumOr(this[NIGHT_STYLE], d.nightStyle),
+            webEnabled = this[WEB_ENABLED] ?: d.webEnabled,
+            webPort = this[WEB_PORT]?.takeIf { it in 1024..65535 } ?: d.webPort,
+            webToken = this[WEB_TOKEN] ?: d.webToken,
             defaultPanel = enumOr(this[DEFAULT_PANEL], d.defaultPanel),
             enabledPanels = decodePanels(this[ENABLED_PANELS])?.toSet() ?: d.enabledPanels,
             panelOrder = decodePanels(this[PANEL_ORDER])
@@ -281,6 +298,10 @@ class SettingsRepository(context: Context) {
         val PAGE_INDICATORS = booleanPreferencesKey("show_page_indicators")
         val ANIMATIONS = booleanPreferencesKey("animations_enabled")
         val THEME = stringPreferencesKey("theme_mode")
+        val NIGHT_STYLE = stringPreferencesKey("night_style")
+        val WEB_ENABLED = booleanPreferencesKey("web_enabled")
+        val WEB_PORT = intPreferencesKey("web_port")
+        val WEB_TOKEN = stringPreferencesKey("web_token")
         val DEFAULT_PANEL = stringPreferencesKey("default_panel")
         val ENABLED_PANELS = stringPreferencesKey("enabled_panels")
         val PANEL_ORDER = stringPreferencesKey("panel_order")

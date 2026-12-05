@@ -96,3 +96,11 @@ The script:
 4. Stops the recording and copies the PNGs and `tour.mp4` into `docs/media/`, replacing the previous files.
 
 PNGs are read from the app's private files directory with `run-as`, because adb cannot read the app's external storage on this device. That is why the capture needs the debuggable build. Set `ADB=` if adb is not at `C:/Android/Sdk/platform-tools/adb.exe`, and `HOMEDECK_JAVA_HOME=` if JDK 21 is elsewhere.
+
+## Web dashboard (PC browser)
+
+Captured by `scripts/capture-media.sh` with headless Edge through `adb forward tcp:18080 tcp:8080`, using demo data.
+
+| Glucose | Deck | Settings |
+|---|---|---|
+| ![](media/web-glucose.png) | ![](media/web-deck.png) | ![](media/web-settings.png) |

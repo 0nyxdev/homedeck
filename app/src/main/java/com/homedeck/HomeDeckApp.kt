@@ -5,6 +5,7 @@ import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmSettings
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.GlucoseReading as AlarmReading
+import com.homedeck.deck.ActionRunner
 import com.homedeck.deck.DeckRepository
 import com.homedeck.deck.HomeAssistantClient
 import com.homedeck.glucose.GlucosePollService
@@ -15,12 +16,19 @@ import com.homedeck.glucose.Trend
 import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
+import com.homedeck.settings.exportJson
+import com.homedeck.settings.importJson
+import com.homedeck.web.WebApi
+import com.homedeck.web.WebDeps
+import com.homedeck.web.WebServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
@@ -51,6 +59,40 @@ class HomeDeckApp : Application() {
             if (settingsRepo.lluCredentials() != null) GlucosePollService.start(this@HomeDeckApp)
         }
         bridgeGlucoseToAlarms()
+        runWebDashboard()
+    }
+
+    /** Starts, restarts or stops the LAN dashboard whenever its settings change. */
+    private fun runWebDashboard() {
+        val api = WebApi(
+            WebDeps(
+                settings = { settingsRepo.settings.first() },
+                glucose = { glucose.state.value },
+                history = { from -> glucose.history(from, Long.MAX_VALUE).first() },
+                buttons = { deckRepo.buttons.first() },
+                exportConfig = { exportJson(settingsRepo.settings.first(), deckRepo.buttons.first()) },
+                importConfig = { importJson(it, settingsRepo.settings.first()) },
+                saveConfig = { settingsRepo.save(it.settings); deckRepo.save(it.deckButtons) },
+                press = { ActionRunner(haConfig = { haConfig() }, ha = ha).run(it) },
+                page = { assets.open("web/index.html").use { it.readBytes() } },
+            ),
+        )
+        var server: WebServer? = null
+        settingsRepo.settings
+            .map { s -> if (s.webEnabled && s.webToken.isNotEmpty()) s.webPort else null }
+            .distinctUntilChanged()
+            .onEach { port ->
+                server?.stop()
+                server = port?.let { p ->
+                    try {
+                        WebServer(p, api::handle).also { it.start(scope) }
+                    } catch (e: java.io.IOException) {
+                        android.util.Log.w("HomeDeckApp", "Web dashboard could not bind port $p", e)
+                        null
+                    }
+                }
+            }
+            .launchIn(scope)
     }
 
     /** Home Assistant (base URL, token) or null when either is not configured. */

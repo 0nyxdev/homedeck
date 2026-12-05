@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HomeDeck</title>
+<style>
+  :root {
+    --bg: #0b0c0e; --surface: #141518; --surface-2: #1b1d21; --line: rgba(255,255,255,.07);
+    --text: #f2f3f5; --muted: #8b8f96; --ok: #4ade80; --high: #fbbf24; --low: #f87171;
+    --radius: 18px;
+    font-family: Inter, "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .brand { font-weight: 600; letter-spacing: -.01em; font-size: 18px; }
+  .brand span { color: var(--muted); font-weight: 400; }
+  nav { display: flex; gap: 4px; background: var(--surface); padding: 4px; border-radius: 999px; }
+  nav button, .seg button {
+    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 500;
+    padding: 8px 16px; border-radius: 999px; cursor: pointer; transition: background .2s, color .2s;
+  }
+  nav button.on, .seg button.on { background: var(--surface-2); color: var(--text); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .hero { display: grid; grid-template-columns: 320px 1fr; gap: 0; height: max(440px, calc(100vh - 128px)); }
+  .reading { padding: 28px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  .pills { display: flex; gap: 8px; align-items: center; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; padding: 5px 11px; border-radius: 999px; }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.outline { border: 1px solid rgba(139,143,150,.45); color: var(--muted); font-size: 11px; letter-spacing: .12em; }
+  .value-row { display: flex; align-items: center; gap: 14px; margin-top: auto; }
+  .value { font-size: 96px; font-weight: 600; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; transition: color .5s; }
+  .trend { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; transition: transform .6s cubic-bezier(.3,1.4,.5,1); }
+  .unit { color: var(--muted); font-size: 22px; margin-top: 6px; }
+  .delta { margin-top: 18px; font-size: 22px; font-weight: 500; }
+  .delta small, .age { color: var(--muted); font-size: 15px; font-weight: 400; }
+  .warn { color: var(--high); font-size: 14px; margin-top: 6px; }
+  .tir { margin-top: auto; padding-top: 24px; }
+  .tir b { font-size: 22px; } .tir small { color: var(--muted); font-size: 14px; }
+  .bar { display: flex; gap: 3px; height: 8px; margin-top: 10px; border-radius: 99px; overflow: hidden; background: var(--surface-2); }
+  .bar > div { height: 100%; border-radius: 99px; transition: flex-grow .6s; }
+  .chart { padding: 20px 20px 14px; display: flex; flex-direction: column; }
+  .chart-head { display: flex; justify-content: flex-end; }
+  .seg { display: inline-flex; background: var(--surface-2); border-radius: 999px; padding: 3px; }
+  #svg { width: 100%; flex: 1; min-height: 300px; display: block; }
+  .tip { position: absolute; pointer-events: none; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 600;
+         padding: 6px 12px; border-radius: 999px; transform: translate(-50%, -140%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  section { display: none; } section.on { display: block; }
+  h2 { font-size: 15px; font-weight: 600; color: var(--muted); margin: 28px 4px 12px; letter-spacing: .02em; }
+  .deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .tile { aspect-ratio: 1.25; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
+          font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 8px; transition: transform .12s, background .2s; position: relative; }
+  .tile:hover { background: var(--surface-2); } .tile:active { transform: scale(.97); }
+  .tile:disabled { opacity: .4; cursor: not-allowed; }
+  .tile small { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .tile.ok { box-shadow: inset 0 0 0 2px var(--ok); } .tile.fail { box-shadow: inset 0 0 0 2px var(--low); }
+  .form { padding: 8px 24px 24px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row label { font-size: 15px; } .row label small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, #8b8f96 50%), linear-gradient(135deg, #8b8f96 50%, transparent 50%);
+    background-position: calc(100% - 18px) 55%, calc(100% - 13px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  input[type=text], input[type=number], select {
+    background-color: var(--surface-2); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 15px;
+    padding: 9px 12px; border-radius: 10px; width: 220px; }
+  input:focus, select:focus { outline: 2px solid rgba(74,222,128,.5); outline-offset: 1px; }
+  .switch { width: 44px; height: 26px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); position: relative; cursor: pointer; transition: background .2s; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .2s, background .2s; }
+  .switch.on { background: rgba(74,222,128,.25); } .switch.on::after { transform: translateX(18px); background: var(--ok); }
+  .actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 24px; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--surface); border-radius: 0 0 var(--radius) var(--radius); }
+  .btn { border: 0; border-radius: 999px; font: inherit; font-weight: 600; font-size: 14px; padding: 10px 20px; cursor: pointer; }
+  .btn.primary { background: var(--text); color: var(--bg); } .btn.ghost { background: var(--surface-2); color: var(--text); }
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; background: var(--text); color: var(--bg);
+           padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; transition: .25s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .login { position: fixed; inset: 0; background: var(--bg); display: none; place-items: center; }
+  .login.show { display: grid; }
+  .login .card { padding: 36px; width: min(380px, 92vw); text-align: center; }
+  .login input { width: 100%; text-align: center; letter-spacing: .25em; font-size: 22px; font-family: ui-monospace, Consolas, monospace; margin: 18px 0 14px; text-transform: uppercase; }
+  .login p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 8px 0 0; }
+  .err { color: var(--low); font-size: 14px; min-height: 20px; }
+  .note { color: var(--muted); font-size: 13px; padding: 0 4px; }
+  @media (max-width: 760px) {
+    .hero { grid-template-columns: 1fr; height: auto; } .reading { border-right: 0; border-bottom: 1px solid var(--line); }
+    .value { font-size: 72px; } input[type=text], input[type=number], select { width: 150px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">HomeDeck <span id="where"></span></div>
+    <nav>
+      <button data-tab="glucose" class="on">Glucose</button>
+      <button data-tab="deck">Deck</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+  </header>
+
+  <section id="glucose" class="on">
+    <div class="card hero">
+      <div class="reading">
+        <div class="pills"><span class="pill" id="status"><i></i><span>––</span></span><span class="pill outline" id="demo" hidden>DEMO</span></div>
+        <div class="value-row">
+          <div class="value" id="value">––</div>
+          <div class="trend" id="trend"><svg width="26" height="26" viewBox="0 0 26 26" fill="none"><path d="M4 13h17M14 6l7 7-7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        </div>
+        <div class="unit" id="unit"></div>
+        <div class="delta" id="delta"></div>
+        <div class="age" id="age"></div>
+        <div class="warn" id="warn"></div>
+        <div class="tir"><b id="tirPct">––</b> <small id="tirLabel">in range</small><div class="bar" id="tirBar"></div></div>
+      </div>
+      <div class="chart">
+        <div class="chart-head"><div class="seg" id="ranges"></div></div>
+        <div style="position:relative;flex:1;display:flex"><svg id="svg"></svg><div class="tip" id="tip" hidden></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="deck">
+    <h2>Deck</h2>
+    <div class="deck" id="tiles"></div>
+    <p class="note">Buttons that act on the screen itself (open an app, brightness, pages) only work on the device.</p>
+  </section>
+
+  <section id="settings">
+    <h2>Settings</h2>
+    <div class="card"><div class="form" id="form"></div>
+      <div class="actions"><button class="btn ghost" id="reload">Discard</button><button class="btn primary" id="save">Save</button></div>
+    </div>
+    <p class="note">Sign-in details (LibreLinkUp, Home Assistant token) can only be changed on the device.</p>
+  </section>
+</div>
+
+<div class="login" id="login"><div class="card">
+  <div class="brand">HomeDeck</div>
+  <p>Enter the access code shown on the device under Settings → Web dashboard.</p>
+  <input id="code" autocomplete="off" spellcheck="false" maxlength="16">
+  <div class="err" id="loginErr"></div>
+  <button class="btn primary" id="go" style="width:100%">Connect</button>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const MMOL = 18.0182;
+const C = { ok: "#4ade80", high: "#fbbf24", low: "#f87171", muted: "#8b8f96" };
+const HOURS = [1, 3, 6, 12, 24];
+let hours = +(localStorage.getItem("hd.hours") || 3), state = null, history = [], config = null, timer = null;
+let token = null;
+try { token = localStorage.getItem("hd.token"); } catch (e) {}
+$("where").textContent = "· " + location.host;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + token } });
+  if (r.status === 401) { showLogin("That code didn't work."); throw new Error("auth"); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || ("HTTP " + r.status));
+  return body;
+}
+function showLogin(msg) { $("login").classList.add("show"); $("loginErr").textContent = msg || ""; $("code").focus(); }
+$("go").onclick = async () => {
+  token = $("code").value.trim().toUpperCase();
+  try { await api("/api/state"); localStorage.setItem("hd.token", token); $("login").classList.remove("show"); start(); } catch (e) {
+    if (e.message !== "auth") $("loginErr").textContent = e.message;
+  }
+};
+$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").click(); });
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 2200); }
+
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === b.dataset.tab));
+  if (b.dataset.tab === "deck") loadDeck();
+  if (b.dataset.tab === "settings") loadConfig();
+});
+
+// ---------- Glucose ----------
+const mmol = () => state && state.units === "mmol";
+const fmt = (mgdl) => mmol() ? (mgdl / MMOL).toFixed(1) : Math.round(mgdl).toString();
+const targetHigh = () => Math.min(state.high, 180);
+const band = (v) => v < state.low ? "low" : v > targetHigh() ? "high" : "ok";
+
+$("ranges").innerHTML = HOURS.map((h) => `<button data-h="${h}">${h}h</button>`).join("");
+$("ranges").onclick = (e) => { const h = +e.target.dataset.h; if (!h) return; hours = h; localStorage.setItem("hd.hours", h); refresh(); };
+
+async function refresh() {
+  try {
+    [state, history] = await Promise.all([api("/api/state"), api("/api/history?hours=" + hours)]);
+    render();
+  } catch (e) { if (e.message !== "auth") $("warn").textContent = "Can't reach the device: " + e.message; }
+}
+
+function render() {
+  const s = state, l = s.latest, current = l && (s.freshness === "Live" || s.freshness === "Delayed");
+  const col = current ? C[band(l.mgdl)] : C.muted;
+  const word = !l ? "No data" : !current ? "Stale" : l.mgdl < s.urgentLow ? "Urgent low" : band(l.mgdl) === "low" ? "Low" : band(l.mgdl) === "high" ? "High" : "In range";
+  $("status").style.color = col; $("status").style.background = col + "24"; $("status").lastChild.textContent = word;
+  $("demo").hidden = !s.demo;
+  $("value").textContent = current ? fmt(l.mgdl) : "––"; $("value").style.color = col;
+  const angle = { FALLING_QUICKLY: 90, FALLING: 45, STABLE: 0, RISING: -45, RISING_QUICKLY: -90 }[l && l.trend];
+  const t = $("trend"); t.style.visibility = current && angle !== undefined ? "visible" : "hidden";
+  t.style.color = col; t.style.background = col + "29"; t.style.transform = `rotate(${angle || 0}deg)`;
+  $("unit").textContent = mmol() ? "mmol/L" : "mg/dL";
+  if (current && s.deltaPerMinute != null) {
+    const d = s.deltaPerMinute * 5, v = mmol() ? (d / MMOL).toFixed(1) : Math.round(d).toString();
+    $("delta").innerHTML = `${+v > 0 ? "+" : +v < 0 ? "−" : ""}${v.replace("-", "")} <small>per 5 min</small>`;
+  } else $("delta").textContent = "";
+  const age = l ? Math.round((Date.now() - l.t) / 60000) : null;
+  $("age").textContent = age == null ? "" : age <= 0 ? "Updated just now" : `Updated ${age} min ago`;
+  $("warn").textContent = s.error || (l && !current ? "This reading is not current." : "");
+  const vals = history.map((p) => p[1]);
+  if (vals.length) {
+    const below = vals.filter((v) => v < s.low).length / vals.length, above = vals.filter((v) => v > targetHigh()).length / vals.length;
+    const inr = 1 - below - above;
+    $("tirPct").textContent = Math.round(inr * 100) + "%"; $("tirLabel").textContent = `in range · ${hours}h`;
+    $("tirBar").innerHTML = [[below, C.low], [inr, C.ok], [above, C.high]].filter((x) => x[0] > 0)
+      .map(([f, c]) => `<div style="flex-grow:${f};background:${c}"></div>`).join("");
+  }
+  document.querySelectorAll("#ranges button").forEach((b) => b.classList.toggle("on", +b.dataset.h === hours));
+  drawChart();
+}
+
+function niceStep(span) {
+  const steps = mmol() ? [1, 2, 3, 4, 5].map((x) => x * MMOL) : [25, 50, 100];
+  return steps.find((s) => span / s <= 5) || steps[steps.length - 1];
+}
+
+function drawChart() {
+  const svg = $("svg"), W = svg.clientWidth || 800, H = svg.clientHeight || 340;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const L = 44, R = 12, T = 12, B = 28, now = Date.now(), from = now - hours * 3600e3;
+  const pts = history.filter((p) => p[0] >= from);
+  if (!pts.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" fill="${C.muted}" text-anchor="middle" font-size="14">No readings in this window</text>`; return; }
+  // Fit the data with a 7 mmol/L minimum span (same rule as the device).
+  let lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
+  const mid = (lo + hi) / 2, half = Math.max(hi - lo, 126) / 2 * 1.24;
+  lo = Math.max(mid - half, 36); hi = Math.max(mid + half, lo + 126);
+  const x = (t) => L + (t - from) / (now - from) * (W - L - R), y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+  let out = "";
+  const step = niceStep(hi - lo);
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    out += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.06)"/>`;
+    out += `<text x="${L - 10}" y="${y(v) + 4}" fill="${C.muted}" font-size="12" text-anchor="end">${fmt(v).replace(/\.0$/, "")}</text>`;
+  }
+  out += `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="rgba(255,255,255,.12)"/>`;
+  const ticks = hours <= 1 ? [60, 40, 20, 0] : hours === 24 ? [1440, 1080, 720, 360, 0] : [...Array(4)].map((_, i) => hours * 60 * (3 - i) / 3);
+  ticks.forEach((m, i) => {
+    const label = m === 0 ? "Now" : m < 60 ? `${m}m ago` : `${Math.round(m / 60)}h ago`;
+    const anchor = i === 0 ? "start" : m === 0 ? "end" : "middle";
+    out += `<text x="${x(now - m * 60000)}" y="${H - 8}" fill="${C.muted}" font-size="12" text-anchor="${anchor}">${label}</text>`;
+  });
+  // Segments coloured by range; gaps over 20 min break the line.
+  let path = "", color = null;
+  const flush = () => { if (path) out += `<path d="${path}" stroke="${color}" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`; path = ""; };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (b[0] - a[0] > 20 * 60000) { flush(); continue; }
+    const c = C[[band(a[1]), band(b[1])].includes("low") ? "low" : [band(a[1]), band(b[1])].includes("high") ? "high" : "ok"];
+    if (c !== color) { flush(); color = c; path = `M${x(a[0]).toFixed(1)},${y(a[1]).toFixed(1)}`; }
+    path += `L${x(b[0]).toFixed(1)},${y(b[1]).toFixed(1)}`;
+  }
+  flush();
+  const last = pts[pts.length - 1], lc = C[band(last[1])];
+  out += `<circle cx="${x(last[0])}" cy="${y(last[1])}" r="12" fill="${lc}" opacity=".18"/><circle cx="${x(last[0])}" cy="${y(last[1])}" r="5.5" fill="${lc}" stroke="#141518" stroke-width="2"/>`;
+  out += `<line id="cursor" y1="${T}" y2="${H - B}" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 3" visibility="hidden"/>`;
+  svg.innerHTML = out;
+  svg.onmousemove = (e) => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * W / r.width;
+    const t = from + (mx - L) / (W - L - R) * (now - from);
+    const p = pts.reduce((best, q) => Math.abs(q[0] - t) < Math.abs(best[0] - t) ? q : best, pts[0]);
+    const cur = $("cursor"); cur.setAttribute("x1", x(p[0])); cur.setAttribute("x2", x(p[0])); cur.setAttribute("visibility", "visible");
+    const tip = $("tip"); tip.hidden = false;
+    tip.style.left = (x(p[0]) * r.width / W) + "px"; tip.style.top = (y(p[1]) * r.height / H) + "px";
+    tip.textContent = `${new Date(p[0]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${fmt(p[1])}`;
+  };
+  svg.onmouseleave = () => { $("tip").hidden = true; const c = $("cursor"); if (c) c.setAttribute("visibility", "hidden"); };
+}
+window.addEventListener("resize", () => state && drawChart());
+
+// ---------- Deck ----------
+async function loadDeck() {
+  const buttons = await api("/api/deck");
+  $("tiles").innerHTML = buttons.length ? "" : `<p class="note">No deck buttons yet. Add them on the device.</p>`;
+  buttons.forEach((b) => {
+    const el = document.createElement("button");
+    el.className = "tile"; el.disabled = !b.remote;
+    if (b.color) el.style.background = b.color.startsWith("#") ? b.color : "#" + b.color;
+    el.innerHTML = `<span></span><small>${b.remote ? "Tap to run" : "Device only"}</small>`;
+    el.firstChild.textContent = b.label;
+    el.onclick = async () => {
+      el.classList.remove("ok", "fail");
+      try { await api(`/api/deck/${encodeURIComponent(b.id)}/press`, { method: "POST" }); el.classList.add("ok"); }
+      catch (e) { el.classList.add("fail"); toast(e.message); }
+      setTimeout(() => el.classList.remove("ok", "fail"), 1500);
+    };
+    $("tiles").appendChild(el);
+  });
+}
+
+// ---------- Settings ----------
+const ENUMS = {
+  units: [["MMOL", "mmol/L"], ["MG_DL", "mg/dL"]], themeMode: [["AUTO", "Automatic"], ["DAY", "Always day"], ["NIGHT", "Always night"]],
+  nightStyle: [["DIM_COLOUR", "Dimmed colour"], ["RED", "Red"]], clockFont: [["SANS", "Sans"], ["SERIF", "Serif"], ["MONO", "Mono"]],
+  defaultPanel: [["CLOCK", "Clock"], ["GLUCOSE", "Glucose"], ["DECK", "Deck"]],
+};
+const LABELS = {
+  units: ["Glucose units", ""], urgentLowMgDl: ["Urgent low", "mg/dL"], lowMgDl: ["Low", "mg/dL"], highMgDl: ["High", "mg/dL"],
+  staleMinutes: ["Stale after", "minutes"], haBaseUrl: ["Home Assistant URL", ""], themeMode: ["Theme", ""],
+  nightStyle: ["Night style", "Dimmed colour keeps green / amber / red readable"], nightDimStartHour: ["Night starts", "hour 0-23"], nightDimEndHour: ["Night ends", "hour 0-23"],
+  nightBrightness: ["Night brightness", "%"], dayBrightnessPercent: ["Day brightness", "%"], clock24h: ["24-hour clock", ""],
+};
+const human = (k) => (LABELS[k] || [k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()), ""]);
+
+async function loadConfig() {
+  config = await api("/api/config");
+  const s = config.settings, form = $("form"); form.innerHTML = "";
+  const keys = Object.keys(s).sort((a, b) => (LABELS[b] ? 1 : 0) - (LABELS[a] ? 1 : 0));
+  for (const k of keys) {
+    const v = s[k]; if (v !== null && typeof v === "object") continue;
+    const [label, hint] = human(k), row = document.createElement("div"); row.className = "row";
+    row.innerHTML = `<label><span></span>${hint ? `<small></small>` : ""}</label>`;
+    row.querySelector("span").textContent = label; if (hint) row.querySelector("small").textContent = hint;
+    let get;
+    if (typeof v === "boolean") {
+      const sw = document.createElement("div"); sw.className = "switch" + (v ? " on" : ""); sw.setAttribute("role", "switch");
+      sw.onclick = () => sw.classList.toggle("on");
+      get = () => sw.classList.contains("on"); row.appendChild(sw);
+    } else if (ENUMS[k]) {
+      const el = document.createElement("select");
+      el.innerHTML = ENUMS[k].map(([val, text]) => `<option value="${val}">${text}</option>`).join("");
+      el.value = v; get = () => el.value; row.appendChild(el);
+    } else {
+      const el = document.createElement("input"); el.type = typeof v === "number" ? "number" : "text"; el.value = v ?? "";
+      get = () => typeof v === "number" ? Number(el.value) : el.value; row.appendChild(el);
+    }
+    row._k = k; row._get = get; form.appendChild(row);
+  }
+}
+$("reload").onclick = loadConfig;
+$("save").onclick = async () => {
+  const next = structuredClone(config);
+  document.querySelectorAll("#form .row").forEach((r) => next.settings[r._k] = r._get());
+  try { config = await api("/api/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) }); toast("Saved"); refresh(); }
+  catch (e) { if (e.message !== "auth") toast(e.message); }
+};
+
+function start() { refresh(); clearInterval(timer); timer = setInterval(refresh, 30000); }
+// "#code=XXXX&tab=deck" (never sent to the server) signs in and opens a tab: handy for bookmarks.
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get("code")) { token = hash.get("code").toUpperCase(); try { localStorage.setItem("hd.token", token); } catch (e) {} }
+if (hash.get("tab")) document.querySelector(`nav button[data-tab="${hash.get("tab")}"]`)?.click();
+if (token) start(); else showLogin();
+</script>
+</body>
+</html>

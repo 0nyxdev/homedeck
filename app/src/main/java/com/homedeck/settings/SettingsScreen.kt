@@ -68,6 +68,10 @@ fun SettingsScreen(
     var pageIndicators by remember(settings) { mutableStateOf(settings.showPageIndicators) }
     var animations by remember(settings) { mutableStateOf(settings.animationsEnabled) }
     var themeMode by remember(settings) { mutableStateOf(settings.themeMode) }
+    var nightStyle by remember(settings) { mutableStateOf(settings.nightStyle) }
+    var webEnabled by remember(settings) { mutableStateOf(settings.webEnabled) }
+    var webPort by remember(settings) { mutableStateOf(settings.webPort.toString()) }
+    var webToken by remember(settings) { mutableStateOf(settings.webToken) }
     var defaultPanel by remember(settings) { mutableStateOf(settings.defaultPanel) }
     var enabledPanels by remember(settings) { mutableStateOf(settings.enabledPanels) }
     var panelOrder by remember(settings) { mutableStateOf(settings.panelOrder) }
@@ -213,10 +217,37 @@ fun SettingsScreen(
             NumField("Screen timeout (minutes, 0 = never)", screenTimeout, KeyboardType.Number) { screenTimeout = it }
 
             Section("Night")
+            CycleRow("Night style", if (nightStyle == NightStyle.RED) "red" else "dimmed colour") {
+                nightStyle = NightStyle.entries[(nightStyle.ordinal + 1) % NightStyle.entries.size]
+            }
             NumField("Night brightness (%)", nightBright, KeyboardType.Number) { nightBright = it }
             NumField("Dim starts (hour 0-23)", nightStart, KeyboardType.Number) { nightStart = it }
             NumField("Dim ends (hour 0-23)", nightEnd, KeyboardType.Number) { nightEnd = it }
             NumField("Dim after inactivity (minutes, 0 = off)", inactivityDim, KeyboardType.Number) { inactivityDim = it }
+
+            Section("Web dashboard")
+            Text(
+                "View glucose, edit settings and press deck buttons from a browser on your home network. " +
+                    "Plain HTTP on your LAN only — never forward this port to the internet.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SwitchRow("Enable web dashboard", webEnabled) { on ->
+                webEnabled = on
+                if (on && webToken.isEmpty()) webToken = com.homedeck.web.newAccessCode()
+            }
+            if (webEnabled) {
+                NumField("Port (1024-65535)", webPort, KeyboardType.Number) { webPort = it }
+                val ip = com.homedeck.web.localIpv4(androidx.compose.ui.platform.LocalContext.current)
+                Text(
+                    "Open  http://${ip ?: "<this device's IP>"}:$webPort  and enter the access code:",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(webToken, style = MaterialTheme.typography.headlineMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                OutlinedButton(onClick = { webToken = com.homedeck.web.newAccessCode() }, modifier = Modifier.heightIn(min = TouchHeight)) {
+                    Text("New code (signs out browsers)")
+                }
+                Text("Save to apply.", style = MaterialTheme.typography.bodySmall)
+            }
 
             Section("Home Assistant")
             OutlinedTextField(
@@ -282,6 +313,10 @@ fun SettingsScreen(
                     showPageIndicators = pageIndicators,
                     animationsEnabled = animations,
                     themeMode = themeMode,
+                    nightStyle = nightStyle,
+                    webEnabled = webEnabled,
+                    webPort = webPort.toIntOrNull() ?: -1,
+                    webToken = webToken,
                     defaultPanel = defaultPanel,
                     enabledPanels = enabledPanels,
                     panelOrder = panelOrder,

@@ -8,6 +8,8 @@ Personal project. Private repository. Not a medical device.
 
 Early. The app is wired end to end in code: `HomeDeckApp` starts glucose polling when credentials exist, feeds `AlarmController` from glucose state and settings, and the UI shows a glucose chart, a clock with a glucose indicator, a Home Assistant deck, and night dimming. Unit tests cover the pure logic.
 
+Optional LAN web dashboard: Settings → Web dashboard → enable, then open the shown `http://<device-ip>:8080` on a PC and enter the access code (glucose, deck and settings). Plain HTTP; home network only.
+
 Not yet verified: physical-device behaviour and live LibreLinkUp login (both OUTSTANDING). See [docs/ROADMAP.md](docs/ROADMAP.md) for the honest checklist.
 
 ## Documentation

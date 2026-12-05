@@ -63,5 +63,26 @@ else
     echo "==> ffmpeg not found or no video; skipping tour.gif"
 fi
 
+# The tour leaves the LAN dashboard running with a fixed test code: screenshot it from this PC.
+BROWSER=""
+for b in "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" "/c/Program Files/Google/Chrome/Application/chrome.exe"; do
+    [ -x "$b" ] && { BROWSER="$b"; break; }
+done
+if [ -n "$BROWSER" ]; then
+    echo "==> Web dashboard screenshots"
+    # Instrumentation kills the app when it ends: relaunch it (its saved settings start the server) and re-enable demo data.
+    "$ADB" shell am start -n "$PKG/.MainActivity" >/dev/null
+    sleep 4
+    "$ADB" shell am broadcast -a com.homedeck.DEMO -n "$PKG/com.homedeck.glucose.demo.DemoReceiver" --es scenario NORMAL >/dev/null
+    sleep 3
+    "$ADB" forward tcp:18080 tcp:8080 >/dev/null  # 18080 locally: 8080 is often taken on dev PCs
+    for tab in glucose deck settings; do
+        "$BROWSER" --headless=new --disable-gpu --hide-scrollbars --window-size=1280,820 --virtual-time-budget=6000             --user-data-dir="$(mktemp -d)" --screenshot="$(cygpath -w "$PWD/docs/media/web-$tab.png")"             "http://localhost:18080/#code=HDTOURTEST&tab=$tab" >/dev/null 2>&1 || echo "web-$tab screenshot failed"
+    done
+    "$ADB" forward --remove tcp:18080 >/dev/null 2>&1
+else
+    echo "==> No Edge/Chrome found; skipping web dashboard screenshots"
+fi
+
 echo "==> Done:"
 ls -1 docs/media

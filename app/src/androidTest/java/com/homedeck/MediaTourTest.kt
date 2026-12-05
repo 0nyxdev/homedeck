@@ -59,6 +59,7 @@ class MediaTourTest {
             onboarding()
             homeTour()
             alarmTour()
+            leaveWebDashboardRunning()
         } finally {
             scenario.close()
         }
@@ -147,6 +148,14 @@ class MediaTourTest {
         }
         SystemClock.sleep(1_800) // palette cross-fade
         shot("clock-night", 500)
+    }
+
+    /** Leaves demo data and the LAN dashboard on (fixed test code) so capture-media.sh can screenshot it from the PC. */
+    private fun leaveWebDashboardRunning() = runBlocking {
+        enableDemo(target, DemoScenario.NORMAL)
+        val current = app.settingsRepo.settings.first()
+        app.settingsRepo.save(current.copy(webEnabled = true, webPort = 8080, webToken = "HDTOURTEST"))
+        SystemClock.sleep(1_500)
     }
 
     private fun alarmTour() {

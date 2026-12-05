@@ -46,6 +46,23 @@ val DayPalette = Palette(
     chartLow = Color(0xFFF87171),
 )
 
+/**
+ * Night default: the day palette's meaning kept (green / amber / red stay distinguishable)
+ * at roughly half brightness; the screen backlight dims separately via night brightness.
+ */
+val DimNightPalette = Palette(
+    background = Color.Black,
+    text = Color(0xFF8C8C8C),
+    muted = Color(0xFF555555),
+    ok = Color(0xFF2E7D32),
+    warn = Color(0xFFB07A00),
+    alarm = Color(0xFFFF3B30),
+    chartInRange = Color(0xFF2FA35A),
+    chartHigh = Color(0xFFC08A1A),
+    chartLow = Color(0xFFD0504A),
+)
+
+/** Optional all-red night look, for dark adaptation. Range colours are only told apart by shade. */
 val NightPalette = Palette(
     background = Color.Black,
     text = Color(0xFF7A1212),

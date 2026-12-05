@@ -151,7 +151,11 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     // Ticker-driven: night starts/ends within 30 s of the configured hour.
     val night = resolveNight(settings.themeMode, localHour(nowMs), settings.nightDimStartHour, settings.nightDimEndHour)
     val palette: Palette = rememberAnimatedPalette(
-        if (night) NightPalette else DayPalette,
+        when {
+            !night -> DayPalette
+            settings.nightStyle == com.homedeck.settings.NightStyle.RED -> NightPalette
+            else -> com.homedeck.ui.DimNightPalette
+        },
         if (settings.animationsEnabled) 1500 else 0,
     )
     LaunchedEffect(night, dimmed, settings.nightBrightness, settings.dayBrightnessPercent) {
