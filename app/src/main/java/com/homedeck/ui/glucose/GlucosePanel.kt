@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -29,13 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import kotlin.math.abs
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -70,6 +66,7 @@ import com.homedeck.ui.unitLabel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -82,13 +79,13 @@ import kotlinx.coroutines.flow.merge
 private val WINDOW_HOURS = intArrayOf(1, 3, 6, 12, 24)
 private const val DEFAULT_WINDOW_INDEX = 1 // 3 hours
 private const val HOUR_MS = 3_600_000L
+private const val MIN_MS = 60_000L
 private const val HISTORY_REFRESH_MS = 30_000L
-private val LEFT_WIDTH = 300.dp
-private val HEADER_HEIGHT = 36.dp
 
 /**
- * Current reading on the left, a 1/3/6/12/24h chart on the right. Stale, delayed or missing readings
- * are labelled and never shown as current. Long-press and drag the chart to inspect a point.
+ * One calm card: the current value and its change on top, a range tab row, then a 1/3/6/12/24h
+ * chart with the target range as a soft band. Stale, delayed or missing readings are labelled and
+ * never shown as current. Long-press and drag the chart to inspect a point.
  */
 @Composable
 fun GlucosePanel(
@@ -109,12 +106,6 @@ fun GlucosePanel(
     val current = latest?.takeIf { isCurrent(freshness) }
     val age = glucose.ageMinutes(now)
     val valueColor = current?.let { bandColor(bandOf(it.mgdl, settings.lowMgDl, settings.highMgDl), p) } ?: p.muted
-    val statusColor = when (freshness) {
-        FreshnessState.Live -> p.chartInRange
-        FreshnessState.Delayed, FreshnessState.Disconnected,
-        FreshnessState.AuthRequired, FreshnessState.NotConfigured -> p.chartHigh
-        else -> p.muted
-    }
     val message = when (freshness) {
         FreshnessState.Live -> null
         FreshnessState.Delayed -> "Latest reading is $age min old."
@@ -127,81 +118,73 @@ fun GlucosePanel(
     }
     val delta = current?.let { formatDelta(glucose.deltaPerMinute(), units) }
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(p.background)
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp), // bottom clears the page dots
     ) {
-        Column(modifier = Modifier.width(LEFT_WIDTH).fillMaxHeight()) {
-            Row(
-                modifier = Modifier.height(HEADER_HEIGHT),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor))
-                Text(
-                    text = freshnessLabel(freshness, latest != null),
-                    color = statusColor,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    letterSpacing = 1.sp,
-                )
-                if (glucose.demo) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(20.dp))
+                .background(p.text.copy(alpha = 0.05f))
+                .padding(start = 24.dp, top = 18.dp, end = 24.dp, bottom = 14.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = current?.let { formatGlucose(it.mgdl, units) } ?: "--",
+                            color = valueColor,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 96.sp,
+                            lineHeight = 96.sp,
+                            letterSpacing = (-2).sp,
+                        )
+                        Text(
+                            text = current?.let { trendArrow(it.trend) } ?: "",
+                            color = valueColor,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 40.sp,
+                            lineHeight = 40.sp,
+                            modifier = Modifier.padding(start = 10.dp, bottom = 12.dp),
+                        )
+                    }
                     Text(
-                        text = "DEMO",
+                        text = "${unitLabel(units)} · " + statusWord(
+                            mgdl = current?.mgdl,
+                            hasReading = latest != null,
+                            lowMgdl = settings.lowMgDl,
+                            highMgdl = settings.highMgDl,
+                            urgentLowMgdl = settings.urgentLowMgDl,
+                        ),
                         color = p.muted,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier
-                            .border(1.dp, p.muted.copy(alpha = 0.5f), RoundedCornerShape(50))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        fontSize = 18.sp,
                     )
+                    message?.let { Text(it, color = p.chartHigh, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp)) }
+                    glucose.error?.let { Text(it, color = p.chartHigh, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp)) }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    if (glucose.demo) {
+                        Pill("DEMO", p.muted)
+                    } else if (freshness == FreshnessState.Live) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(p.chartInRange))
+                            Text("Live", color = p.chartInRange, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    delta?.let { Text("$it ${unitLabel(units)}", color = p.text, fontSize = 28.sp) }
+                    age?.let {
+                        Text(if (it == 0L) "Updated just now" else "Updated $it min ago", color = p.muted, fontSize = 16.sp)
+                    }
                 }
             }
-            message?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, color = p.chartHigh, fontSize = 15.sp)
-            }
-            glucose.error?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, color = p.chartHigh, fontSize = 15.sp)
-            }
 
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = current?.let { formatGlucose(it.mgdl, units) } ?: "--",
-                    color = valueColor,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 120.sp,
-                    lineHeight = 120.sp,
-                    letterSpacing = (-2).sp,
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.padding(bottom = 22.dp)) {
-                    Text(
-                        text = current?.let { trendArrow(it.trend) } ?: "",
-                        color = valueColor,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 44.sp,
-                        lineHeight = 44.sp,
-                    )
-                    Text(unitLabel(units), color = p.muted, fontSize = 18.sp)
-                }
-            }
-            delta?.let { Text("$it per 5 min", color = p.muted, fontSize = 17.sp) }
-            age?.let { Text(if (it == 0L) "Just now" else "$it min ago", color = p.muted, fontSize = 17.sp) }
-            Spacer(Modifier.weight(1f))
-        }
-
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            Row(modifier = Modifier.fillMaxWidth().height(HEADER_HEIGHT), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                WindowSelector(selected = windowIndex, onSelect = { windowIndex = it })
-            }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
+            WindowTabs(selected = windowIndex, onSelect = { windowIndex = it })
+            Spacer(Modifier.height(8.dp))
             GlucoseChart(
                 readings = history,
                 fromMs = now - hours * HOUR_MS,
@@ -219,26 +202,36 @@ fun GlucosePanel(
 }
 
 @Composable
-private fun WindowSelector(selected: Int, onSelect: (Int) -> Unit) {
-    val p = LocalPalette.current
-    Row(
+private fun Pill(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        letterSpacing = 1.sp,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(p.muted.copy(alpha = 0.10f))
-            .padding(3.dp),
-    ) {
+            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+/** Plain left-aligned tabs; the selected one gets a subtle filled pill. */
+@Composable
+private fun WindowTabs(selected: Int, onSelect: (Int) -> Unit) {
+    val p = LocalPalette.current
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         WINDOW_HOURS.forEachIndexed { i, h ->
             val isSelected = i == selected
             Text(
                 text = "${h}h",
                 color = if (isSelected) p.text else p.muted,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) p.text.copy(alpha = 0.16f) else Color.Transparent)
+                    .background(if (isSelected) p.text.copy(alpha = 0.14f) else Color.Transparent)
                     .clickable { onSelect(i) }
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
     }
@@ -265,8 +258,8 @@ private fun bandColor(band: GlucoseBand, p: Palette): Color = when (band) {
     GlucoseBand.InRange -> p.chartInRange
 }
 
-/** One smooth line piece in a single band colour, with its soft area fill. */
-private class ChartLayer(val color: Color, val line: Path, val area: Path, val areaBrush: Brush)
+/** One smooth line piece in a single band colour. */
+private class ChartLayer(val color: Color, val line: Path)
 
 /** A text layout placed at a pixel position, measured once when the geometry is built. */
 private class PlacedText(val layout: TextLayoutResult, val x: Float, val y: Float)
@@ -282,8 +275,6 @@ private class ChartGeometry(
     val ringStroke: Stroke,
     val bandTop: Float,
     val bandBottom: Float,
-    val gridY: List<Float>,
-    val gridX: List<Float>,
     val yLabels: List<PlacedText>,
     val xLabels: List<PlacedText>,
     val emptyLabel: PlacedText?,
@@ -304,13 +295,15 @@ private fun buildGeometry(
     isCurrent: Boolean,
     palette: Palette,
     measurer: TextMeasurer,
-    timeFormat: DateTimeFormatter,
 ): ChartGeometry {
     val inWindow = points.filter { it.timestamp in fromMs..toMs }
     val scale = chartScale(inWindow.map { it.mgdl }, lowMgdl.toDouble(), highMgdl.toDouble(), units)
-    val (padTop, padRight, padBottom) = with(density) { Triple(10.dp.toPx(), 52.dp.toPx(), 28.dp.toPx()) }
+    val padLeft = with(density) { 40.dp.toPx() }
+    val padTop = with(density) { 10.dp.toPx() }
+    val padRight = with(density) { 12.dp.toPx() }
+    val padBottom = with(density) { 26.dp.toPx() }
     val map = ChartMap(
-        left = 0f,
+        left = padLeft,
         top = padTop,
         right = size.width - padRight,
         bottom = size.height - padBottom,
@@ -320,7 +313,7 @@ private fun buildGeometry(
         yMax = scale.yMax,
     )
     val (lineStroke, ringStroke) = with(density) {
-        Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round) to Stroke(width = 2.dp.toPx())
+        Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round) to Stroke(width = 1.5.dp.toPx())
     }
 
     val layers = mutableListOf<ChartLayer>()
@@ -333,8 +326,7 @@ private fun buildGeometry(
         val segmentBands = List(run.size - 1) { worstBand(bands[it], bands[it + 1]) }
         for ((band, range) in groupRuns(segmentBands)) {
             val line = Path()
-            val first = range.first
-            line.moveTo(xs[first], ys[first])
+            line.moveTo(xs[range.first], ys[range.first])
             for (i in range) {
                 val dx = (xs[i + 1] - xs[i]) / 3f
                 line.cubicTo(
@@ -343,44 +335,41 @@ private fun buildGeometry(
                     xs[i + 1], ys[i + 1],
                 )
             }
-            val area = Path().apply {
-                addPath(line)
-                lineTo(xs[range.last + 1], map.bottom)
-                lineTo(xs[first], map.bottom)
-                close()
-            }
-            val color = bandColor(band, palette)
-            val brush = Brush.verticalGradient(
-                colors = listOf(color.copy(alpha = 0.25f), color.copy(alpha = 0f)),
-                startY = map.top,
-                endY = map.bottom,
-            )
-            layers.add(ChartLayer(color, line, area, brush))
+            layers.add(ChartLayer(bandColor(band, palette), line))
         }
     }
 
     val axis = TextStyle(fontSize = 13.sp, color = palette.muted)
+    val gap = with(density) { 8.dp.toPx() }
     val labelInset = with(density) { 16.dp.toPx() }
     val yLow = map.y(lowMgdl.toDouble())
     val yHigh = map.y(highMgdl.toDouble())
     val yLabels = mutableListOf<PlacedText>()
+    fun yLabel(text: String, y: Float): PlacedText {
+        val layout = measurer.measure(text, axis)
+        return PlacedText(layout, map.left - gap - layout.size.width, y - layout.size.height / 2f)
+    }
     for (t in chartTicks(scale)) {
         val ty = map.y(t)
+        // Skip ticks that would sit on top of a band edge label or the plot edges.
         if (abs(ty - yLow) < labelInset || abs(ty - yHigh) < labelInset) continue
-        if (ty > map.bottom - labelInset / 2) continue
-        val layout = measurer.measure(formatGlucose(t, units), axis)
-        yLabels.add(PlacedText(layout, map.right + 10f * density.density, ty - layout.size.height / 2f))
+        if (ty < map.top + labelInset / 2 || ty > map.bottom - labelInset / 2) continue
+        yLabels.add(yLabel(axisLabel(t, units), ty))
     }
-    yLabels.add(thresholdLabel(measurer, formatGlucose(highMgdl.toDouble(), units), axis, map.right, yHigh, density))
-    yLabels.add(thresholdLabel(measurer, formatGlucose(lowMgdl.toDouble(), units), axis, map.right, yLow, density))
+    yLabels.add(yLabel(formatGlucose(highMgdl.toDouble(), units), yHigh))
+    yLabels.add(yLabel(formatGlucose(lowMgdl.toDouble(), units), yLow))
 
+    // Relative to now: the oldest label sits on the left edge, "Now" on the right edge.
     val xLabels = mutableListOf<PlacedText>()
-    val offsetMs = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(toMs)).totalSeconds * 1000L
-    val tickTimes = timeTicks(fromMs, toMs, timeTickStepMs(windowHours), offsetMs)
-    for (t in tickTimes) {
-        val layout = measurer.measure(timeFormat.format(Instant.ofEpochMilli(t)), axis)
-        val x = (map.x(t) - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width.toFloat())
-        xLabels.add(PlacedText(layout, x, map.bottom + 8f * density.density))
+    val minutes = relativeTickMinutes(windowHours)
+    for (m in minutes) {
+        val layout = measurer.measure(relativeTimeLabel(m, windowHours), axis)
+        val x = when (m) {
+            minutes.first() -> map.left
+            0L -> map.right - layout.size.width
+            else -> map.x(toMs - m * MIN_MS) - layout.size.width / 2f
+        }
+        xLabels.add(PlacedText(layout, x, map.bottom + with(density) { 6.dp.toPx() }))
     }
 
     val emptyLabel = if (inWindow.isEmpty()) {
@@ -404,25 +393,11 @@ private fun buildGeometry(
         ringStroke = ringStroke,
         bandTop = yHigh,
         bandBottom = yLow,
-        gridY = chartTicks(scale).map { map.y(it) },
-        gridX = tickTimes.map { map.x(it) },
         yLabels = yLabels,
         xLabels = xLabels,
         emptyLabel = emptyLabel,
         current = current,
     )
-}
-
-private fun thresholdLabel(
-    measurer: TextMeasurer,
-    text: String,
-    style: TextStyle,
-    right: Float,
-    y: Float,
-    density: Density,
-): PlacedText {
-    val layout = measurer.measure(text, style)
-    return PlacedText(layout, right + 10f * density.density, y - layout.size.height / 2f)
 }
 
 @Composable
@@ -461,7 +436,6 @@ private fun GlucoseChart(
             isCurrent = isCurrent,
             palette = p,
             measurer = measurer,
-            timeFormat = timeFormat,
         )
     }
     val inspected = remember(geometry, inspectX) {
@@ -494,37 +468,30 @@ private fun GlucoseChart(
     ) {
         val g = geometry ?: return@Canvas
         val map = g.map
-        val grid = p.text.copy(alpha = 0.06f)
         val hairline = 1.dp.toPx()
 
-        // Target band, faint gridlines, then the solid threshold lines.
+        // Target range as one soft band, a hairline baseline, and nothing else behind the line.
         drawRect(
-            color = p.text.copy(alpha = 0.05f),
+            color = p.chartInRange.copy(alpha = 0.18f),
             topLeft = Offset(map.left, g.bandTop),
             size = Size(map.right - map.left, g.bandBottom - g.bandTop),
         )
-        for (y in g.gridY) drawLine(grid, Offset(map.left, y), Offset(map.right, y), hairline)
-        for (x in g.gridX) drawLine(grid, Offset(x, map.top), Offset(x, map.bottom), hairline)
-        val threshold = p.text.copy(alpha = 0.2f)
-        drawLine(threshold, Offset(map.left, g.bandTop), Offset(map.right, g.bandTop), hairline)
-        drawLine(threshold, Offset(map.left, g.bandBottom), Offset(map.right, g.bandBottom), hairline)
+        drawLine(p.text.copy(alpha = 0.12f), Offset(map.left, map.bottom), Offset(map.right, map.bottom), hairline)
 
         g.emptyLabel?.let { drawText(it.layout, topLeft = Offset(it.x, it.y)) }
 
-        // Soft area under each piece, then the line on top of all areas.
-        for (layer in g.layers) drawPath(layer.area, brush = layer.areaBrush)
         for (layer in g.layers) drawPath(layer.line, color = layer.color, style = g.lineStroke)
 
         for (label in g.yLabels) drawText(label.layout, topLeft = Offset(label.x, label.y))
         for (label in g.xLabels) drawText(label.layout, topLeft = Offset(label.x, label.y))
 
-        // Current reading: a soft halo with a solid dot, or a grey hollow dot when stale.
+        // Current reading: a solid dot with a thin dark ring, or a grey hollow dot when stale.
         g.current?.let { c ->
             if (c.hollow) {
-                drawCircle(p.muted, 6.dp.toPx(), c.center, style = g.ringStroke)
+                drawCircle(p.muted, 5.dp.toPx(), c.center, style = g.ringStroke)
             } else {
-                drawCircle(c.color.copy(alpha = 0.2f), 14.dp.toPx(), c.center)
-                drawCircle(c.color, 5.dp.toPx(), c.center)
+                drawCircle(c.color, 6.dp.toPx(), c.center)
+                drawCircle(p.background, 6.dp.toPx(), c.center, style = Stroke(width = 1.5.dp.toPx()))
             }
         }
 
@@ -535,7 +502,6 @@ private fun GlucoseChart(
             val rx = map.x(reading.timestamp)
             val ry = map.y(reading.mgdl)
             drawLine(p.text.copy(alpha = 0.35f), Offset(rx, map.top), Offset(rx, map.bottom), hairline)
-            drawCircle(p.background, 7.dp.toPx(), Offset(rx, ry))
             drawCircle(p.text, 4.dp.toPx(), Offset(rx, ry))
 
             val padX = 10.dp.toPx()

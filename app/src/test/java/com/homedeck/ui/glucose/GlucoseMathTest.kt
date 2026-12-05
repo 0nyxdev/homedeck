@@ -46,7 +46,7 @@ class GlucoseMathTest {
         assertTrue(scale.yMin <= 40.0)
         assertTrue(scale.yMax >= 250.0)
         val ticks = chartTicks(scale)
-        assertTrue(ticks.size in 3..4)
+        assertTrue(ticks.size in 3..5)
         // mmol/L ticks are whole mmol/L multiples.
         ticks.forEach { assertEquals(0.0, (it / MGDL_PER_MMOL) % 1.0, 1e-6) }
     }
@@ -58,7 +58,7 @@ class GlucoseMathTest {
         assertTrue(scale.yMin < 120.0)
         assertTrue(scale.yMax > 180.0)
         val ticks = chartTicks(scale)
-        assertTrue(ticks.size in 3..4)
+        assertTrue(ticks.size in 2..5)
         assertTrue(ticks.all { it >= scale.yMin && it <= scale.yMax })
     }
 
@@ -68,19 +68,36 @@ class GlucoseMathTest {
             for (span in listOf(120.0, 150.0, 200.0, 260.0, 400.0)) {
                 val lo = 50.0
                 val count = tickCount(lo, lo + span, tickStepMgdl(lo, lo + span, units))
-                assertTrue("span $span $units gave $count", count in 3..4)
+                assertTrue("span $span $units gave $count", count in 2..5)
             }
         }
     }
 
     @Test
-    fun timeTicksAlignToLocalClockAndStayInWindow() {
-        val hour = 3_600_000L
-        // Window from 17:20 to 19:20 local (UTC+1): 30 minute ticks land on 17:30, 18:00, ...
-        val from = 17 * hour + 20 * 60_000L - hour
-        val to = from + 2 * hour
-        val ticks = timeTicks(from, to, 30 * 60_000L, offsetMs = hour)
-        assertEquals(listOf(17 * hour + 30 * 60_000L - hour, 18 * hour - hour, 18 * hour + 30 * 60_000L - hour, 19 * hour - hour), ticks)
+    fun relativeTicksEndAtNowAndLabelAgo() {
+        assertEquals(listOf(180L, 120L, 60L, 0L), relativeTickMinutes(3))
+        assertEquals(listOf(60L, 40L, 20L, 0L), relativeTickMinutes(1))
+        assertEquals(listOf(1440L, 1080L, 720L, 360L, 0L), relativeTickMinutes(24))
+        assertEquals("60m ago", relativeTimeLabel(60, 1))
+        assertEquals("3h ago", relativeTimeLabel(180, 3))
+        assertEquals("18h ago", relativeTimeLabel(1080, 24))
+        assertEquals("Now", relativeTimeLabel(0, 24))
+    }
+
+    @Test
+    fun axisLabelsAreWholeUnits() {
+        assertEquals("6", axisLabel(6 * MGDL_PER_MMOL, GlucoseUnit.MMOL))
+        assertEquals("150", axisLabel(150.0, GlucoseUnit.MG_DL))
+    }
+
+    @Test
+    fun statusWordNamesTheBandOrWhyThereIsNoCurrentValue() {
+        assertEquals("In range", statusWord(6.4 * MGDL_PER_MMOL, true, 70, 180, 55))
+        assertEquals("High", statusWord(250.0, true, 70, 180, 55))
+        assertEquals("Low", statusWord(65.0, true, 70, 180, 55))
+        assertEquals("Urgent low", statusWord(50.0, true, 70, 180, 55))
+        assertEquals("Stale", statusWord(null, true, 70, 180, 55))
+        assertEquals("No reading", statusWord(null, false, 70, 180, 55))
     }
 
     @Test

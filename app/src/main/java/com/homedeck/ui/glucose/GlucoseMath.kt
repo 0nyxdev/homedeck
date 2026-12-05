@@ -70,12 +70,12 @@ data class ChartScale(val yMin: Double, val yMax: Double, val step: Double)
 fun tickCount(lo: Double, hi: Double, step: Double): Int =
     (floor(hi / step) - ceil(lo / step) + 1).toInt().coerceAtLeast(0)
 
-/** Round step (in the user's unit) giving three or four ticks over [lo]..[hi]; falls back to the nearest that fits. */
+/** Round step (in the user's unit) giving three to five ticks over [lo]..[hi]; falls back to the nearest that fits. */
 fun tickStepMgdl(lo: Double, hi: Double, units: GlucoseUnit): Double {
-    val candidates = if (units == GlucoseUnit.MG_DL) listOf(25.0, 40.0, 50.0, 60.0, 100.0, 200.0)
+    val candidates = if (units == GlucoseUnit.MG_DL) listOf(50.0, 100.0, 200.0)
     else listOf(1.0, 2.0, 3.0, 4.0, 5.0, 10.0).map { it * MGDL_PER_MMOL }
-    return candidates.firstOrNull { tickCount(lo, hi, it) in 3..4 }
-        ?: candidates.firstOrNull { tickCount(lo, hi, it) <= 4 }
+    return candidates.firstOrNull { tickCount(lo, hi, it) in 3..5 }
+        ?: candidates.firstOrNull { tickCount(lo, hi, it) <= 5 }
         ?: candidates.last()
 }
 
@@ -99,22 +99,37 @@ fun chartTicks(scale: ChartScale): List<Double> {
     return (first..last).map { it * scale.step }
 }
 
-/** Gridline spacing for the time axis; finer for short windows. */
-fun timeTickStepMs(windowHours: Int): Long = when (windowHours) {
-    1 -> 15 * MIN_MS
-    3 -> 30 * MIN_MS
-    6 -> 60 * MIN_MS
-    12 -> 120 * MIN_MS
-    else -> 240 * MIN_MS
+/** Minutes before now for the x-axis labels, oldest first, ending at 0 ("Now"). */
+fun relativeTickMinutes(windowHours: Int): List<Long> {
+    val stepMinutes = when (windowHours) {
+        1 -> 20L
+        3 -> 60L
+        6 -> 120L
+        12 -> 180L
+        else -> 360L
+    }
+    return (windowHours * 60L downTo 0L step stepMinutes).toList()
 }
 
-/**
- * Round-clock instants inside [fromMs]..[toMs], aligned to [stepMs] on the local clock.
- * [offsetMs] is the local zone offset from UTC.
- */
-fun timeTicks(fromMs: Long, toMs: Long, stepMs: Long, offsetMs: Long): List<Long> {
-    val first = -Math.floorDiv(-(fromMs + offsetMs), stepMs) * stepMs - offsetMs
-    return generateSequence(first) { it + stepMs }.takeWhile { it <= toMs }.toList()
+/** "60m ago" on the 1h window, "3h ago" otherwise, and "Now" for the live end. */
+fun relativeTimeLabel(minutesAgo: Long, windowHours: Int): String = when {
+    minutesAgo == 0L -> "Now"
+    windowHours == 1 -> "${minutesAgo}m ago"
+    else -> "${minutesAgo / 60}h ago"
+}
+
+/** Y-axis tick label: whole mg/dL, or whole mmol/L (ticks are whole mmol/L multiples). */
+fun axisLabel(mgdl: Double, units: GlucoseUnit): String =
+    if (units == GlucoseUnit.MG_DL) mgdl.roundToInt().toString()
+    else (mgdl / MGDL_PER_MMOL).roundToInt().toString()
+
+/** Short word under the value. No current reading reads as "Stale" (history exists) or "No reading". */
+fun statusWord(mgdl: Double?, hasReading: Boolean, lowMgdl: Int, highMgdl: Int, urgentLowMgdl: Int): String = when {
+    mgdl == null -> if (hasReading) "Stale" else "No reading"
+    mgdl <= urgentLowMgdl -> "Urgent low"
+    mgdl < lowMgdl -> "Low"
+    mgdl > highMgdl -> "High"
+    else -> "In range"
 }
 
 /**

@@ -31,7 +31,7 @@ enum class DemoScenario(
 internal const val SLOT_MILLIS = 5 * 60_000L
 private const val BACKFILL_SLOTS = 288 // 24 h of 5-minute readings
 private const val STALE_AGE_MILLIS = 30 * 60_000L
-private const val NOISE_MGDL = 2.0
+private const val NOISE_MGDL = 0.3 // under half a mg/dL: the line stays smooth, like real Libre history
 private const val DAY_MILLIS = 24 * 60 * 60_000L
 private const val DAY_MINUTES = 24 * 60.0
 private const val DRIFT_PEAK_MINUTE = 16 * 60.0 // slow swing peaks mid-afternoon, lowest about 04:00
