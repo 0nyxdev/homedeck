@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
+        android:name=".HomeDeckApp"
         android:label="HomeDeck"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 

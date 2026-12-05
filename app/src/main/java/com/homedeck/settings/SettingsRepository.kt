@@ -27,8 +27,8 @@ data class Settings(
     val nightBrightness: Int = 5,
     val urgentLowMgDl: Int = 55,
     val lowMgDl: Int = 70,
-    val highMgDl: Int = 180,
-    val staleMinutes: Int = 15,
+    val highMgDl: Int = 250,
+    val staleMinutes: Int = 20,
     val alarmEnabled: Boolean = true,
 )
 

@@ -91,7 +91,7 @@ class GlucosePollService : Service() {
         const val MAX_BACKOFF_MS = 300_000L
         private const val BASE_BACKOFF_MS = 15_000L
         private const val CHANNEL_ID = "glucose_monitor"
-        private const val NOTIFICATION_ID = 4101
+        private const val NOTIFICATION_ID = 4102
 
         /** Set by the app to supply credentials; null means not configured. */
         @Volatile

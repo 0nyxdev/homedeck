@@ -1,0 +1,71 @@
+# Installation
+
+Assumes the Echo Show 5 2nd gen is already rooted and running LineageOS 18.1, and that you have a debug build (`app/build/outputs/apk/debug/app-debug.apk`). No signed release APK exists yet.
+
+Commands are PowerShell-compatible. Steps marked UNVERIFIED have not been run on the device.
+
+## 1. Check the device
+
+```
+adb devices
+adb shell getprop ro.product.device        # expect cronos
+adb shell getprop ro.build.version.release # expect 11
+adb shell getprop ro.product.cpu.abilist   # note ABIs
+```
+
+## 2. Enable ADB
+
+Settings > About > tap Build number 7 times, then Settings > Developer options > USB debugging. Connect by USB, or use network ADB if enabled. Accept the RSA prompt on the device.
+
+## 3. Install
+
+```
+adb install -r app-debug.apk
+```
+
+## 4. Set as default home (UNVERIFIED on device)
+
+```
+adb shell cmd package set-home-activity com.homedeck/.MainActivity
+```
+
+Or: press Home and choose HomeDeck, then "Always".
+
+Find the LineageOS launcher package if you want to disable it:
+
+```
+adb shell cmd package resolve-activity --brief -c android.intent.category.HOME
+```
+
+Disable it for the user (reversible):
+
+```
+adb shell pm disable-user --user 0 <lineage-launcher-package>
+```
+
+Re-enable: `adb shell pm enable --user 0 <lineage-launcher-package>`.
+
+Keep the original launcher enabled until HomeDeck works. Otherwise you can lose the way back; use the Home chooser or ADB to recover.
+
+## 5. Battery and Doze (UNVERIFIED)
+
+The app is a foreground service, but Doze can still delay work. If glucose polling stalls, exempt it:
+
+```
+adb shell cmd deviceidle whitelist +com.homedeck
+```
+
+Undo: `adb shell cmd deviceidle whitelist -com.homedeck`.
+
+Also check Settings > Apps > HomeDeck > Battery and set to unrestricted if the option exists.
+
+## 6. Configure
+
+Open the Glucose settings to enter LibreLinkUp follower credentials (see `GLUCOSE_INTEGRATION.md`). Set alarm thresholds explicitly; the app does not impose clinical thresholds for you. Test the alarm before relying on it.
+
+## 7. Updating, backup, removing
+
+- Update: `adb install -r new.apk`. Settings are kept.
+- Remove credentials: use the app's clear-credentials action (not yet exposed in UI); until then, `adb shell pm clear com.homedeck` wipes all app data.
+- Uninstall: `adb uninstall com.homedeck`. Re-enable the original launcher first.
+- Backup and restore of settings: not implemented.
