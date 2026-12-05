@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- House roof and body inside the 66dp adaptive safe zone. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 L78,49 L30,49 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,48 H72 V80 H36 Z" />
+    <!-- Door -->
+    <path
+        android:fillColor="#1F6F78"
+        android:pathData="M49,62 H59 V80 H49 Z" />
+</vector>

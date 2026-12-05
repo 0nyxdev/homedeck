@@ -13,9 +13,18 @@ enum class Trend(val arrow: Int) {
     }
 }
 
-/** timestampMillis is the sensor measurement time (UTC epoch millis). */
+/** Where a reading came from. Demo rows are stored apart from real history and never mixed with it. */
+enum class ReadingSource { LIBRE_LINK_UP, DEMO }
+
+/**
+ * timestampMillis is the sensor measurement time (UTC epoch millis).
+ * connectionId is the LibreLinkUp patientId; receivedAt is when this app stored the reading.
+ */
 data class GlucoseReading(
     val timestampMillis: Long,
     val mgdl: Double,
     val trend: Trend?,
+    val connectionId: String? = null,
+    val receivedAt: Long? = null,
+    val source: ReadingSource = ReadingSource.LIBRE_LINK_UP,
 )

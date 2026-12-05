@@ -14,13 +14,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
 /**
- * Foreground service that polls LibreLinkUp every [POLL_INTERVAL_MS]. Failures back off
- * exponentially (jittered, capped at [MAX_BACKOFF_MS]); a Retry-After wins. Invalid or
+ * Foreground service that polls LibreLinkUp every [pollIntervalMs]. Failures back off
+ * exponentially (jittered, capped at [MAX_BACKOFF_MS]); a Retry-After wins. A network
+ * becoming available cuts a failure backoff short (but never a Retry-After). Invalid or
  * missing credentials stop the service rather than retry.
  *
  * Wiring: set [credentialsProvider] early (e.g. Application.onCreate) so boot restore works,
@@ -29,6 +34,8 @@ import kotlin.random.Random
 class GlucosePollService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var network: NetworkMonitor? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,6 +52,8 @@ class GlucosePollService : Service() {
             .setOngoing(true)
             .build()
         startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        // ponytail: a stale wake from registration may skip one backoff; bounded to one extra try.
+        network = NetworkMonitor(this) { wake.trySend(Unit) }.also { it.start() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -54,18 +63,22 @@ class GlucosePollService : Service() {
     }
 
     override fun onDestroy() {
+        network?.stop()
         scope.cancel()
+        _health.value = PollHealth()
         super.onDestroy()
     }
 
     private suspend fun pollLoop() {
         val repo = repository(this)
         var failures = 0
+        var rateLimitedUntil = 0L
         while (true) {
-            val waitMs = try {
+            var waitMs = 0L
+            try {
                 repo.poll()
                 failures = 0
-                POLL_INTERVAL_MS
+                waitMs = pollIntervalMs
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LibreLinkUpException.NotConfigured) {
@@ -77,17 +90,36 @@ class GlucosePollService : Service() {
                 return
             } catch (e: LibreLinkUpException.RateLimited) {
                 failures++
-                e.retryAfterSeconds?.times(1000) ?: backoffMs(failures)
+                waitMs = e.retryAfterSeconds?.times(1000) ?: backoffMs(failures)
+                rateLimitedUntil = System.currentTimeMillis() + waitMs
             } catch (e: Exception) {
                 failures++
-                backoffMs(failures)
+                waitMs = backoffMs(failures)
             }
-            delay(waitMs)
+            _health.value = PollHealth(
+                consecutiveFailures = failures,
+                nextAttemptAtMillis = System.currentTimeMillis() + waitMs,
+            )
+            waitOrWake(waitMs, failures, rateLimitedUntil)
+        }
+    }
+
+    /** Sleeps [waitMs], returning early only when a network wake is allowed by [shouldPollEarly]. */
+    private suspend fun waitOrWake(waitMs: Long, failures: Int, rateLimitedUntil: Long) {
+        val deadline = System.currentTimeMillis() + waitMs
+        while (true) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0) return
+            // withTimeoutOrNull yields null on timer expiry, Unit when a network wake arrives.
+            withTimeoutOrNull(remaining) { wake.receive() } ?: return
+            if (shouldPollEarly(failures, System.currentTimeMillis(), rateLimitedUntil)) return
         }
     }
 
     companion object {
         const val POLL_INTERVAL_MS = 60_000L
+        const val MIN_POLL_INTERVAL_MS = 30_000L
+        const val MAX_POLL_INTERVAL_MS = 300_000L
         const val MAX_BACKOFF_MS = 300_000L
         private const val BASE_BACKOFF_MS = 15_000L
         private const val CHANNEL_ID = "glucose_monitor"
@@ -96,6 +128,20 @@ class GlucosePollService : Service() {
         /** Set by the app to supply credentials; null means not configured. */
         @Volatile
         var credentialsProvider: (suspend () -> LibreLinkUpCredentials?)? = null
+
+        /** Success-path interval. Clamped to [MIN_POLL_INTERVAL_MS]..[MAX_POLL_INTERVAL_MS]. */
+        @Volatile
+        var pollIntervalMs: Long = POLL_INTERVAL_MS
+            private set
+
+        fun setPollIntervalMs(ms: Long) {
+            pollIntervalMs = clampPollIntervalMs(ms)
+        }
+
+        private val _health = MutableStateFlow(PollHealth())
+
+        /** Snapshot for diagnostics: failure streak and when the next attempt is due. */
+        val health: StateFlow<PollHealth> = _health.asStateFlow()
 
         @Volatile
         private var repo: GlucoseRepository? = null
@@ -109,17 +155,40 @@ class GlucosePollService : Service() {
                 ).also { repo = it }
             }
 
+        /**
+         * Starts the service. Background starts are refused on API 31+ with
+         * ForegroundServiceStartNotAllowedException (a subclass of IllegalStateException); monitoring
+         * then resumes on the next app launch.
+         */
         fun start(context: Context) {
-            context.startForegroundService(Intent(context, GlucosePollService::class.java))
+            try {
+                context.startForegroundService(Intent(context, GlucosePollService::class.java))
+            } catch (e: IllegalStateException) {
+                _health.value = PollHealth(startRefused = true)
+            }
         }
 
         fun stop(context: Context) {
             context.stopService(Intent(context, GlucosePollService::class.java))
         }
 
-        internal fun backoffMs(failures: Int): Long {
+        internal fun backoffMs(failures: Int, jitter: Double = Random.nextDouble(0.8, 1.2)): Long {
             val base = BASE_BACKOFF_MS shl (failures - 1).coerceIn(0, 5)
-            return (base * Random.nextDouble(0.8, 1.2)).toLong().coerceAtMost(MAX_BACKOFF_MS)
+            return (base * jitter).toLong().coerceAtMost(MAX_BACKOFF_MS)
         }
+
+        internal fun clampPollIntervalMs(ms: Long): Long =
+            ms.coerceIn(MIN_POLL_INTERVAL_MS, MAX_POLL_INTERVAL_MS)
+
+        /** A network wake only retries a failing poll, and never before a Retry-After has elapsed. */
+        internal fun shouldPollEarly(failures: Int, nowMs: Long, rateLimitedUntilMs: Long): Boolean =
+            failures > 0 && nowMs >= rateLimitedUntilMs
     }
 }
+
+/** Diagnostics snapshot; [startRefused] is set when the OS refused a background start. */
+data class PollHealth(
+    val consecutiveFailures: Int = 0,
+    val nextAttemptAtMillis: Long? = null,
+    val startRefused: Boolean = false,
+)

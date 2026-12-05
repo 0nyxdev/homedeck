@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # versionCode is the git commit count
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Secrets are optional. Without HOMEDECK_KEYSTORE_BASE64 the APK is unsigned.
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HOMEDECK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No signing secrets set; building unsigned release."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/homedeck.keystore"
+          echo "HOMEDECK_KEYSTORE=$RUNNER_TEMP/homedeck.keystore" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        env:
+          HOMEDECK_KEYSTORE_PASSWORD: ${{ secrets.HOMEDECK_KEYSTORE_PASSWORD }}
+          HOMEDECK_KEY_ALIAS: ${{ secrets.HOMEDECK_KEY_ALIAS }}
+          HOMEDECK_KEY_PASSWORD: ${{ secrets.HOMEDECK_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease -Phomedeck.versionName="${GITHUB_REF_NAME#v}"
+
+      - name: Attach APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/*.apk

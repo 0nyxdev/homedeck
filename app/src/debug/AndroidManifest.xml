@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only: adb-driven demo glucose scenarios for emulator testing and recordings. -->
+        <receiver android:name="com.homedeck.glucose.demo.DemoReceiver" android:exported="true">
+            <intent-filter><action android:name="com.homedeck.DEMO" /></intent-filter>
+        </receiver>
+    </application>
+</manifest>

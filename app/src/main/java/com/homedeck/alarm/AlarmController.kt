@@ -6,32 +6,50 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.MediaPlayer
-import android.media.RingtoneManager
+import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.PI
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Android side of the alarm engine: sound, wake lock, and full-screen notification.
+ * Android side of the alarm engine: sound, wake lock, focus and full-screen notification.
  * Callers feed readings through [update] (also periodically, so stale detection fires).
- * Call [init] once with any context before use.
+ * Call [init] once with any context before use. Acknowledgements, snoozes and the last
+ * reading are persisted via [AlarmStateStore] and restored in [init].
  */
 object AlarmController {
+
+    /** Presentation hints from the caller. Defaults keep the overlay usable without them. */
+    data class Display(
+        val mmol: Boolean = false,
+        val brightness: Float = 1f,
+        val trend: String? = null,
+    )
 
     data class Status(
         val state: AlarmState = AlarmState(),
         val sounding: AlarmType? = null,
         val reading: GlucoseReading? = null,
         val playbackFailed: Boolean = false,
+        val display: Display = Display(),
     )
 
     private const val CHANNEL_ID = "glucose_alarms"
     private const val NOTIFICATION_ID = 4101
     private const val WAKE_LOCK_MILLIS = 10 * 60_000L
+    private const val RAMP_STEP_MILLIS = 2_000L
+    private const val TEST_MILLIS = 10_000L
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -40,16 +58,36 @@ object AlarmController {
     private var appContext: Context? = null
     private var settings = AlarmSettings()
     private var volumePercent = 100
+    private var display = Display()
     private var lastReading: GlucoseReading? = null
     private var state = AlarmState()
-    private var player: MediaPlayer? = null
+    private var track: AudioTrack? = null
     private var playingType: AlarmType? = null
+    private var testing = false
+    private var soundStartedAt = 0L
     private var wakeLock: PowerManager.WakeLock? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val ramp = object : Runnable {
+        override fun run() {
+            if (track == null) return
+            track?.setVolume(AlarmTones.escalatedVolume(System.currentTimeMillis() - soundStartedAt, ceiling()))
+            handler.postDelayed(this, RAMP_STEP_MILLIS)
+        }
+    }
+
+    private val endTest = Runnable { synchronized(this) { if (testing) stopSound() } }
 
     @Synchronized
     fun init(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
+        AlarmStateStore.load(context)?.let {
+            state = it.state
+            lastReading = it.reading
+        }
+        _status.value = Status(state, null, lastReading, display = display)
         val channel = NotificationChannel(
             CHANNEL_ID,
             "Glucose alarms",
@@ -70,9 +108,11 @@ object AlarmController {
         settings: AlarmSettings,
         volumePercent: Int = 100,
         nowMillis: Long = System.currentTimeMillis(),
+        display: Display = this.display,
     ) {
         this.settings = settings
         this.volumePercent = volumePercent.coerceIn(0, 100)
+        this.display = display
         lastReading = reading
         apply(AlarmEvaluator.evaluate(reading, nowMillis, settings, state))
     }
@@ -90,67 +130,116 @@ object AlarmController {
         apply(AlarmEvaluator.evaluate(lastReading, now, settings, state))
     }
 
+    /**
+     * Plays [type]'s tone for [TEST_MILLIS] at the configured volume, without touching alarm state.
+     * Ignored while a real alarm is sounding; a real alarm pre-empts a test.
+     */
+    @Synchronized
+    fun test(type: AlarmType) {
+        if (appContext == null || playingType != null) return
+        stopSound()
+        if (startSound(type, escalate = false)) {
+            testing = true
+            handler.postDelayed(endTest, TEST_MILLIS)
+        }
+    }
+
     private fun apply(evaluation: AlarmEvaluation) {
         state = evaluation.state
+        appContext?.let { AlarmStateStore.save(it, AlarmStateStore.Snapshot(state, lastReading)) }
         val sound = evaluation.sound
         val context = appContext
 
         if (sound == null) {
-            stopSound()
+            if (!testing) stopSound()
             context?.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
-            _status.value = Status(state, null, lastReading, playbackFailed = false)
+            _status.value = Status(state, null, lastReading, playbackFailed = false, display = display)
             return
         }
 
         if (sound != playingType) {
             stopSound()
-            val failed = !startSound()
+            val failed = !startSound(sound, escalate = true)
             playingType = sound
-            _status.value = Status(state, sound, lastReading, playbackFailed = failed)
+            _status.value = Status(state, sound, lastReading, playbackFailed = failed, display = display)
             if (context != null) postFullScreenNotification(context, sound)
         } else {
-            _status.value = _status.value.copy(state = state, sounding = sound, reading = lastReading)
+            _status.value = _status.value.copy(state = state, sounding = sound, reading = lastReading, display = display)
         }
     }
 
-    private fun startSound(): Boolean {
-        val context = appContext ?: return false
-        val audio = context.getSystemService(AudioManager::class.java)
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-        audio.setStreamVolume(AudioManager.STREAM_ALARM, max * volumePercent / 100, 0)
+    private fun ceiling(): Float = volumePercent / 100f
 
+    private fun startSound(type: AlarmType, escalate: Boolean): Boolean {
+        val context = appContext ?: return false
+        requestFocus(context)
         acquireWakeLock(context)
         return try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            // A muted system alarm stream would silence everything; loudness is governed by the track volume below.
+            (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).let { am ->
+                am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+            }
+            val samples = AlarmTones.samples(type)
+            val t = AudioTrack.Builder()
+                .setAudioAttributes(alarmAttributes())
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(AlarmTones.RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build(),
                 )
-                setDataSource(context, uri)
-                isLooping = true
-                prepare()
-                start()
-            }
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(samples.size * 2)
+                .build()
+            t.write(samples, 0, samples.size)
+            t.setLoopPoints(0, samples.size, -1)
+            // Never above the configured ceiling; escalation starts quiet and climbs to it.
+            t.setVolume(if (escalate) AlarmTones.escalatedVolume(0, ceiling()) else ceiling())
+            t.play()
+            track = t
+            soundStartedAt = System.currentTimeMillis()
+            if (escalate) handler.postDelayed(ramp, RAMP_STEP_MILLIS)
             true
         } catch (e: Exception) {
-            player?.release()
-            player = null
+            stopSound()
             false
         }
     }
 
     private fun stopSound() {
-        player?.let {
+        handler.removeCallbacks(ramp)
+        handler.removeCallbacks(endTest)
+        track?.let {
             runCatching { it.stop() }
             it.release()
         }
-        player = null
+        track = null
         playingType = null
+        testing = false
+        focusRequest?.let { request ->
+            appContext?.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(request)
+        }
+        focusRequest = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
+    }
+
+    private fun alarmAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    /** Transient focus, and other apps' focus loss is ignored: an alarm is never ducked or paused. */
+    private fun requestFocus(context: Context) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(alarmAttributes())
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener { }
+            .build()
+        audio.requestAudioFocus(request)
+        focusRequest = request
     }
 
     private fun acquireWakeLock(context: Context) {
@@ -188,5 +277,54 @@ object AlarmController {
         AlarmType.LOW -> "Low glucose"
         AlarmType.HIGH -> "High glucose"
         AlarmType.STALE -> "No recent glucose data"
+    }
+}
+
+/**
+ * Looping 2-second PCM per alarm type, generated in code so no audio binaries ship.
+ * Each type has its own rhythm and pitch: urgent low = fast alternating pulses,
+ * low = three steady beeps, high = rising siren, stale = one soft beep.
+ */
+internal object AlarmTones {
+    const val RATE = 22_050
+    private const val LOOP_MILLIS = 2_000
+    internal const val ESCALATE_MILLIS = 60_000L
+    private const val START_FRACTION = 0.2f
+
+    /** Volume for an escalating alarm: starts at 20% of [ceiling] and reaches [ceiling] after one minute. */
+    fun escalatedVolume(elapsedMillis: Long, ceiling: Float): Float {
+        val t = (elapsedMillis.toFloat() / ESCALATE_MILLIS).coerceIn(0f, 1f)
+        return ceiling * (START_FRACTION + (1f - START_FRACTION) * t)
+    }
+
+    fun samples(type: AlarmType): ShortArray {
+        val out = ShortArray(RATE * LOOP_MILLIS / 1000)
+        when (type) {
+            AlarmType.URGENT_LOW -> for (k in 0 until 8) {
+                tone(out, k * 250, 150, if (k % 2 == 0) 1000.0 else 1400.0, 1000.0, 0.9)
+            }
+            AlarmType.LOW -> for (k in 0 until 3) {
+                tone(out, k * 500, 300, 440.0, 440.0, 0.8)
+            }
+            AlarmType.HIGH -> tone(out, 0, 1_000, 523.0, 1047.0, 0.7)
+            AlarmType.STALE -> tone(out, 0, 400, 660.0, 660.0, 0.4)
+        }
+        return out
+    }
+
+    /** Adds a sine tone with a linear sweep and short fades so beeps do not click. */
+    private fun tone(out: ShortArray, startMs: Int, durationMs: Int, fromHz: Double, toHz: Double, amplitude: Double) {
+        val start = startMs * RATE / 1000
+        val n = durationMs * RATE / 1000
+        val fade = RATE * 5 / 1000
+        var phase = 0.0
+        for (i in 0 until n) {
+            val idx = start + i
+            if (idx >= out.size) break
+            val hz = fromHz + (toHz - fromHz) * i / n
+            phase += 2 * PI * hz / RATE
+            val envelope = min(1.0, min(i, n - 1 - i).toDouble() / fade)
+            out[idx] = (sin(phase) * envelope * amplitude * Short.MAX_VALUE).roundToInt().toShort()
+        }
     }
 }

@@ -3,7 +3,6 @@ package com.homedeck.deck
 import android.content.Context
 import com.homedeck.settings.homeDeckStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -12,7 +11,12 @@ import kotlinx.serialization.json.JsonObject
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 
-/** One Stream Deck-style button. [service] is "domain.service", e.g. "light.toggle". */
+/**
+ * One Stream Deck-style button. [service] is "domain.service", e.g. "light.toggle".
+ *
+ * [action] is the typed action. When null (buttons saved before the typed model), the button
+ * means an HA service call built from [entityId], [service] and [data]; see [resolvedAction].
+ */
 @Serializable
 data class DeckButton(
     val id: String,
@@ -21,7 +25,13 @@ data class DeckButton(
     val entityId: String,
     val service: String,
     val data: JsonObject? = null,
-)
+    val action: DeckAction? = null,
+    /** Ask the user before running (sensitive or destructive actions). */
+    val confirm: Boolean = false,
+) {
+    val resolvedAction: DeckAction
+        get() = action ?: DeckAction.HaService(entityId, service, data)
+}
 
 /** Splits "light.toggle" into ("light", "toggle"). Throws IllegalArgumentException if malformed. */
 fun splitService(service: String): Pair<String, String> {

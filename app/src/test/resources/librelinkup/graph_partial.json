@@ -1,0 +1,12 @@
+{
+  "status": 0,
+  "data": {
+    "graphData": [
+      { "FactoryTimestamp": "12/5/2026 9:00:00 AM", "ValueInMgPerDl": 98.0 },
+      { "FactoryTimestamp": "not a timestamp", "ValueInMgPerDl": 99.0 },
+      { "FactoryTimestamp": "12/5/2026 9:10:00 AM" },
+      { "ValueInMgPerDl": 100.0 },
+      { "FactoryTimestamp": "12/5/2026 9:20:00 AM", "ValueInMgPerDl": 102.0, "TrendArrow": 2 }
+    ]
+  }
+}

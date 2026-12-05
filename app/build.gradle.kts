@@ -6,6 +6,27 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Gradle property or environment variable. Secrets stay out of the repo.
+fun secret(name: String): String? =
+    (findProperty(name) ?: System.getenv(name))?.toString()?.takeIf { it.isNotBlank() }
+
+// Returns trimmed git output, or null when git or the repo is unavailable.
+fun gitOut(vararg args: String): String? = runCatching {
+    providers.exec { commandLine("git", *args) }.standardOutput.asText.get().trim()
+}.getOrNull()?.takeIf { it.isNotEmpty() }
+
+// Release signing: HOMEDECK_KEYSTORE (path), HOMEDECK_KEYSTORE_PASSWORD,
+// HOMEDECK_KEY_ALIAS, HOMEDECK_KEY_PASSWORD. Any missing piece means unsigned.
+val keystorePath = secret("HOMEDECK_KEYSTORE")
+val keystoreFile = keystorePath?.let { file(it) }
+val releaseSigningReady = keystoreFile?.exists() == true &&
+    secret("HOMEDECK_KEYSTORE_PASSWORD") != null &&
+    secret("HOMEDECK_KEY_ALIAS") != null &&
+    secret("HOMEDECK_KEY_PASSWORD") != null
+if (!releaseSigningReady) {
+    logger.lifecycle("HomeDeck: release signing not configured; release APK will be unsigned.")
+}
+
 android {
     namespace = "com.homedeck"
     compileSdk = 35
@@ -15,13 +36,36 @@ android {
         minSdk = 30
         // Pinned to 30 per spec; revisit for Android 11 foreground service/alarm behaviour.
         targetSdk = 30
-        versionCode = 1
-        versionName = "0.1.0"
+        // Versions: -Phomedeck.versionCode / -Phomedeck.versionName override git
+        // (commit count; nearest tag without the leading "v"), else 0.1.0.
+        versionCode = (findProperty("homedeck.versionCode") as String?)?.toIntOrNull()
+            ?: gitOut("rev-list", "--count", "HEAD")?.toIntOrNull()
+            ?: 1
+        versionName = (findProperty("homedeck.versionName") as String?)
+            ?: gitOut("describe", "--tags", "--abbrev=0")?.removePrefix("v")
+            ?: "0.1.0"
+    }
+
+    signingConfigs {
+        if (releaseSigningReady) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = secret("HOMEDECK_KEYSTORE_PASSWORD")
+                keyAlias = secret("HOMEDECK_KEY_ALIAS")
+                keyPassword = secret("HOMEDECK_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

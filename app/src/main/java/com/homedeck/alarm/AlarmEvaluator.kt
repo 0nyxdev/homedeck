@@ -23,6 +23,13 @@ data class AlarmSettings(
     val highMgdl: Int = 250,
     val hysteresisMgdl: Int = 5,
     val staleMinutes: Int = 20,
+    /** False when no glucose source is configured (no credentials): nothing is evaluated, no alarms raised. */
+    val glucoseConfigured: Boolean = true,
+    /**
+     * When monitoring began (process start). With no reading yet, STALE waits [staleMinutes] from here
+     * so a cold start or first poll does not alarm. Zero means no grace.
+     */
+    val monitoringStartedMillis: Long = 0L,
     /** Snooze length per type. Urgent low is capped at [URGENT_LOW_SNOOZE_CAP_MINUTES] regardless. */
     val snoozeMinutes: Map<AlarmType, Int> = mapOf(
         AlarmType.URGENT_LOW to 15,
@@ -82,6 +89,8 @@ object AlarmEvaluator {
         settings: AlarmSettings,
         state: AlarmState,
     ): AlarmEvaluation {
+        if (!settings.glucoseConfigured) return AlarmEvaluation(AlarmState(), null)
+
         // Expired snoozes drop their acknowledgement so the alarm re-fires if still active.
         val expired = state.snoozedUntil.filterValues { it <= nowMillis }.keys
         val acknowledged = state.acknowledged - expired
@@ -96,9 +105,14 @@ object AlarmEvaluator {
         val wasActive = state.active
         val raised = mutableSetOf<AlarmType>()
 
-        val fresh = reading != null && nowMillis - reading.timestampMillis <= settings.staleMinutes * MINUTE_MILLIS
-        if (reading == null || !fresh) {
-            if (settings.enabled) raised += AlarmType.STALE
+        val staleLimitMillis = settings.staleMinutes * MINUTE_MILLIS
+        // Future timestamps beyond tolerance are not fresh (matches GlucoseState.isStale).
+        val fresh = reading != null &&
+            (nowMillis - reading.timestampMillis) in -FUTURE_TOLERANCE_MILLIS..staleLimitMillis
+        // No reading yet: STALE waits out a grace period from monitoring start. A reading that is present but old is stale at once.
+        val graceOver = reading != null || nowMillis - settings.monitoringStartedMillis >= staleLimitMillis
+        if (!fresh) {
+            if (settings.enabled && graceOver) raised += AlarmType.STALE
         } else {
             val v = reading.mgdl
             // Urgent low cannot be disabled.
@@ -133,3 +147,4 @@ object AlarmEvaluator {
 }
 
 internal const val MINUTE_MILLIS = 60_000L
+private const val FUTURE_TOLERANCE_MILLIS = 5 * MINUTE_MILLIS

@@ -10,6 +10,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 class LibreLinkUpClientTest {
     private lateinit var server: MockWebServer
@@ -191,6 +194,92 @@ class LibreLinkUpClientTest {
             java.time.Instant.parse("2026-01-01T00:05:00Z").toEpochMilli(),
             parseFactoryTimestamp("1/1/2026 12:05:00 AM"),
         )
+    }
+
+    @Test
+    fun loginStatus4IsTermsNotAccepted() {
+        server.enqueue(MockResponse().setBody("""{"status":4,"error":{"message":"terms"}}"""))
+
+        assertThrows(LibreLinkUpException.TermsNotAccepted::class.java) {
+            runBlocking { client().login(creds) }
+        }
+    }
+
+    @Test
+    fun connectionsKeepIdsSensorAndLatestAndSkipMissingIds() = runBlocking {
+        server.enqueue(respond("login_ok.json"))
+        server.enqueue(respond("connections_multi.json"))
+        val client = client()
+
+        val connections = client.connections(client.login(creds))
+
+        assertEquals(listOf("fixture-patient-1", "fixture-patient-2"), connections.map { it.patientId })
+        assertEquals("FIXTURE-SN-0001", connections[0].sensor?.serialNumber)
+        assertEquals(1765000000_000L, connections[0].sensor?.activatedAtMillis)
+        assertEquals(104.0, connections[0].latest!!.mgdl, 0.0)
+        assertNull(connections[1].sensor?.serialNumber)
+        assertNull(connections[1].latest)
+    }
+
+    @Test
+    fun chooseConnectionUsesPreferredPatientOrFirst() {
+        val connections = listOf(
+            LibreLinkUpConnection("fixture-patient-1", null, null),
+            LibreLinkUpConnection("fixture-patient-2", null, null),
+        )
+
+        assertEquals("fixture-patient-1", chooseConnection(connections)?.patientId)
+        assertEquals("fixture-patient-2", chooseConnection(connections, "fixture-patient-2")?.patientId)
+        // A saved id that is no longer listed must not silently show someone else's readings.
+        assertNull(chooseConnection(connections, "fixture-gone"))
+        assertNull(chooseConnection(emptyList()))
+    }
+
+    @Test
+    fun graphSkipsMalformedPointsInsteadOfFailing() = runBlocking {
+        server.enqueue(respond("login_ok.json"))
+        server.enqueue(respond("graph_partial.json"))
+        val client = client()
+
+        val readings = client.graph(client.login(creds), "fixture-patient-1")
+
+        assertEquals(2, readings.size)
+        assertEquals(98.0, readings[0].mgdl, 0.0)
+        assertEquals(Trend.FALLING, readings[1].trend)
+    }
+
+    @Test
+    fun missingDataEnvelopeIsUnexpectedResponse() {
+        server.enqueue(respond("login_ok.json"))
+        server.enqueue(respond("no_data.json"))
+
+        assertThrows(LibreLinkUpException.UnexpectedResponse::class.java) {
+            runBlocking {
+                val client = client()
+                client.graph(client.login(creds), "fixture-patient-1")
+            }
+        }
+    }
+
+    @Test
+    fun nonJsonBodyIsUnexpectedResponse() {
+        server.enqueue(MockResponse().setBody("<html>maintenance</html>"))
+
+        assertThrows(LibreLinkUpException.UnexpectedResponse::class.java) {
+            runBlocking { client().login(creds) }
+        }
+    }
+
+    @Test
+    fun retryAfterAcceptsHttpDate() {
+        assertEquals(0L, retryAfterSeconds("Wed, 21 Oct 2015 07:28:00 GMT"))
+        val future = DateTimeFormatter.RFC_1123_DATE_TIME.format(
+            ZonedDateTime.now(ZoneOffset.UTC).plusSeconds(300),
+        )
+        val seconds = retryAfterSeconds(future)!!
+        assertTrue("was $seconds", seconds in 290L..300L)
+        assertNull(retryAfterSeconds("soon"))
+        assertNull(retryAfterSeconds(null))
     }
 
     @Test

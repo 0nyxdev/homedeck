@@ -1,42 +1,40 @@
 package com.homedeck.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
-private const val MG_DL_PER_MMOL = 18.0182
-
-private fun Int.toDisplay(units: GlucoseUnit): String =
-    if (units == GlucoseUnit.MG_DL) toString()
-    else String.format("%.1f", this / MG_DL_PER_MMOL)
-
-private fun String.fromDisplay(units: GlucoseUnit): Double? =
-    toDoubleOrNull()?.let { if (units == GlucoseUnit.MG_DL) it else it * MG_DL_PER_MMOL }
+private val TouchHeight = 56.dp
 
 /**
- * Settings form. Non-secret values go through [onSave] (validated before calling).
- * Credentials are entered masked and cleared after saving; they are never prefilled.
+ * Settings hub. Non-secret values go through [onSave] only after [validationError] passes.
+ * Credentials are entered masked, cleared after saving, and never prefilled.
+ * Optional callbacks show their control only when provided.
  */
 @Composable
 fun SettingsScreen(
@@ -46,57 +44,156 @@ fun SettingsScreen(
     onSaveHaToken: (token: String) -> Unit,
     onClearCredentials: () -> Unit,
     modifier: Modifier = Modifier,
+    onTestAlarm: (() -> Unit)? = null,
+    /** Reports a connection-test result message. The caller performs the fetch. */
+    onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
+    onClearHistory: (() -> Unit)? = null,
 ) {
     var units by remember(settings) { mutableStateOf(settings.units) }
-    // Threshold text is re-derived from the stored mg/dL whenever the display unit changes.
-    var haUrl by remember(settings) { mutableStateOf(settings.haBaseUrl) }
+    var urgentLow by remember(settings) { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
+    var low by remember(settings) { mutableStateOf(mgdlToDisplay(settings.lowMgDl, settings.units)) }
+    var high by remember(settings) { mutableStateOf(mgdlToDisplay(settings.highMgDl, settings.units)) }
     var clock24 by remember(settings) { mutableStateOf(settings.clock24h) }
+    var clockSeconds by remember(settings) { mutableStateOf(settings.clockShowSeconds) }
+    var clockLeadingZero by remember(settings) { mutableStateOf(settings.clockLeadingZero) }
+    var clockBold by remember(settings) { mutableStateOf(settings.clockBold) }
+    var clockFont by remember(settings) { mutableStateOf(settings.clockFont) }
+    var clockColorHex by remember(settings) { mutableStateOf(settings.clockColorRgb?.let { "%06X".format(it) } ?: "") }
+    var clockGlucose by remember(settings) { mutableStateOf(settings.clockShowGlucose) }
+    var pageIndicators by remember(settings) { mutableStateOf(settings.showPageIndicators) }
+    var animations by remember(settings) { mutableStateOf(settings.animationsEnabled) }
+    var themeMode by remember(settings) { mutableStateOf(settings.themeMode) }
+    var defaultPanel by remember(settings) { mutableStateOf(settings.defaultPanel) }
+    var enabledPanels by remember(settings) { mutableStateOf(settings.enabledPanels) }
+    var panelOrder by remember(settings) { mutableStateOf(settings.panelOrder) }
+    var startLast by remember(settings) { mutableStateOf(settings.startOnLastPanel) }
+    var autoReturn by remember(settings) { mutableStateOf(settings.autoReturnMinutes.toString()) }
     var alarmOn by remember(settings) { mutableStateOf(settings.alarmEnabled) }
+    var dataLossNotify by remember(settings) { mutableStateOf(settings.dataLossNotifications) }
+    var stale by remember(settings) { mutableStateOf(settings.staleMinutes.toString()) }
+    var hysteresis by remember(settings) { mutableStateOf(settings.hysteresisMgDl.toString()) }
+    var snooze by remember(settings) { mutableStateOf(settings.alarmSnoozeMinutes.toString()) }
+    var repeat by remember(settings) { mutableStateOf(settings.alarmRepeatMinutes.toString()) }
+    var alarmVolume by remember(settings) { mutableStateOf(settings.alarmVolumePercent.toString()) }
     var nightStart by remember(settings) { mutableStateOf(settings.nightDimStartHour.toString()) }
     var nightEnd by remember(settings) { mutableStateOf(settings.nightDimEndHour.toString()) }
     var nightBright by remember(settings) { mutableStateOf(settings.nightBrightness.toString()) }
-    var stale by remember(settings) { mutableStateOf(settings.staleMinutes.toString()) }
-    var urgentLow by remember(settings, units) { mutableStateOf(settings.urgentLowMgDl.toDisplay(units)) }
-    var low by remember(settings, units) { mutableStateOf(settings.lowMgDl.toDisplay(units)) }
-    var high by remember(settings, units) { mutableStateOf(settings.highMgDl.toDisplay(units)) }
+    var dayBright by remember(settings) { mutableStateOf(settings.dayBrightnessPercent.toString()) }
+    var alarmBright by remember(settings) { mutableStateOf(settings.alarmBrightnessPercent.toString()) }
+    var inactivityDim by remember(settings) { mutableStateOf(settings.inactivityDimMinutes.toString()) }
+    var screenTimeout by remember(settings) { mutableStateOf(settings.screenTimeoutMinutes.toString()) }
+    var poll by remember(settings) { mutableStateOf(settings.pollIntervalSeconds.toString()) }
+    var history by remember(settings) { mutableStateOf(settings.historyRetentionDays.toString()) }
+    var haUrl by remember(settings) { mutableStateOf(settings.haBaseUrl) }
+    var lluPatient by remember(settings) { mutableStateOf(settings.lluPatientId) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connResult by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<Confirm?>(null) }
 
     var lluEmail by remember { mutableStateOf("") }
     var lluPassword by remember { mutableStateOf("") }
     var haToken by remember { mutableStateOf("") }
+
+    val unitLabel = if (units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
 
-        SwitchRow("Use mmol/L (off = mg/dL)", units == GlucoseUnit.MMOL) {
-            units = if (it) GlucoseUnit.MMOL else GlucoseUnit.MG_DL
+        Section("Glucose")
+        SwitchRow("Use mmol/L (off = mg/dL)", units == GlucoseUnit.MMOL) { mmol ->
+            val newUnits = if (mmol) GlucoseUnit.MMOL else GlucoseUnit.MG_DL
+            // Keep what the user has typed, converted to the new unit.
+            fun convert(text: String): String =
+                displayToMgdl(text, units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+            urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
+            units = newUnits
         }
-        SwitchRow("24-hour clock", clock24) { clock24 = it }
-        SwitchRow("Glucose alarms enabled", alarmOn) { alarmOn = it }
-
-        Text("Alarm thresholds (${if (units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"})")
-        NumField("Urgent low", urgentLow, KeyboardType.Decimal) { urgentLow = it }
-        NumField("Low", low, KeyboardType.Decimal) { low = it }
-        NumField("High", high, KeyboardType.Decimal) { high = it }
+        NumField("Urgent low ($unitLabel)", urgentLow, KeyboardType.Decimal) { urgentLow = it }
+        NumField("Low ($unitLabel)", low, KeyboardType.Decimal) { low = it }
+        NumField("High ($unitLabel)", high, KeyboardType.Decimal) { high = it }
         NumField("Stale data after (minutes)", stale, KeyboardType.Number) { stale = it }
+        NumField("Hysteresis (mg/dL, 0-30)", hysteresis, KeyboardType.Number) { hysteresis = it }
+        NumField("Polling interval (seconds, 30-300)", poll, KeyboardType.Number) { poll = it }
+        NumField("History kept (days, 1-365)", history, KeyboardType.Number) { history = it }
+        if (onClearHistory != null) {
+            OutlinedButton(
+                onClick = { confirm = Confirm.CLEAR_HISTORY },
+                modifier = Modifier.fillMaxWidth().heightIn(min = TouchHeight),
+            ) { Text("Clear glucose history") }
+        }
+        NumField("LibreLinkUp patient ID (blank = first connection)", lluPatient, KeyboardType.Text) { lluPatient = it }
 
-        Text("Night dimming")
+        Section("Alarms")
+        SwitchRow("Glucose alarms enabled", alarmOn) { on ->
+            if (on) alarmOn = true else confirm = Confirm.DISABLE_ALARMS
+        }
+        SwitchRow("Notify when data is lost", dataLossNotify) { dataLossNotify = it }
+        NumField("Snooze (minutes, 1-120)", snooze, KeyboardType.Number) { snooze = it }
+        NumField("Repeat (minutes, 0 = loop only)", repeat, KeyboardType.Number) { repeat = it }
+        NumField("Alarm volume (%)", alarmVolume, KeyboardType.Number) { alarmVolume = it }
+        NumField("Alarm screen brightness (%)", alarmBright, KeyboardType.Number) { alarmBright = it }
+        if (onTestAlarm != null) {
+            OutlinedButton(onClick = onTestAlarm, modifier = Modifier.fillMaxWidth().heightIn(min = TouchHeight)) {
+                Text("Test alarm")
+            }
+        }
+
+        Section("Display")
+        SwitchRow("24-hour clock", clock24) { clock24 = it }
+        SwitchRow("Show seconds", clockSeconds) { clockSeconds = it }
+        SwitchRow("Leading zero on hours", clockLeadingZero) { clockLeadingZero = it }
+        SwitchRow("Bold clock", clockBold) { clockBold = it }
+        CycleRow("Clock font", clockFont.name.lowercase()) {
+            clockFont = ClockFont.entries[(clockFont.ordinal + 1) % ClockFont.entries.size]
+        }
+        NumField("Clock colour (hex RRGGBB, blank = theme)", clockColorHex, KeyboardType.Text) { clockColorHex = it }
+        SwitchRow("Show glucose on clock", clockGlucose) { clockGlucose = it }
+        SwitchRow("Page indicators", pageIndicators) { pageIndicators = it }
+        SwitchRow("Animations", animations) { animations = it }
+        CycleRow("Theme", themeMode.name.lowercase()) {
+            themeMode = ThemeMode.entries[(themeMode.ordinal + 1) % ThemeMode.entries.size]
+        }
+        NumField("Day brightness (%)", dayBright, KeyboardType.Number) { dayBright = it }
+        NumField("Night brightness (%)", nightBright, KeyboardType.Number) { nightBright = it }
         NumField("Dim starts (hour 0-23)", nightStart, KeyboardType.Number) { nightStart = it }
         NumField("Dim ends (hour 0-23)", nightEnd, KeyboardType.Number) { nightEnd = it }
-        NumField("Night brightness (%)", nightBright, KeyboardType.Number) { nightBright = it }
+        NumField("Dim after inactivity (minutes, 0 = off)", inactivityDim, KeyboardType.Number) { inactivityDim = it }
+        NumField("Screen timeout (minutes, 0 = never)", screenTimeout, KeyboardType.Number) { screenTimeout = it }
 
-        Text("Home Assistant")
+        Section("Navigation")
+        CycleRow("Default panel", defaultPanel.name.lowercase()) {
+            defaultPanel = Panel.entries[(defaultPanel.ordinal + 1) % Panel.entries.size]
+        }
+        CycleRow("Panel order", panelOrder.joinToString(" > ") { it.name.lowercase() }) {
+            val orders = PANEL_ORDERS
+            panelOrder = orders[(orders.indexOf(panelOrder) + 1).mod(orders.size)]
+        }
+        Panel.entries.forEach { panel ->
+            SwitchRow("Enable ${panel.name.lowercase()} panel", panel in enabledPanels) { on ->
+                enabledPanels = if (on) enabledPanels + panel else enabledPanels - panel
+            }
+        }
+        SwitchRow("Start on last panel", startLast) { startLast = it }
+        NumField("Return to default panel after (minutes, 0 = off)", autoReturn, KeyboardType.Number) { autoReturn = it }
+
+        Section("Home Assistant")
         OutlinedTextField(
             value = haUrl, onValueChange = { haUrl = it }, singleLine = true,
             label = { Text("Base URL (e.g. https://ha.local:8123)") },
             modifier = Modifier.fillMaxWidth(),
         )
+        if (haUrl.trim().startsWith("http://", ignoreCase = true)) {
+            Text(
+                "Plain http:// sends the token unencrypted. Use https:// unless this is a trusted local network.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         OutlinedTextField(
             value = haToken, onValueChange = { haToken = it }, singleLine = true,
             label = { Text("Long-lived access token") },
@@ -104,12 +201,15 @@ fun SettingsScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(
-            onClick = { onSaveHaToken(haToken.trim()); haToken = "" },
-            enabled = haToken.isNotBlank(),
-        ) { Text("Save HA token") }
+        BigButton("Save HA token", enabled = haToken.isNotBlank()) {
+            onSaveHaToken(haToken.trim()); haToken = ""
+        }
 
-        Text("LibreLinkUp follower account" + if (settings.lluEmailPresent) " (saved)" else "")
+        Section("LibreLinkUp follower account" + if (settings.lluEmailPresent) " (saved)" else "")
+        Text(
+            "Use a separate follower login. Do not use your own Libre app account.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         OutlinedTextField(
             value = lluEmail, onValueChange = { lluEmail = it }, singleLine = true,
             label = { Text("Email") }, modifier = Modifier.fillMaxWidth(),
@@ -121,73 +221,167 @@ fun SettingsScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(
-            onClick = {
-                onSaveLluCredentials(lluEmail.trim(), lluPassword)
-                lluPassword = ""
-            },
-            enabled = lluEmail.isNotBlank() && lluPassword.isNotBlank(),
-        ) { Text("Save LibreLinkUp login") }
-
-        OutlinedButton(onClick = onClearCredentials) { Text("Delete all stored credentials") }
+        BigButton(
+            "Save LibreLinkUp login",
+            enabled = lluEmail.contains('@') && lluPassword.isNotBlank(),
+        ) {
+            onSaveLluCredentials(lluEmail.trim(), lluPassword)
+            lluPassword = ""
+        }
+        if (onTestConnection != null) {
+            BigButton("Test connection", enabled = settings.lluEmailPresent) {
+                connResult = "Testing..."
+                onTestConnection { connResult = it }
+            }
+            connResult?.let { Text(it) }
+        }
+        OutlinedButton(
+            onClick = { confirm = Confirm.DELETE_CREDENTIALS },
+            modifier = Modifier.fillMaxWidth().heightIn(min = TouchHeight),
+        ) { Text("Delete all stored credentials") }
 
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-        Button(
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                val u = units
-                val ul = urgentLow.fromDisplay(u)?.roundToInt()
-                val lo = low.fromDisplay(u)?.roundToInt()
-                val hi = high.fromDisplay(u)?.roundToInt()
-                val ns = nightStart.toIntOrNull()
-                val ne = nightEnd.toIntOrNull()
-                val nb = nightBright.toIntOrNull()
-                val st = stale.toIntOrNull()
-                error = when {
-                    haUrl.isNotBlank() && !haUrl.trim().startsWith("http") -> "HA URL must start with http:// or https://"
-                    ul == null || lo == null || hi == null -> "Thresholds must be numbers"
-                    !(ul < lo && lo < hi) -> "Need urgent low < low < high"
-                    ns == null || ne == null || ns !in 0..23 || ne !in 0..23 -> "Night hours must be 0-23"
-                    nb == null || nb !in 0..100 -> "Night brightness must be 0-100"
-                    st == null || st <= 0 -> "Stale minutes must be positive"
-                    else -> null
-                }
-                if (error == null) {
-                    onSave(
-                        settings.copy(
-                            units = u,
-                            haBaseUrl = haUrl.trim(),
-                            clock24h = clock24,
-                            alarmEnabled = alarmOn,
-                            nightDimStartHour = ns!!,
-                            nightDimEndHour = ne!!,
-                            nightBrightness = nb!!,
-                            urgentLowMgDl = ul!!,
-                            lowMgDl = lo!!,
-                            highMgDl = hi!!,
-                            staleMinutes = st!!,
-                        )
-                    )
-                }
-            },
-        ) { Text("Save") }
+        BigButton("Save", modifier = Modifier.fillMaxWidth()) {
+            val u = units
+            val draft = settings.copy(
+                units = u,
+                urgentLowMgDl = displayToMgdl(urgentLow, u) ?: -1,
+                lowMgDl = displayToMgdl(low, u) ?: -1,
+                highMgDl = displayToMgdl(high, u) ?: -1,
+                staleMinutes = stale.toIntOrNull() ?: -1,
+                hysteresisMgDl = hysteresis.toIntOrNull() ?: -1,
+                pollIntervalSeconds = poll.toIntOrNull() ?: -1,
+                historyRetentionDays = history.toIntOrNull() ?: -1,
+                lluPatientId = lluPatient.trim(),
+                haBaseUrl = haUrl.trim(),
+                clock24h = clock24,
+                clockShowSeconds = clockSeconds,
+                clockLeadingZero = clockLeadingZero,
+                clockBold = clockBold,
+                clockFont = clockFont,
+                clockColorRgb = clockColorHex.trim().takeIf { it.isNotEmpty() }
+                    ?.let { it.removePrefix("#").toIntOrNull(16) ?: -1 },
+                clockShowGlucose = clockGlucose,
+                showPageIndicators = pageIndicators,
+                animationsEnabled = animations,
+                themeMode = themeMode,
+                defaultPanel = defaultPanel,
+                enabledPanels = enabledPanels,
+                panelOrder = panelOrder,
+                startOnLastPanel = startLast,
+                autoReturnMinutes = autoReturn.toIntOrNull() ?: -1,
+                alarmEnabled = alarmOn,
+                dataLossNotifications = dataLossNotify,
+                nightDimStartHour = nightStart.toIntOrNull() ?: -1,
+                nightDimEndHour = nightEnd.toIntOrNull() ?: -1,
+                nightBrightness = nightBright.toIntOrNull() ?: -1,
+                dayBrightnessPercent = dayBright.toIntOrNull() ?: -1,
+                alarmBrightnessPercent = alarmBright.toIntOrNull() ?: -1,
+                inactivityDimMinutes = inactivityDim.toIntOrNull() ?: -1,
+                screenTimeoutMinutes = screenTimeout.toIntOrNull() ?: -1,
+                alarmSnoozeMinutes = snooze.toIntOrNull() ?: -1,
+                alarmRepeatMinutes = repeat.toIntOrNull() ?: -1,
+                alarmVolumePercent = alarmVolume.toIntOrNull() ?: -1,
+            )
+            error = draft.validationError()
+            if (error == null) onSave(draft)
+        }
+
+        confirm?.let { c ->
+            AlertDialog(
+                onDismissRequest = { confirm = null },
+                title = { Text(c.title) },
+                text = { Text(c.body) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        when (c) {
+                            Confirm.DISABLE_ALARMS -> alarmOn = false
+                            Confirm.DELETE_CREDENTIALS -> onClearCredentials()
+                            Confirm.CLEAR_HISTORY -> onClearHistory?.invoke()
+                        }
+                        confirm = null
+                    }) { Text("Confirm") }
+                },
+                dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            )
+        }
     }
 }
 
+private enum class Confirm(val title: String, val body: String) {
+    DISABLE_ALARMS(
+        "Turn off glucose alarms?",
+        "No low, high or stale-data alarms will sound until you turn them back on.",
+    ),
+    DELETE_CREDENTIALS(
+        "Delete stored credentials?",
+        "LibreLinkUp and Home Assistant logins are removed from this device.",
+    ),
+    CLEAR_HISTORY("Clear glucose history?", "Stored readings are deleted. Future polling continues."),
+}
+
+/** Panel orders offered by the order control, cycled in turn. */
+private val PANEL_ORDERS: List<List<Panel>> = listOf(
+    listOf(Panel.CLOCK, Panel.GLUCOSE, Panel.DECK),
+    listOf(Panel.CLOCK, Panel.DECK, Panel.GLUCOSE),
+    listOf(Panel.GLUCOSE, Panel.CLOCK, Panel.DECK),
+    listOf(Panel.GLUCOSE, Panel.DECK, Panel.CLOCK),
+    listOf(Panel.DECK, Panel.CLOCK, Panel.GLUCOSE),
+    listOf(Panel.DECK, Panel.GLUCOSE, Panel.CLOCK),
+)
+
+// Shared with OnboardingScreen.
+
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Section(title: String) {
+    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+}
+
+@Composable
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchHeight)
+            .clickable { onChange(!checked) },
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, modifier = Modifier.padding(top = 12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Text(label, modifier = Modifier.padding(end = 8.dp))
+        // Tap target is the whole row, so the switch itself takes no separate handler.
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
 @Composable
-private fun NumField(label: String, value: String, keyboard: KeyboardType, onChange: (String) -> Unit) {
+internal fun CycleRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = TouchHeight),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.padding(end = 8.dp))
+        OutlinedButton(onClick = onClick, modifier = Modifier.heightIn(min = TouchHeight)) { Text(value) }
+    }
+}
+
+@Composable
+internal fun BigButton(
+    text: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = TouchHeight),
+    ) { Text(text) }
+}
+
+@Composable
+internal fun NumField(label: String, value: String, keyboard: KeyboardType, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,

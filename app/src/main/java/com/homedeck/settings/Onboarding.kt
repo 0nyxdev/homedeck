@@ -1,0 +1,208 @@
+package com.homedeck.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+
+private enum class OnboardingStep { FOLLOWER, LOGIN, THRESHOLDS, ALARM, FINISH }
+
+/**
+ * First-run wizard. Walks through the LibreLinkUp follower account, saves its login,
+ * requires explicit confirmation of alarm thresholds, offers an alarm test, then calls
+ * [onDone] with settings where [Settings.onboardingComplete] is true. The caller persists them.
+ *
+ * Optional callbacks show their control only when provided.
+ */
+@Composable
+fun OnboardingScreen(
+    settings: Settings,
+    onDone: (Settings) -> Unit,
+    modifier: Modifier = Modifier,
+    onSaveLluCredentials: (email: String, password: String) -> Unit = { _, _ -> },
+    /** Reports a connection-test result message. The caller performs the fetch. */
+    onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
+    onTestAlarm: (() -> Unit)? = null,
+) {
+    var stepIndex by rememberSaveable { mutableIntStateOf(0) }
+    val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.size - 1)]
+
+    var units by remember { mutableStateOf(settings.units) }
+    var urgentLow by remember { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
+    var low by remember { mutableStateOf(mgdlToDisplay(settings.lowMgDl, settings.units)) }
+    var high by remember { mutableStateOf(mgdlToDisplay(settings.highMgDl, settings.units)) }
+    var thresholdsConfirmed by remember { mutableStateOf(false) }
+
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var loginSaved by remember { mutableStateOf(settings.lluEmailPresent) }
+    var connResult by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val unitLabel = if (units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
+
+    // Threshold check on the parsed values, so the Next button and Finish agree.
+    val draftLow = displayToMgdl(urgentLow, units) ?: -1
+    val draftMid = displayToMgdl(low, units) ?: -1
+    val draftHigh = displayToMgdl(high, units) ?: -1
+    val thresholdError = thresholdsError(draftLow, draftMid, draftHigh)
+
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            "Setup ${stepIndex + 1} of ${OnboardingStep.entries.size}",
+            style = MaterialTheme.typography.labelLarge,
+        )
+
+        when (step) {
+            OnboardingStep.FOLLOWER -> {
+                Text("Glucose follower account", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "HomeDeck reads glucose through a LibreLinkUp follower account. It is a separate login " +
+                        "that someone else invites, so it never touches the sensor or the phone app.",
+                )
+                Text("To invite the follower: the person wearing the sensor opens the FreeStyle LibreLink app, " +
+                    "goes to the sharing or connected-people screen, and invites this email address.")
+                Text("Accept the invite in the LibreLinkUp app, and accept its terms there if asked. " +
+                    "HomeDeck cannot accept terms for you.")
+                Text(
+                    "HomeDeck is unofficial and is not a medical device. It does not replace the Libre " +
+                        "app or any alarm from a medical device.",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            OnboardingStep.LOGIN -> {
+                Text("Follower login", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (loginSaved) "A login is already saved. Enter a new one to replace it."
+                    else "Enter the follower's email and password. You can change them later in Settings.",
+                )
+                OutlinedTextField(
+                    value = email, onValueChange = { email = it }, singleLine = true,
+                    label = { Text("Email") }, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password, onValueChange = { password = it }, singleLine = true,
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                BigButton("Save login", enabled = email.contains('@') && password.isNotBlank()) {
+                    onSaveLluCredentials(email.trim(), password)
+                    password = ""
+                    loginSaved = true
+                    connResult = null
+                }
+                if (onTestConnection != null) {
+                    BigButton("Test connection", enabled = loginSaved) {
+                        connResult = "Testing..."
+                        onTestConnection { connResult = it }
+                    }
+                    connResult?.let { Text(it) }
+                }
+            }
+
+            OnboardingStep.THRESHOLDS -> {
+                Text("Alarm thresholds", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "These values are placeholders, not advice. Set them with your care team before you rely on alarms.",
+                    color = MaterialTheme.colorScheme.error,
+                )
+                SwitchRow("Use mmol/L (off = mg/dL)", units == GlucoseUnit.MMOL) { mmol ->
+                    val newUnits = if (mmol) GlucoseUnit.MMOL else GlucoseUnit.MG_DL
+                    fun convert(text: String): String =
+                        displayToMgdl(text, units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+                    urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
+                    units = newUnits
+                    thresholdsConfirmed = false
+                }
+                NumField("Urgent low ($unitLabel)", urgentLow, KeyboardType.Decimal) {
+                    urgentLow = it; thresholdsConfirmed = false
+                }
+                NumField("Low ($unitLabel)", low, KeyboardType.Decimal) { low = it; thresholdsConfirmed = false }
+                NumField("High ($unitLabel)", high, KeyboardType.Decimal) { high = it; thresholdsConfirmed = false }
+                thresholdError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                SwitchRow("I have confirmed these thresholds with my care team", thresholdsConfirmed) {
+                    thresholdsConfirmed = it
+                }
+            }
+
+            OnboardingStep.ALARM -> {
+                Text("Test the alarm", style = MaterialTheme.typography.headlineSmall)
+                Text("Turn the volume up, then play the alarm. You should hear it and see it on screen.")
+                if (onTestAlarm != null) {
+                    BigButton("Play test alarm", modifier = Modifier.fillMaxWidth(), onClick = onTestAlarm)
+                } else {
+                    Text("Alarm test is not available in this build.")
+                }
+            }
+
+            OnboardingStep.FINISH -> {
+                Text("Confirm setup", style = MaterialTheme.typography.headlineSmall)
+                Text("Glucose units: $unitLabel. Low ${low.ifBlank { "-" }}, high ${high.ifBlank { "-" }}, " +
+                    "urgent low ${urgentLow.ifBlank { "-" }}.")
+                Text(if (loginSaved) "Follower login: saved." else "Follower login: not saved. Add it in Settings.")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = { stepIndex-- },
+                enabled = stepIndex > 0,
+                modifier = Modifier.heightIn(min = 56.dp),
+            ) { Text("Back") }
+
+            if (step != OnboardingStep.FINISH) {
+                val canNext = step != OnboardingStep.THRESHOLDS ||
+                    (thresholdsConfirmed && thresholdError == null)
+                BigButton("Next", enabled = canNext) {
+                    error = null
+                    stepIndex++
+                }
+            } else {
+                BigButton("Finish") {
+                    val done = settings.copy(
+                        onboardingComplete = true,
+                        units = units,
+                        urgentLowMgDl = draftLow,
+                        lowMgDl = draftMid,
+                        highMgDl = draftHigh,
+                    )
+                    error = done.validationError()
+                    if (error == null) onDone(done)
+                }
+            }
+        }
+    }
+}

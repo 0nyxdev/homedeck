@@ -123,7 +123,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S8.22 | Monitoring continues across navigation and other apps | Done | `glucose/GlucosePollService.kt:47` | Foreground service. |
 | S8.23 | Long-press before entering chart inspection | Missing | none | No inspection mode. |
 | S8.24 | Quick controls: brightness, media volume, alarm test, night mode, Wi-Fi, glucose status, settings, drawer, system settings | Missing | none | No overlay. |
-| S8.25 | No accidental disabling of critical monitoring | Partial | `settings/SettingsScreen.kt:81,132` | Alarm switch and "Delete all stored credentials" act on a single tap with no confirmation. |
+| S8.25 | No accidental disabling of critical monitoring | Done | `settings/SettingsScreen.kt` | Confirm dialogs for alarm off, credential delete and history clear. |
 
 ## S9 FreeStyle Libre glucose architecture
 
@@ -132,25 +132,25 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S9.1 | LibreLinkUp is the only glucose source | Done | `glucose/LibreLinkUpClient.kt` | |
 | S9.2 | No Nightscout, xDrip, Juggluco, BLE or custom server | Done | whole tree | |
 | S9.3 | Never pairs with the sensor | Done | no BLE code | |
-| S9.4 | Uses a separate follower account | Partial | `settings/SettingsScreen.kt:112` | Field label only. No guidance. |
+| S9.4 | Uses a separate follower account | Done | `settings/SettingsScreen.kt`, `settings/Onboarding.kt` | Follower guidance in settings and onboarding. |
 | S9.5 | Does not interfere with phone app | Done | design; read-only API calls | |
 | S9.6 | Cloud HTTPS path to LibreLinkUp | Done | `glucose/LibreLinkUpClient.kt:56-58` | |
 | S9.7 | Documented as unofficial, may change | Done | `glucose/LibreLinkUpClient.kt:21`, `docs/GLUCOSE_INTEGRATION.md:7` | |
 | S9.8 | Verify endpoints, headers, ToU, rate limits, licences | Needs hardware | `glucose/LibreLinkUpClient.kt:22-23` | Needs live credentials. Only `llu.android` 4.16.0 headers used. |
 | S9.9 | No fabricated endpoints or credential harvesting | Done | `glucose/LibreLinkUpClient.kt` | |
-| S9.10 | Onboarding: explain follower account | Missing | none | No wizard. |
-| S9.11 | Onboarding: explain how to invite follower | Missing | none | |
-| S9.12 | Onboarding: collect email and password | Done | `settings/SettingsScreen.kt:112-132` | Settings form, not a wizard. |
+| S9.10 | Onboarding: explain follower account | Done | `settings/Onboarding.kt` | Follower step explains the account. |
+| S9.11 | Onboarding: explain how to invite follower | Done | `settings/Onboarding.kt` | Follower step explains how to invite. |
+| S9.12 | Onboarding: collect email and password | Done | `settings/Onboarding.kt`, `settings/SettingsScreen.kt` | Onboarding collects login. Settings form also kept. |
 | S9.13 | Secure authentication | Done | `glucose/LibreLinkUpClient.kt:62-96` | |
 | S9.14 | Regional endpoint selection | Done | `glucose/LibreLinkUpClient.kt:81-85`, `:58` | Single redirect followed. |
-| S9.15 | Retrieve connections and select the person | Partial | `glucose/GlucoseRepository.kt:105-107` | Always takes the first connection. No selection UI. |
-| S9.16 | Test retrieving a reading | Missing | none | No connection-test button. |
+| S9.15 | Retrieve connections and select the person | Partial | `settings/SettingsRepository.kt` (`lluPatientId`), `settings/SettingsScreen.kt` | Field and UI exist. `GlucoseRepository` still takes the first connection. |
+| S9.16 | Test retrieving a reading | Partial | `settings/SettingsScreen.kt`, `settings/Onboarding.kt` | Test-connection callback. Caller must wire the fetch. |
 | S9.17 | Display measurement timestamp and current glucose | Done | `ui/glucose/GlucosePanel.kt:113-137` | |
 | S9.18 | Configure display units | Done | `settings/SettingsScreen.kt:77-79` | |
 | S9.19 | Configure alarm thresholds from care settings | Partial | `settings/SettingsRepository.kt:85-87` | Fields exist. Defaults applied silently. |
-| S9.20 | Audible alarm test during setup | Missing | none | |
-| S9.21 | Confirm successful setup | Missing | none | |
-| S9.22 | Do not accept legal terms; instruct user on ToU | Partial | `glucose/LibreLinkUpClient.kt:133-136` | Login status 4 becomes `Api(4)`, shown as "request failed (4)". No instruction. |
+| S9.20 | Audible alarm test during setup | Partial | `settings/SettingsScreen.kt`, `settings/Onboarding.kt` | Test-alarm callback in both. Caller must wire `AlarmController.test()`. |
+| S9.21 | Confirm successful setup | Partial | `settings/Onboarding.kt` | Confirm step shows a summary. No check that a reading arrived. |
+| S9.22 | Do not accept legal terms; instruct user on ToU | Partial | `settings/Onboarding.kt` | Tells user to accept terms in the LibreLinkUp app. Error mapping still in client. |
 | S9.23 | Allow disabling and reconfiguring the integration | Partial | `settings/SettingsScreen.kt:132`, `MainActivity.kt:181-190` | Reconfigure and delete exist. No disable toggle. |
 | S9.24 | Encrypt passwords and tokens with Keystore | Done | `settings/SecretStore.kt:17-57`, `settings/SettingsRepository.kt:131-132` | AES/GCM in AndroidKeyStore. |
 | S9.25 | No plaintext credentials in DataStore | Done | `settings/SettingsRepository.kt:131-150` | |
@@ -161,29 +161,29 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S9.30 | Handle revoked credentials | Partial | `glucose/GlucosePollService.kt:74-77` | Service stops. `authRequired` set but not shown in the glucose UI. |
 | S9.31 | Distinguish invalid credentials from connectivity failures | Done | `glucose/GlucoseRepository.kt:70-75` | `authRequired` flag and separate messages. |
 | S9.32 | Delete all stored authentication | Done | `settings/SettingsRepository.kt:153-159`, `settings/SettingsScreen.kt:132` | |
-| S9.33 | Reading model: id, connectionId, measuredAt, receivedAt, mgdl, trend, source | Partial | `glucose/GlucoseReading.kt:17-21` | Only timestamp, mgdl, trend. No connectionId, receivedAt or source. |
+| S9.33 | Reading model: id, connectionId, measuredAt, receivedAt, mgdl, trend, source | Done | `glucose/GlucoseReading.kt`, `glucose/GlucoseEntity.kt`, `glucose/HomeDeckDatabase.kt` (`MIGRATION_1_2`) | Key is (timestamp, source). connectionId set from patientId; receivedAt set on store. |
 | S9.34 | mg/dL canonical internal unit | Done | `glucose/GlucoseReading.kt`, `glucose/GlucoseEntity.kt:9` | |
 | S9.35 | Standard mmol/L conversion | Done | `alarm/AlarmEvaluator.kt:7` (18.0182) | |
 | S9.36 | UI defaults to mmol/L | Done | `settings/SettingsRepository.kt:78,97` | |
 | S9.37 | UTC internal, local presentation | Done | `glucose/LibreLinkUpClient.kt:143-147`, `ui/Theme.kt:69` | |
 | S9.38 | Unknown trend stays unknown, no inferred arrow | Done | `ui/Theme.kt:79-86`, `glucose/GlucoseReading.kt:12` | |
-| S9.39 | Distinguish calculated delta from provider trend | Missing | none | No delta is computed or shown. |
+| S9.39 | Distinguish calculated delta from provider trend | Partial | `glucose/GlucoseRepository.kt` (`GlucoseState.deltaPerMinute`) | Calculated from last two stored readings; null over a 15 min gap. Panel display pending (WP-E). |
 | S9.40 | Foreground monitoring service independent of UI | Done | `glucose/GlucosePollService.kt:29,47` | |
 | S9.41 | Monitoring continues when UI changes or other apps open | Done | `glucose/GlucosePollService.kt` | Runtime behaviour: Needs hardware for confirmation. |
 | S9.42 | Coroutine loop, not WorkManager, for polling | Done | `glucose/GlucosePollService.kt:61-87` | |
 | S9.43 | No overlapping requests or duplicate loops | Done | `glucose/GlucosePollService.kt:52`, `glucose/GlucoseRepository.kt:47,54` | Loop guard and mutex. |
 | S9.44 | Polling interval about 60 s | Done | `glucose/GlucosePollService.kt:90` | |
-| S9.45 | Configurable polling interval within safe limits | Missing | `glucose/GlucosePollService.kt:90` | Constant. |
-| S9.46 | Retry with exponential backoff and jitter | Done | `glucose/GlucosePollService.kt:120-123` | No unit test. |
-| S9.47 | Respect Retry-After | Done | `glucose/GlucosePollService.kt:78-80`, `glucose/LibreLinkUpClient.kt:126-128` | Tested by `http429CarriesRetryAfter`. |
+| S9.45 | Configurable polling interval within safe limits | Partial | `settings/SettingsRepository.kt` (`pollIntervalSeconds`), `settings/SettingsScreen.kt` | Setting 30-300 s. Poll loop still uses a constant. |
+| S9.46 | Retry with exponential backoff and jitter | Done | `glucose/GlucosePollService.kt` (`backoffMs`) | Unit tested in `test/.../glucose/poll/PollPolicyTest.kt`. |
+| S9.47 | Respect Retry-After | Done | `glucose/GlucosePollService.kt:78-80`, `glucose/LibreLinkUpClient.kt` (`retryAfterSeconds`) | Tested by `http429CarriesRetryAfter` and `retryAfterAcceptsHttpDate`. |
 | S9.48 | Authentication refresh | Done | `glucose/GlucoseRepository.kt:89-97` | |
 | S9.49 | Connection status | Partial | `ui/glucose/GlucosePanel.kt:103-109` | Shows LIVE, STALE or NO DATA only. No Connecting, Delayed, Disconnected or AuthRequired. |
-| S9.50 | Network availability detection | Missing | none | No ConnectivityManager use. |
-| S9.51 | Automatic recovery after outages | Partial | `glucose/GlucosePollService.kt:61-87` | Backoff retries. Recovery untested on device. |
+| S9.50 | Network availability detection | Partial | `glucose/NetworkMonitor.kt`, `glucose/GlucosePollService.kt` | ConnectivityManager default-network callback wakes backoff. Needs `ACCESS_NETWORK_STATE` in manifest (else timer-only). |
+| S9.51 | Automatic recovery after outages | Partial | `glucose/GlucosePollService.kt` (`waitOrWake`) | Backoff retries plus network wake. Recovery untested on device. |
 | S9.52 | Persistent monitoring settings | Done | `settings/SettingsRepository.kt` | DataStore. |
 | S9.53 | Foreground notification | Done | `glucose/GlucosePollService.kt:41-47` | |
-| S9.54 | Service health diagnostics | Missing | none | |
-| S9.55 | Handle foreground-service startup restrictions by Android version | Partial | `glucose/BootReceiver.kt:9` | `startForegroundService` not guarded for `ForegroundServiceStartNotAllowedException`. |
+| S9.54 | Service health diagnostics | Partial | `glucose/GlucosePollService.kt` (`health`, `PollHealth`) | Snapshot of failure streak and next attempt. Not shown in UI. |
+| S9.55 | Handle foreground-service startup restrictions by Android version | Done | `glucose/GlucosePollService.kt` (`start`) | Catches `IllegalStateException` (superclass of `ForegroundServiceStartNotAllowedException`). Runtime: Needs hardware. |
 | S9.56 | No unnecessary permanent wake locks | Done | `alarm/AlarmController.kt:34,156-160` | Wake lock only while alarm sounds, 10 min cap. |
 | S9.57 | Documented battery-optimisation exemption if needed | Needs hardware | `docs/TROUBLESHOOTING.md` | Needs device testing. |
 | S9.58 | Boot receiver restores monitoring | Done | `glucose/BootReceiver.kt:9`, `AndroidManifest.xml:42-49` | Runtime: Needs hardware. |
@@ -249,35 +249,35 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S11.8 | Configure low, high, urgent-low thresholds | Done | `settings/SettingsScreen.kt:83-86`, `settings/SettingsRepository.kt:85-87` | |
 | S11.9 | Configure alarm enablement | Done | `settings/SettingsScreen.kt:81`, `alarm/AlarmEvaluator.kt:101,108,113` | Urgent low cannot be disabled, by design (`:104`). |
 | S11.10 | Configure alarm sounds | Missing | none | |
-| S11.11 | Configure alarm volume | Missing | `alarm/AlarmController.kt:119-120` | Volume fixed at 100% by default. |
-| S11.12 | Configure repeat behaviour | Missing | none | |
-| S11.13 | Configure snooze duration | Missing | `alarm/AlarmEvaluator.kt:27-32` | Code defaults only. |
+| S11.11 | Configure alarm volume | Partial | `settings/SettingsRepository.kt` (`alarmVolumePercent`), `settings/SettingsScreen.kt` | Setting and UI. `AlarmController` does not read it yet. |
+| S11.12 | Configure repeat behaviour | Partial | `settings/SettingsRepository.kt` (`alarmRepeatMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S11.13 | Configure snooze duration | Partial | `settings/SettingsRepository.kt` (`alarmSnoozeMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
 | S11.14 | Configure data-loss timeout | Done | `settings/SettingsScreen.kt:87` | |
-| S11.15 | Explicit threshold configuration during onboarding | Missing | none | No onboarding. |
-| S11.16 | Do not silently impose treatment thresholds | Missing | `settings/SettingsRepository.kt:85-87`, `alarm/AlarmEvaluator.kt:21-23` | 55, 70, 250 mg/dL applied silently. |
+| S11.15 | Explicit threshold configuration during onboarding | Done | `settings/Onboarding.kt` | Threshold step needs explicit confirmation. MainActivity wiring pending. |
+| S11.16 | Do not silently impose treatment thresholds | Partial | `settings/Onboarding.kt`, `settings/SettingsRepository.kt` | Onboarding requires confirmation. Code defaults still apply until the caller gates alarms on `onboardingComplete`. |
 | S11.17 | Validate threshold consistency | Done | `settings/SettingsScreen.kt:147-151`, `alarm/AlarmEvaluator.kt:35-36`, `HomeDeckApp.kt:81-83` | |
-| S11.18 | Display units correctly in alarm overlay | Partial | `alarm/AlarmActivity.kt:105,111-113` | Always shows mg/dL first, ignores the units preference. |
+| S11.18 | Display units correctly in alarm overlay | Partial | `alarm/AlarmActivity.kt` `AlarmScreen`, `AlarmController.Display.mmol` | Overlay honours `display.mmol`. Callers must pass the units preference (HomeDeckApp not yet wired). |
 | S11.19 | Explicit alarm state machine | Partial | `alarm/AlarmEvaluator.kt:50-64` | Implicit via sets, no state enum. |
 | S11.20 | Keep condition, sound, acknowledgement, snooze and resolution separate | Done | `alarm/AlarmEvaluator.kt:50-70` | |
 | S11.21 | Acknowledgement does not mean back in range | Done | `test/.../AlarmEvaluatorTest.kt` `acknowledgementResetsOnResolution` | |
 | S11.22 | Alarm deduplication | Done | `alarm/AlarmController.kt:105-112` | |
 | S11.23 | Repetition policies | Missing | `alarm/AlarmController.kt:133` | Looping only. No repeat policy. |
-| S11.24 | Configurable hysteresis | Partial | `alarm/AlarmEvaluator.kt:24` | Default 5 mg/dL in code. Not in settings. |
-| S11.25 | Persistent alarm state | Missing | `alarm/AlarmController.kt:36-47` | In memory only. Lost on process death. |
+| S11.24 | Configurable hysteresis | Partial | `settings/SettingsRepository.kt` (`hysteresisMgDl`), `settings/SettingsScreen.kt` | Setting and UI. `AlarmEvaluator` default still used. |
+| S11.25 | Persistent alarm state | Done | `alarm/AlarmStateStore.kt`, `alarm/AlarmController.kt` `init`/`apply`, test `runtime/AlarmRuntimeTest.kt` | Acks, snoozes and last reading saved as JSON in SharedPreferences and restored in `init`. Round trip tested; device restart not run. |
 | S11.26 | Priority handling | Done | `alarm/AlarmEvaluator.kt:9-10,127-129` | |
-| S11.27 | Safe restart recovery | Partial | `HomeDeckApp.kt:60-70` | Acknowledgements lost. See S11.62. |
+| S11.27 | Safe restart recovery | Partial | `alarm/AlarmController.kt` `init`, `HomeDeckApp.kt:60-70` | Acknowledgements and snoozes now restored. Latest reading still not hydrated from Room (gap 11, WP-D). |
 | S11.28 | Independent stale-data alarm | Partial | `alarm/AlarmEvaluator.kt:101` | Stale is suppressed when alarms are disabled. |
 | S11.29 | Overlapping conditions | Done | `test/.../AlarmEvaluatorTest.kt` `overlappingUrgentAndLow_soundsUrgentOnly` | |
 | S11.30 | Historical import never triggers current alarm | Done | `alarm/AlarmEvaluator.kt:99`; test `importedHistoricalReadingDoesNotTriggerHighOrLow` | Only `latest` is evaluated. |
 | S11.31 | Stale reading never presented as current low or high | Done | `alarm/AlarmEvaluator.kt:99-101`; test `oldLowReadingDoesNotRaiseLow` | |
-| S11.32 | Future timestamps flagged in alarm engine | Missing | `alarm/AlarmEvaluator.kt:99` | A reading far in the future counts as fresh. `GlucoseState.isStale` does flag it. The two disagree. |
+| S11.32 | Future timestamps flagged in alarm engine | Done | `alarm/AlarmEvaluator.kt` (`FUTURE_TOLERANCE_MILLIS`); test `alarm/StartupGatingTest.kt` future-reading cases | Same 5 min tolerance as `GlucoseState.isStale`. |
 | S11.33 | Use ALARM audio attributes | Done | `alarm/AlarmController.kt:126-131` | |
-| S11.34 | Bundled offline alarm sounds | Missing | `alarm/AlarmController.kt:124` | Uses system default alarm ringtone. No bundled audio. |
-| S11.35 | Distinct sounds per alarm type | Missing | `alarm/AlarmController.kt:124` | Single sound for all types. |
+| S11.34 | Bundled offline alarm sounds | Done | `alarm/AlarmController.kt` `AlarmTones` | Tones generated in code as PCM, offline. No res/raw files needed. |
+| S11.35 | Distinct sounds per alarm type | Done | `alarm/AlarmController.kt` `AlarmTones.samples`, test `runtime/AlarmRuntimeTest.kt` | Four distinct rhythms and pitches; test asserts they differ. |
 | S11.36 | Looping playback | Done | `alarm/AlarmController.kt:133` | |
-| S11.37 | Alarm volume never raised beyond configured level | Missing | `alarm/AlarmController.kt:119-120` | Forces STREAM_ALARM to maximum. |
-| S11.38 | Audio focus handling | Missing | none | No `requestAudioFocus`. |
-| S11.39 | Alarm test functionality | Missing | none | No entry point. |
+| S11.37 | Alarm volume never raised beyond configured level | Done | `alarm/AlarmController.kt` `startSound`, `AlarmTones.escalatedVolume` | STREAM_ALARM no longer forced. AudioTrack volume climbs from 20% to the configured ceiling over 60 s. |
+| S11.38 | Audio focus handling | Done | `alarm/AlarmController.kt` `requestFocus` | Transient focus request with alarm attributes, abandoned on stop. Focus loss is ignored so the alarm is never ducked or paused. |
+| S11.39 | Alarm test functionality | Partial | `alarm/AlarmController.kt` `test(type)` | Entry point plays a 10 s tone without touching state. Settings button not wired (WP-G). |
 | S11.40 | Clear indication if playback fails | Done | `alarm/AlarmController.kt:107,109`, `alarm/AlarmActivity.kt:127-133` | |
 | S11.41 | Verify speaker output on device | Needs hardware | n/a | |
 | S11.42 | Investigate DND; no bypass claims | Needs hardware | n/a | No bypass claims made in code. |
@@ -285,12 +285,12 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S11.44 | Prominent full-screen alert | Done | `alarm/AlarmActivity.kt:81-149` | |
 | S11.45 | Show reading and its age | Done | `alarm/AlarmActivity.kt:103-125` | |
 | S11.46 | Show alarm type | Done | `alarm/AlarmActivity.kt:96-101` | |
-| S11.47 | Show trend if available | Missing | `alarm/AlarmActivity.kt` | Trend not shown. |
+| S11.47 | Show trend if available | Partial | `alarm/AlarmActivity.kt` `AlarmScreen`, `AlarmController.Display.trend` | Overlay shows caller-supplied trend label. HomeDeckApp does not pass it yet. |
 | S11.48 | Large acknowledge and snooze buttons | Done | `alarm/AlarmActivity.kt:139-147` | Labelled "Dismiss", not "Acknowledge". |
-| S11.49 | Brightness raised to configured alarm brightness | Partial | `alarm/AlarmActivity.kt:42` | Hard-coded to 1.0. Not configurable. |
+| S11.49 | Brightness raised to configured alarm brightness | Partial | `alarm/AlarmActivity.kt` `onCreate`, `AlarmController.Display.brightness` | Reads brightness from Display (default 1.0). No settings field yet (S13.4, WP-G). |
 | S11.50 | Wake screen where supported | Done | `alarm/AlarmActivity.kt:39-41` | Runtime: Needs hardware. |
 | S11.51 | Play the alarm sound | Done | `alarm/AlarmController.kt:116-143` | |
-| S11.52 | Readable at night | Needs hardware | `alarm/AlarmActivity.kt:81-85` | Fixed high-contrast colours. Device check needed. |
+| S11.52 | Readable at night | Needs hardware | `alarm/AlarmActivity.kt` `colorFor`, `AlarmScreen` | Black screen, per-type accent, 160 sp value and 120 dp buttons. Device check needed. |
 | S11.53 | Full-screen notification when another app is foreground | Done | `alarm/AlarmController.kt:163-184`, `AndroidManifest.xml:9` | |
 | S11.54 | No reliance on background activity launch | Done | `alarm/AlarmController.kt:163-184` | Full-screen intent only. |
 | S11.55 | No rapid screen flashing | Done | `alarm/AlarmActivity.kt` | Static background. |
@@ -300,7 +300,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S11.59 | High-importance notification channel | Done | `alarm/AlarmController.kt:53-61` | |
 | S11.60 | Alarm pipeline fed on every state change and periodically | Done | `HomeDeckApp.kt:60-70` | 30 s tick. |
 | S11.61 | Alarm reliable during state changes in the UI | Done | `alarm/AlarmController.kt` `@Synchronized` | |
-| S11.62 | No alarm before the app has a reading or any integration configured | Missing | `HomeDeckApp.kt:60-70`, `alarm/AlarmEvaluator.kt:100-101` | Defect. `combine` emits at start with `latest = null`, so STALE fires on fresh installs and on every cold start before the first poll. |
+| S11.62 | No alarm before the app has a reading or any integration configured | Done | `alarm/AlarmEvaluator.kt` (`glucoseConfigured`, `monitoringStartedMillis`), `HomeDeckApp.kt` `applyAlarms`; test `alarm/StartupGatingTest.kt` | No credentials: no alarms. No reading: STALE waits staleMinutes from process start. Present-but-old reading still stale at once. |
 
 ## S12 Clock panel
 
@@ -368,9 +368,9 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S14.12 | Button icon | Partial | `deck/DeckButton.kt:20` | Field exists, never rendered. |
 | S14.13 | Custom image | Missing | none | |
 | S14.14 | Background, foreground and active colours | Missing | none | |
-| S14.15 | Typed action model (sealed class) | Missing | `deck/DeckButton.kt:17-24` | Flat data class with a `service` string. |
-| S14.16 | Action-specific configuration | Partial | `deck/DeckButton.kt:22-23` | Entity, service and data only. |
-| S14.17 | Confirmation requirement | Missing | none | |
+| S14.15 | Typed action model (sealed class) | Done | `deck/DeckAction.kt`, `deck/DeckButton.kt:19-31` | Sealed `DeckAction`. Legacy buttons resolve to `HaService` via `resolvedAction`. |
+| S14.16 | Action-specific configuration | Done | `deck/DeckAction.kt` | Per-action fields: HA, HTTP, webhook, WoL, device actions. |
+| S14.17 | Confirmation requirement | Partial | `deck/DeckButton.kt` (`confirm`) | Flag stored. UI must show the prompt (WP-L). |
 | S14.18 | Optional state binding | Partial | `ui/deck/DeckPanel.kt:91` | Bound implicitly through `entityId`. |
 | S14.19 | Optional long-press action | Missing | `ui/deck/DeckPanel.kt:104-107` | Long-press is edit only. |
 | S14.20 | Display position | Partial | list order | Implied, not stored. |
@@ -379,26 +379,26 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S14.23 | MVP action 2: HA service invocation | Done | `deck/HomeAssistantClient.kt:32-33` | |
 | S14.24 | MVP action 3: HA scene activation | Done | generic service path | `scene.turn_on`. Not scene-specific, not device-tested. |
 | S14.25 | MVP action 4: HA script invocation | Done | generic service path | `script.<name>`. Not script-specific. |
-| S14.26 | MVP action 5: HTTP GET, POST, PUT | Missing | none | |
+| S14.26 | MVP action 5: HTTP GET, POST, PUT | Done | `deck/ActionRunner.kt` | Runtime only. Editor is WP-L. Timeout, headers, body, expected status. |
 | S14.27 | MVP action 6: webhook | Missing | none | |
-| S14.28 | MVP action 7: Wake-on-LAN | Missing | none | |
-| S14.29 | MVP action 8: Android app launch | Missing | none | |
-| S14.30 | MVP action 9: open URL | Missing | none | |
-| S14.31 | MVP action 10: navigate to panel | Missing | none | Page indicators only. |
-| S14.32 | MVP action 11: adjust brightness | Missing | none | |
-| S14.33 | MVP action 12: adjust media volume | Missing | none | |
-| S14.34 | MVP action 13: enable night mode | Missing | none | |
-| S14.35 | MVP action 14: open another deck page | Missing | none | Manual paging only. |
+| S14.28 | MVP action 7: Wake-on-LAN | Done | `deck/WakeOnLan.kt` | Runtime only. Name, MAC, broadcast, port. |
+| S14.29 | MVP action 8: Android app launch | Partial | `deck/DeckAction.kt` (`LaunchApp`) | Model only. Handler is UI-owned via `ActionRunner(local=)`. |
+| S14.30 | MVP action 9: open URL | Partial | `deck/DeckAction.kt` (`OpenUrl`) | Model only. Handler is UI-owned. |
+| S14.31 | MVP action 10: navigate to panel | Partial | `deck/DeckAction.kt` (`OpenPanel`) | Model only. Handler is UI-owned. |
+| S14.32 | MVP action 11: adjust brightness | Partial | `deck/DeckAction.kt` (`Brightness`) | Model only. Handler is UI-owned. |
+| S14.33 | MVP action 12: adjust media volume | Partial | `deck/DeckAction.kt` (`MediaVolume`) | Model only. Handler is UI-owned. |
+| S14.34 | MVP action 13: enable night mode | Partial | `deck/DeckAction.kt` (`NightMode`) | Model only. Handler is UI-owned. |
+| S14.35 | MVP action 14: open another deck page | Partial | `deck/DeckAction.kt` (`OpenPage`) | Model only. Page switch is UI-owned. |
 | S14.36 | States Idle, Active, Inactive | Done | `ui/deck/DeckPanel.kt:181-195` | On, Off, Unknown. |
 | S14.37 | States Executing, Success, Failed | Done | `ui/deck/DeckPanel.kt:40,93-103` | Working, Done, Failed. |
-| S14.38 | Unavailable state | Missing | none | |
+| S14.38 | Unavailable state | Partial | `deck/HomeAssistantClient.kt` (`EntityState.Unavailable`) | Model only. UI must render it. |
 | S14.39 | No optimistic state shown indefinitely | Done | `ui/deck/DeckPanel.kt:98-101` | Feedback cleared after 1.5 s. |
 | S14.40 | Lightweight loading indicator | Partial | `ui/deck/DeckPanel.kt:187` | Text only. |
 | S14.41 | Avoid repeated taps | Done | `ui/deck/DeckPanel.kt:95` | |
 | S14.42 | Do not silently retry non-idempotent commands | Done | `ui/deck/DeckPanel.kt:97-101` | |
-| S14.43 | HTTP config: URL, method, headers, body, timeout, expected response | Missing | none | |
-| S14.44 | Redact secret header values | Missing | none | No headers feature. |
-| S14.45 | Confirmation for sensitive or destructive actions | Missing | none | |
+| S14.43 | HTTP config: URL, method, headers, body, timeout, expected response | Done | `deck/DeckAction.kt` (`Http`), `deck/ActionRunner.kt` | Runtime only. Editor is WP-L. |
+| S14.44 | Redact secret header values | Partial | `deck/DeckAction.kt` (`Http.toString`) | Header values hidden in toString. Response bodies never logged. No diagnostics export yet. |
+| S14.45 | Confirmation for sensitive or destructive actions | Partial | `deck/DeckButton.kt` (`confirm`) | Flag only. UI must prompt. |
 | S14.46 | Edit: add, edit, delete | Done | `ui/deck/DeckPanel.kt:109-117,148-169,236-284` | |
 | S14.47 | Edit: duplicate, move, reorder | Missing | none | |
 | S14.48 | Edit: choose icon, colours, action type | Missing | `ui/deck/DeckPanel.kt:264-268` | Action type is a free text field. |
@@ -414,32 +414,32 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S15.1 | Works without Home Assistant configured | Done | `MainActivity.kt:209,221-224` | |
 | S15.2 | Configurable base URL | Done | `settings/SettingsScreen.kt:94-99` | |
 | S15.3 | Secure token storage | Done | `settings/SettingsRepository.kt:143-150`, `settings/SecretStore.kt` | |
-| S15.4 | Connection test | Missing | none | |
+| S15.4 | Connection test | Partial | `deck/HomeAssistantClient.kt` (`ping`) | Client only. Settings UI button missing. |
 | S15.5 | Entity discovery, filtering, search | Missing | none | Entity IDs typed by hand. |
 | S15.6 | Service and action invocation | Done | `deck/HomeAssistantClient.kt:32-33,65-75` | |
 | S15.7 | Scene and script activation | Done | generic service path | |
-| S15.8 | Current entity state | Partial | `deck/HomeAssistantClient.kt:36-39` | Boolean on or off only. |
+| S15.8 | Current entity state | Done | `deck/HomeAssistantClient.kt` (`entityState`) | On, Off, Unavailable, Unknown. |
 | S15.9 | Real-time state via WebSocket | Missing | none | |
 | S15.10 | Single shared WebSocket | Missing | none | |
 | S15.11 | REST for operations | Done | `deck/HomeAssistantClient.kt` | |
 | S15.12 | WebSocket reconnection | Missing | none | |
 | S15.13 | Authentication failures handled | Partial | `deck/HomeAssistantClient.kt:44-46` | `authRejected` set. Shown only as a Failed tile. |
 | S15.14 | Unavailable entities | Partial | `ui/deck/DeckPanel.kt:190-194` | Shown as Unknown. |
-| S15.15 | Server restart and network interruption | Partial | `MainActivity.kt:207-216` | Per-poll failures only. No recovery logic. |
+| S15.15 | Server restart and network interruption | Partial | `deck/HomeAssistantClient.kt`, `deck/ActionRunner.kt` (`isOffline`) | Offline flag on errors. No recovery loop. Polling retries. |
 | S15.16 | Invalid configuration reported | Partial | `deck/HomeAssistantClient.kt:84-86`, `MainActivity.kt:221-224` | Failure result with no user message. |
 | S15.17 | Physical switch changes update button automatically | Partial | `MainActivity.kt:207-216` | Updates within 15 s by REST poll. |
 | S15.18 | Avoid constant REST polling | Partial | `MainActivity.kt:207-216` | Polls every 15 s per entity while the deck page is shown. |
 | S15.19 | TLS verification | Done | `deck/HomeAssistantClient.kt:24-29` | OkHttp default. |
-| S15.20 | Warn when local HTTP is used | Missing | `settings/SettingsScreen.kt:148` | Accepts `http://` silently. |
+| S15.20 | Warn when local HTTP is used | Done | `settings/SettingsScreen.kt` | Warning shown for `http://`. |
 | S15.21 | Never disable certificate verification | Done | none | |
 
 ## S16 Additional smart-home capabilities
 
 | ID | Requirement | Status | Evidence | Notes |
 |---|---|---|---|---|
-| S16.1 | Wake-on-LAN magic packets | Missing | none | |
-| S16.2 | WoL: device name, MAC, broadcast, UDP port, MAC validation | Missing | none | |
-| S16.3 | WoL: distinguish sent from woke | Missing | none | |
+| S16.1 | Wake-on-LAN magic packets | Done | `deck/WakeOnLan.kt` | UDP broadcast, 6xFF + 16 MAC. |
+| S16.2 | WoL: device name, MAC, broadcast, UDP port, MAC validation | Done | `deck/WakeOnLan.kt`, `deck/DeckAction.kt` | MAC validated, port 1-65535. |
+| S16.3 | WoL: distinguish sent from woke | Done | `deck/WakeOnLan.kt` | Result means sent. UI must not claim woke. |
 | S16.4 | Stretch: host status check | Missing | none | Stretch goal. |
 | S16.5 | MQTT | Missing | none | Stretch goal. |
 | S16.6 | No MQTT broker inside HomeDeck | Done | n/a | |
@@ -460,42 +460,42 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 
 | ID | Requirement | Status | Evidence | Notes |
 |---|---|---|---|---|
-| S18.1 | General: default panel | Missing | none | |
-| S18.2 | General: enabled panels | Missing | none | |
-| S18.3 | General: panel order | Missing | none | |
-| S18.4 | General: automatic return to default | Missing | none | |
-| S18.5 | General: inactivity timeout | Missing | none | |
-| S18.6 | General: startup behaviour | Missing | none | |
-| S18.7 | Appearance: theme selection | Missing | none | Day and night are automatic. |
-| S18.8 | Appearance: font | Missing | none | |
-| S18.9 | Appearance: clock style | Missing | none | |
-| S18.10 | Appearance: clock colour | Missing | none | |
-| S18.11 | Appearance: page indicators | Missing | none | Always shown. |
-| S18.12 | Appearance: animation enablement | Missing | none | |
-| S18.13 | Display: day brightness | Missing | none | |
+| S18.1 | General: default panel | Partial | `settings/SettingsRepository.kt` (`defaultPanel`), `settings/SettingsScreen.kt` | Setting and UI. MainActivity still starts on the clock. |
+| S18.2 | General: enabled panels | Partial | `settings/SettingsRepository.kt` (`enabledPanels`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.3 | General: panel order | Partial | `settings/SettingsRepository.kt` (`panelOrder`), `settings/SettingsScreen.kt` | Setting cycles six orders. Not consumed. |
+| S18.4 | General: automatic return to default | Partial | `settings/SettingsRepository.kt` (`autoReturnMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.5 | General: inactivity timeout | Partial | `settings/SettingsRepository.kt` (`autoReturnMinutes`), `settings/SettingsScreen.kt` | Same field as S18.4. Not consumed. |
+| S18.6 | General: startup behaviour | Partial | `settings/SettingsRepository.kt` (`startOnLastPanel`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.7 | Appearance: theme selection | Partial | `settings/SettingsRepository.kt` (`themeMode`), `settings/SettingsScreen.kt` | Auto, day, night setting. Not consumed by Theme. |
+| S18.8 | Appearance: font | Partial | `settings/SettingsRepository.kt` (`clockFont`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed by ClockPanel. |
+| S18.9 | Appearance: clock style | Missing | none | No clock style setting yet. |
+| S18.10 | Appearance: clock colour | Partial | `settings/SettingsRepository.kt` (`clockColorRgb`), `settings/SettingsScreen.kt` | Hex setting and UI. Not consumed. |
+| S18.11 | Appearance: page indicators | Partial | `settings/SettingsRepository.kt` (`showPageIndicators`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.12 | Appearance: animation enablement | Partial | `settings/SettingsRepository.kt` (`animationsEnabled`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.13 | Display: day brightness | Partial | `settings/SettingsRepository.kt` (`dayBrightnessPercent`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed by MainActivity. |
 | S18.14 | Display: night brightness | Done | `settings/SettingsScreen.kt:92` | |
-| S18.15 | Display: alarm brightness | Missing | none | |
+| S18.15 | Display: alarm brightness | Partial | `settings/SettingsRepository.kt` (`alarmBrightnessPercent`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
 | S18.16 | Display: night schedule | Done | `settings/SettingsScreen.kt:90-91` | |
-| S18.17 | Display: inactivity dimming | Missing | none | |
-| S18.18 | Display: screen timeout | Missing | none | |
+| S18.17 | Display: inactivity dimming | Partial | `settings/SettingsRepository.kt` (`inactivityDimMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.18 | Display: screen timeout | Partial | `settings/SettingsRepository.kt` (`screenTimeoutMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
 | S18.19 | Display: root hardware control enablement | Missing | none | Optional. |
 | S18.20 | Glucose: LibreLinkUp configuration | Done | `settings/SettingsScreen.kt:112-132` | |
-| S18.21 | Glucose: selected connection | Missing | none | |
+| S18.21 | Glucose: selected connection | Partial | `settings/SettingsRepository.kt` (`lluPatientId`), `settings/SettingsScreen.kt` | Field exists. Repository does not read it yet. |
 | S18.22 | Glucose: units | Done | `settings/SettingsScreen.kt:77-79` | |
 | S18.23 | Glucose: chart range | Missing | `ui/glucose/GlucosePanel.kt:154` | Tap-cycle only. |
 | S18.24 | Glucose: display target range | Partial | `ui/glucose/GlucosePanel.kt:161-162` | Shares alarm thresholds. |
-| S18.25 | Glucose: polling configuration | Missing | none | |
-| S18.26 | Glucose: history retention | Missing | `glucose/GlucoseRepository.kt:13` | Fixed 30 days. |
-| S18.27 | Glucose: connection test | Missing | none | |
-| S18.28 | Glucose: clear history | Missing | `glucose/GlucoseRepository.kt:81-84` | `deleteAll` exists, no UI calls it. |
+| S18.25 | Glucose: polling configuration | Partial | `settings/SettingsRepository.kt` (`pollIntervalSeconds`), `settings/SettingsScreen.kt` | Setting and UI. Poll loop not yet reading it. |
+| S18.26 | Glucose: history retention | Partial | `settings/SettingsRepository.kt` (`historyRetentionDays`), `settings/SettingsScreen.kt` | Setting and UI. `GlucoseRepository` still fixed at 30 days. |
+| S18.27 | Glucose: connection test | Partial | `settings/SettingsScreen.kt`, `settings/Onboarding.kt` | Connection-test callback. Caller wires the fetch. |
+| S18.28 | Glucose: clear history | Partial | `settings/SettingsScreen.kt` | Clear-history callback behind confirm. Caller wires `deleteAll`. |
 | S18.29 | Alarms: thresholds | Done | `settings/SettingsScreen.kt:83-86` | |
 | S18.30 | Alarms: enablement | Done | `settings/SettingsScreen.kt:81` | |
 | S18.31 | Alarms: sounds | Missing | none | |
-| S18.32 | Alarms: volume | Missing | none | |
-| S18.33 | Alarms: snooze | Missing | none | |
-| S18.34 | Alarms: repetition | Missing | none | |
-| S18.35 | Alarms: data-loss notifications | Partial | `settings/SettingsScreen.kt:87` | Timeout only. No separate notification toggle. |
-| S18.36 | Alarms: alarm test | Missing | none | |
+| S18.32 | Alarms: volume | Partial | `settings/SettingsRepository.kt` (`alarmVolumePercent`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.33 | Alarms: snooze | Partial | `settings/SettingsRepository.kt` (`alarmSnoozeMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.34 | Alarms: repetition | Partial | `settings/SettingsRepository.kt` (`alarmRepeatMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.35 | Alarms: data-loss notifications | Partial | `settings/SettingsRepository.kt` (`dataLossNotifications`), `settings/SettingsScreen.kt` | Toggle and UI. Not consumed. |
+| S18.36 | Alarms: alarm test | Partial | `settings/SettingsScreen.kt`, `settings/Onboarding.kt` | Test-alarm button shown only when callback is wired. |
 | S18.37 | Alarms: current monitoring status | Missing | none | |
 | S18.38 | Stream Deck: grid layout | Missing | none | |
 | S18.39 | Stream Deck: deck pages | Partial | `ui/deck/DeckPanel.kt:63-71` | Created by adding buttons. No page management. |
@@ -507,8 +507,8 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S18.45 | System: diagnostics | Missing | none | |
 | S18.46 | System: export and import configuration | Missing | none | |
 | S18.47 | System: Android settings and default-launcher settings access | Missing | none | |
-| S18.48 | Controls usable on a small screen | Needs hardware | `settings/SettingsScreen.kt:68-72` | Scrollable column. Touch size unverified. |
-| S18.49 | Sensible input validation | Partial | `settings/SettingsScreen.kt:147-155` | Thresholds, night hours, brightness, stale minutes and HA URL only. No LibreLinkUp email check. |
+| S18.48 | Controls usable on a small screen | Needs hardware | `settings/SettingsScreen.kt`, `settings/Onboarding.kt` | Scrollable, 56 dp touch targets. Fit at 960x480 unverified on device. |
+| S18.49 | Sensible input validation | Done | `settings/SettingsRepository.kt` (`validationError`), `settings/SettingsScreen.kt` | Ranges, ordering, URL scheme, hex colour, panel rules. LibreLinkUp email check is '@' only. |
 
 ## S19 Configuration import and export
 
@@ -531,11 +531,11 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S20.1 | Reboot recovery | Done | `glucose/BootReceiver.kt:9` | Runtime: Needs hardware. |
 | S20.2 | Power interruption | Needs hardware | n/a | |
 | S20.3 | Activity recreation | Partial | `MainActivity.kt:118` | Page lost on recreation. |
-| S20.4 | Process termination | Partial | `glucose/GlucosePollService.kt:53`, `HomeDeckApp.kt:43-45` | START_STICKY and Application start. Alarm state lost. |
-| S20.5 | Network changes | Missing | none | |
-| S20.6 | Wi-Fi reconnect | Needs hardware | `glucose/GlucosePollService.kt:65-84` | Backoff retries only. |
-| S20.7 | Internet outage | Partial | `glucose/GlucosePollService.kt:65-84` | |
-| S20.8 | LibreLinkUp outage | Partial | `glucose/GlucosePollService.kt:65-84` | |
+| S20.4 | Process termination | Partial | `glucose/GlucosePollService.kt:53`, `HomeDeckApp.kt:43-45`, `alarm/AlarmStateStore.kt` | START_STICKY and Application start. Alarm acks and snoozes now persist. Reading hydration still open. |
+| S20.5 | Network changes | Partial | `glucose/NetworkMonitor.kt`, `glucose/GlucosePollService.kt` | Network-available wake. Needs manifest `ACCESS_NETWORK_STATE`. |
+| S20.6 | Wi-Fi reconnect | Needs hardware | `glucose/NetworkMonitor.kt`, `glucose/GlucosePollService.kt` | Network-available wake cuts backoff short. |
+| S20.7 | Internet outage | Partial | `glucose/GlucosePollService.kt` (`backoffMs`, `waitOrWake`) | Backoff and network wake. |
+| S20.8 | LibreLinkUp outage | Partial | `glucose/GlucosePollService.kt` (`backoffMs`, `waitOrWake`) | Backoff with Retry-After respected. |
 | S20.9 | Home Assistant restart | Partial | `deck/HomeAssistantClient.kt` | Per-call failure only. |
 | S20.10 | Authentication expiry | Done | `glucose/GlucoseRepository.kt:89-97` | |
 | S20.11 | Database errors | Missing | `glucose/GlucoseRepository.kt:70-75` | Mapped to "Connection problem". No DB handling. |
@@ -613,15 +613,15 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 
 | ID | Requirement | Status | Evidence | Notes |
 |---|---|---|---|---|
-| S24.1 | Simulated glucose source | Missing | none | |
-| S24.2 | No LibreLinkUp account needed for demo | Missing | none | |
-| S24.3 | Scenarios: stable, rising, falling, low, high, urgent low, missing, delayed, duplicate, out-of-order, auth failure, network interruption, recovery | Missing | none | |
-| S24.4 | Accelerated scenario playback | Missing | none | |
-| S24.5 | Clearly label simulated readings and test alarms | Missing | none | |
-| S24.6 | Never mix simulated and real history | Missing | none | |
-| S24.7 | Never switch real monitoring to demo after error | Missing | none | |
+| S24.1 | Simulated glucose source | Done | `glucose/demo/DemoGlucoseSource.kt`, `glucose/demo/DemoCurve.kt` | Feeds the same repository as the real poll. |
+| S24.2 | No LibreLinkUp account needed for demo | Done | `glucose/demo/DemoGlucoseSource.kt` (`enableDemo`), `glucose/GlucoseRepository.kt` (`enterDemo`) | Enabling demo does not read credentials. |
+| S24.3 | Scenarios: stable, rising, falling, low, high, urgent low, missing, delayed, duplicate, out-of-order, auth failure, network interruption, recovery | Partial | `glucose/demo/DemoCurve.kt` (`DemoScenario`) | NORMAL, LOW, URGENT_LOW, HIGH, STALE (= missing). Rising and falling come from the sine. Delayed, duplicate, out-of-order, auth failure, network interruption and recovery not simulated. |
+| S24.4 | Accelerated scenario playback | Missing | `glucose/demo/DemoGlucoseSource.kt` | Real 5-minute cadence only. |
+| S24.5 | Clearly label simulated readings and test alarms | Partial | `glucose/GlucoseReading.kt` (`ReadingSource.DEMO`), `glucose/GlucoseRepository.kt` (`GlucoseState.demo`) | Data is labelled. No UI label yet (WP-E). Test alarms not separated. |
+| S24.6 | Never mix simulated and real history | Done | `glucose/GlucoseEntity.kt` (key includes source), `glucose/GlucoseDao.kt`, `glucose/GlucoseRepository.kt` (`history`, `poll`) | Real poll is a no-op in demo. History reads only the current mode's rows. Test: `store/GlucoseStoreTest`. |
+| S24.7 | Never switch real monitoring to demo after error | Done | `glucose/GlucoseRepository.kt` (`enterDemo`, `exitDemo`) | Entered only by explicit call; not persisted across restarts. |
 | S24.8 | Simulated Stream Deck device states | Missing | none | |
-| S24.9 | Substantially testable without hardware | Partial | `app/src/test/**` | Unit tests only. No simulation. |
+| S24.9 | Substantially testable without hardware | Partial | `app/src/test/**/glucose/store/*`, `app/src/test/**/glucose/demo/*` | Store and curve are JVM-tested. Room migration and on-device flow not tested. |
 
 ## S25 Testing
 
@@ -642,7 +642,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S25.13 | Unit: hysteresis | Done | `test/.../AlarmEvaluatorTest.kt` | |
 | S25.14 | Unit: historical import handling | Partial | `test/.../AlarmEvaluatorTest.kt` | Evaluator only. No import path. |
 | S25.15 | Unit: authentication state | Partial | `test/.../LibreLinkUpClientTest.kt` | Client only. Repository state untested. |
-| S25.16 | Unit: retry policies | Missing | none | `backoffMs` untested. |
+| S25.16 | Unit: retry policies | Done | `test/.../glucose/poll/PollPolicyTest.kt` | Covers `backoffMs`, interval clamp, network-wake rule. |
 | S25.17 | Unit: configuration validation | Missing | none | Validation lives in a composable. |
 | S25.18 | Unit: configuration migration | Missing | none | No configuration format. |
 | S25.19 | Unit: deck action validation | Partial | `test/.../DeckButtonTest.kt:35-46` | `splitService` only. |

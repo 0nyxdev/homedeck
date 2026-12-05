@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # versionCode is the git commit count
 
       - uses: actions/setup-java@v4
         with:
@@ -19,3 +21,10 @@ jobs:
 
       - name: Build, unit test, lint
         run: ./gradlew assembleDebug testDebugUnitTest lintDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: homedeck-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

@@ -1,0 +1,24 @@
+{
+  "status": 0,
+  "data": [
+    {
+      "firstName": "Fixture-no-id"
+    },
+    {
+      "patientId": "fixture-patient-1",
+      "firstName": "Fixture",
+      "sensor": { "sn": "FIXTURE-SN-0001", "a": 1765000000 },
+      "glucoseMeasurement": {
+        "FactoryTimestamp": "12/5/2026 9:30:00 AM",
+        "ValueInMgPerDl": 104.0,
+        "TrendArrow": 3
+      }
+    },
+    {
+      "patientId": "fixture-patient-2",
+      "firstName": "Fixture Two",
+      "sensor": {},
+      "glucoseMeasurement": null
+    }
+  ]
+}

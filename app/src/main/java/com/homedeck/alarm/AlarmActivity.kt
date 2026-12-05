@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -26,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -39,7 +42,9 @@ class AlarmActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.attributes = window.attributes.apply { screenBrightness = 1f }
+        window.attributes = window.attributes.apply {
+            screenBrightness = AlarmController.status.value.display.brightness
+        }
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -57,6 +62,14 @@ class AlarmActivity : ComponentActivity() {
     companion object {
         const val EXTRA_TYPE = "alarm_type"
     }
+}
+
+/** Colour is the at-a-glance cue per type; the screen itself stays black to limit glare in a dark room. */
+internal fun colorFor(type: AlarmType): Color = when (type) {
+    AlarmType.URGENT_LOW -> Color(0xFFFF1744)
+    AlarmType.LOW -> Color(0xFFFF9100)
+    AlarmType.HIGH -> Color(0xFFFFEA00)
+    AlarmType.STALE -> Color(0xFFB0BEC5)
 }
 
 @Composable
@@ -78,49 +91,63 @@ private fun AlarmScreen(
         }
     }
 
-    val background = when (type) {
-        AlarmType.URGENT_LOW -> Color(0xFFB00020)
-        AlarmType.LOW, AlarmType.HIGH -> Color(0xFF7A4B00)
-        AlarmType.STALE -> Color(0xFF3D3D3D)
-    }
+    val accent = colorFor(type)
+    val display = status.display
     val reading = status.reading
+    val showReading = type != AlarmType.STALE
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(background)
+            .background(Color.Black)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = AlarmController.titleFor(type),
-            color = Color.White,
-            fontSize = 40.sp,
+            color = Color.Black,
+            fontSize = 44.sp,
             fontWeight = FontWeight.Black,
+            maxLines = 2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(accent)
+                .padding(vertical = 12.dp),
+            textAlign = TextAlign.Center,
         )
 
-        if (reading != null && type != AlarmType.STALE) {
+        if (reading != null && showReading) {
+            val mmol = display.mmol
+            val big = if (mmol) "%.1f".format(GlucoseUnits.mgdlToMmol(reading.mgdl)) else reading.mgdl.toString()
             Text(
-                text = "${reading.mgdl} mg/dL",
-                color = Color.White,
-                fontSize = 120.sp,
+                text = big,
+                color = accent,
+                fontSize = if (mmol) 120.sp else 160.sp,
                 fontWeight = FontWeight.Black,
+                maxLines = 1,
             )
             Text(
-                text = "%.1f mmol/L  |  %s".format(
-                    GlucoseUnits.mgdlToMmol(reading.mgdl),
-                    ageText(now - reading.timestampMillis),
-                ),
+                text = if (mmol) "mmol/L" else "mg/dL",
                 color = Color.White,
-                fontSize = 26.sp,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            display.trend?.let {
+                Text(text = it, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                text = ageText(now - reading.timestampMillis),
+                color = Color.White,
+                fontSize = 30.sp,
             )
         } else {
             Text(
                 text = if (reading == null) "No glucose reading received" else "Last reading ${ageText(now - reading.timestampMillis)}",
                 color = Color.White,
-                fontSize = 40.sp,
+                fontSize = 36.sp,
                 fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
             )
         }
 
@@ -129,6 +156,7 @@ private fun AlarmScreen(
                 text = "Alarm sound could not play. Check device sound settings.",
                 color = Color.Yellow,
                 fontSize = 22.sp,
+                textAlign = TextAlign.Center,
             )
         }
 
@@ -138,12 +166,14 @@ private fun AlarmScreen(
         ) {
             OutlinedButton(
                 onClick = { onSnooze(type) },
-                modifier = Modifier.weight(1f).height(96.dp),
-            ) { Text("Snooze", fontSize = 28.sp) }
+                modifier = Modifier.weight(1f).height(120.dp),
+                border = BorderStroke(3.dp, Color.White),
+            ) { Text("Snooze", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color.White) }
             Button(
                 onClick = { onDismiss(type) },
-                modifier = Modifier.weight(1f).height(96.dp),
-            ) { Text("Dismiss", fontSize = 28.sp) }
+                modifier = Modifier.weight(1f).height(120.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+            ) { Text("Dismiss", fontSize = 36.sp, fontWeight = FontWeight.Black) }
         }
     }
 }

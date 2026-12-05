@@ -33,6 +33,7 @@ class HomeDeckApp : Application() {
     val ha by lazy { HomeAssistantClient() }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val processStartMillis = System.currentTimeMillis()
 
     override fun onCreate() {
         super.onCreate()
@@ -69,7 +70,7 @@ class HomeDeckApp : Application() {
             .launchIn(scope)
     }
 
-    private fun applyAlarms(state: GlucoseState, settings: Settings) {
+    private suspend fun applyAlarms(state: GlucoseState, settings: Settings) {
         val reading = state.latest?.let { AlarmReading(it.timestampMillis, it.mgdl.roundToInt()) }
         val thresholds = AlarmSettings(
             enabled = settings.alarmEnabled,
@@ -77,10 +78,16 @@ class HomeDeckApp : Application() {
             lowMgdl = settings.lowMgDl,
             highMgdl = settings.highMgDl,
             staleMinutes = settings.staleMinutes,
+            glucoseConfigured = settingsRepo.lluCredentials() != null,
+            monitoringStartedMillis = processStartMillis,
         )
         // Inconsistent thresholds (e.g. low above high) fall back to the defaults rather than silencing alarms.
         val alarmSettings = if (thresholds.thresholdsConsistent()) thresholds
-        else AlarmSettings().copy(enabled = settings.alarmEnabled)
+        else AlarmSettings().copy(
+            enabled = settings.alarmEnabled,
+            glucoseConfigured = thresholds.glucoseConfigured,
+            monitoringStartedMillis = processStartMillis,
+        )
         AlarmController.update(reading, alarmSettings)
     }
 }
