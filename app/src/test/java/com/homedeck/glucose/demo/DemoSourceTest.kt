@@ -42,7 +42,7 @@ class DemoSourceTest {
     @Test
     fun scenarioValuesStayInTheirBand() {
         val curve = { s: DemoScenario -> DemoCurve(s, now).backfill().map { it.mgdl } }
-        assertTrue(curve(DemoScenario.NORMAL).all { it in 60.0..160.0 })
+        assertTrue(curve(DemoScenario.NORMAL).all { it in 60.0..180.0 })
         assertTrue(curve(DemoScenario.LOW).all { it in 50.0..80.0 })
         assertTrue(curve(DemoScenario.URGENT_LOW).all { it < 55.0 })
         assertTrue(curve(DemoScenario.HIGH).all { it > 180.0 })
@@ -91,5 +91,13 @@ class DemoSourceTest {
         assertEquals(289, dao.rows.size)
         assertTrue(repo.state.value.demo)
         assertEquals(ReadingSource.DEMO, repo.state.value.latest!!.source)
+    }
+
+    // Demo should exercise the trend arrow, not sit on STABLE all day.
+    @Test
+    fun normalDayShowsRisingAndFallingTrends() {
+        val trends = DemoCurve(DemoScenario.NORMAL, now).backfill().map { it.trend }.toSet()
+        assertTrue(com.homedeck.glucose.Trend.RISING in trends)
+        assertTrue(com.homedeck.glucose.Trend.FALLING in trends)
     }
 }

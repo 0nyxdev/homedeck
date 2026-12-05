@@ -37,11 +37,11 @@ private const val DAY_MINUTES = 24 * 60.0
 private const val DRIFT_PEAK_MINUTE = 16 * 60.0 // slow swing peaks mid-afternoon, lowest about 04:00
 
 private const val RISE_MINUTES = 60.0
-private const val DECAY_MINUTES = 150.0
+private const val DECAY_MINUTES = 100.0
 
 /** Meal rises, local clock time: breakfast, lunch, dinner. Overnight has none. */
 private data class Meal(val startMinute: Double, val peakRise: Double)
-private val MEALS = listOf(Meal(7 * 60 + 30.0, 40.0), Meal(12 * 60 + 45.0, 35.0), Meal(18 * 60 + 30.0, 45.0))
+private val MEALS = listOf(Meal(7 * 60 + 30.0, 60.0), Meal(12 * 60 + 45.0, 50.0), Meal(18 * 60 + 30.0, 65.0))
 
 /**
  * Pure simulated curve, one reading per 5-minute slot. Slow daily drift plus three meal rises
