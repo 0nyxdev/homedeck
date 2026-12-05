@@ -85,7 +85,12 @@ object AlarmEvaluator {
         // Expired snoozes drop their acknowledgement so the alarm re-fires if still active.
         val expired = state.snoozedUntil.filterValues { it <= nowMillis }.keys
         val acknowledged = state.acknowledged - expired
-        val snoozes = state.snoozedUntil - expired
+        // Urgent low can never be silenced indefinitely: a dismissal becomes a capped snooze.
+        val snoozes = (state.snoozedUntil - expired).let {
+            if (AlarmType.URGENT_LOW in acknowledged && AlarmType.URGENT_LOW !in it) {
+                it + (AlarmType.URGENT_LOW to nowMillis + AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES * MINUTE_MILLIS)
+            } else it
+        }
 
         val h = settings.hysteresisMgdl
         val wasActive = state.active

@@ -234,3 +234,15 @@ class AlarmEvaluatorTest {
         assertEquals(3.885, GlucoseUnits.mgdlToMmol(70), 0.001)
     }
 }
+
+class UrgentLowDismissTest {
+    @org.junit.Test
+    fun dismissedUrgentLowRefiresAfterCap() {
+        val s = AlarmSettings()
+        val r = { t: Long -> GlucoseReading(t, 45) }
+        var st = AlarmEvaluator.evaluate(r(0), 0, s, AlarmState()).state.acknowledge(AlarmType.URGENT_LOW)
+        st = AlarmEvaluator.evaluate(r(60_000), 60_000, s, st).also { org.junit.Assert.assertNull(it.sound) }.state
+        val later = 60_000 + 15 * MINUTE_MILLIS
+        org.junit.Assert.assertEquals(AlarmType.URGENT_LOW, AlarmEvaluator.evaluate(r(later), later, s, st).sound)
+    }
+}
