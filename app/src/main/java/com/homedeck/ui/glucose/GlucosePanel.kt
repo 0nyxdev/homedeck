@@ -390,8 +390,6 @@ private class ChartGeometry(
     val layers: List<ChartLayer>,
     val lineStroke: Stroke,
     val ringStroke: Stroke,
-    val bandTop: Float,
-    val bandBottom: Float,
     val yLabels: List<PlacedText>,
     val xLabels: List<PlacedText>,
     val emptyLabel: PlacedText?,
@@ -436,7 +434,7 @@ private fun buildGeometry(
     }
 
     val layers = mutableListOf<ChartLayer>()
-    val maxPoints = ((map.right - map.left) / with(density) { 3.dp.toPx() }).toInt()
+    val maxPoints = ((map.right - map.left) / with(density) { 5.dp.toPx() }).toInt()
     for (raw in splitAtGaps(inWindow)) {
         val run = downsample(raw, maxPoints)
         if (run.size < 2) continue
@@ -462,9 +460,6 @@ private fun buildGeometry(
 
     val axis = AxisStyle.copy(color = palette.muted.copy(alpha = 0.85f))
     val gap = with(density) { 8.dp.toPx() }
-    val labelInset = with(density) { 16.dp.toPx() }
-    val yLow = map.y(lowMgdl.toDouble())
-    val yHigh = map.y(bandHigh.toDouble())
     val yLabels = mutableListOf<PlacedText>()
     fun yLabel(text: String, y: Float): PlacedText {
         val layout = measurer.measure(text, axis)
@@ -507,8 +502,6 @@ private fun buildGeometry(
         layers = layers,
         lineStroke = lineStroke,
         ringStroke = ringStroke,
-        bandTop = yHigh,
-        bandBottom = yLow,
         yLabels = yLabels,
         xLabels = xLabels,
         emptyLabel = emptyLabel,
@@ -593,22 +586,10 @@ private fun GlucoseChart(
         val map = g.map
         val hairline = 1.dp.toPx()
 
-        // Faint gridline per Y label, the target range as a soft band with dashed edges, baseline.
-        val near = 6.dp.toPx()
+        // Faint gridline per Y label and a baseline. No target band: line colour carries the range.
         for (label in g.yLabels) {
             val y = label.y + label.layout.size.height / 2f
-            // The dashed band edge replaces a gridline that would sit on top of it (e.g. 4 vs 3.9).
-            if (abs(y - g.bandTop) < near || abs(y - g.bandBottom) < near) continue
             drawLine(p.text.copy(alpha = 0.06f), Offset(map.left, y), Offset(map.right, y), hairline)
-        }
-        drawRect(
-            color = p.chartInRange.copy(alpha = 0.13f),
-            topLeft = Offset(map.left, g.bandTop),
-            size = Size(map.right - map.left, g.bandBottom - g.bandTop),
-        )
-        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-        for (y in listOf(g.bandTop, g.bandBottom)) {
-            drawLine(p.chartInRange.copy(alpha = 0.35f), Offset(map.left, y), Offset(map.right, y), hairline, pathEffect = dash)
         }
         drawLine(p.text.copy(alpha = 0.12f), Offset(map.left, map.bottom), Offset(map.right, map.bottom), hairline)
 

@@ -18,7 +18,6 @@ import kotlin.math.sqrt
 const val CHART_GAP_MS = 20 * 60_000L
 
 private const val MIN_MS = 60_000L
-private const val MIN_PAD_MGDL = 12.0
 private const val PAD_FRACTION = 0.12
 
 /** Sorts by time and drops duplicate timestamps (first one wins). Handles out-of-order input. */
@@ -74,8 +73,8 @@ fun tickCount(lo: Double, hi: Double, step: Double): Int =
 fun tickStepMgdl(lo: Double, hi: Double, units: GlucoseUnit): Double {
     val candidates = if (units == GlucoseUnit.MG_DL) listOf(50.0, 100.0, 200.0)
     else listOf(1.0, 2.0, 3.0, 4.0, 5.0, 10.0).map { it * MGDL_PER_MMOL }
-    return candidates.firstOrNull { tickCount(lo, hi, it) in 4..8 }
-        ?: candidates.firstOrNull { tickCount(lo, hi, it) <= 8 }
+    return candidates.firstOrNull { tickCount(lo, hi, it) in 3..5 }
+        ?: candidates.firstOrNull { tickCount(lo, hi, it) <= 6 }
         ?: candidates.last()
 }
 
@@ -84,15 +83,16 @@ fun tickStepMgdl(lo: Double, hi: Double, units: GlucoseUnit): Double {
  * tick step, so the chart never starts at zero and the top and bottom values sit near the edges.
  */
 fun chartScale(values: List<Double>, lowMgdl: Double, highMgdl: Double, units: GlucoseUnit): ChartScale {
-    val lo = minOf(lowMgdl, values.minOrNull() ?: lowMgdl)
-    val hi = maxOf(highMgdl, values.maxOrNull() ?: highMgdl)
-    // Fixed, calm axis like a CGM app: floor near 2 mmol/L (40 mg/dL), headroom above the high
-    // threshold so the target band reads as a band, not the whole chart. Bounds snap to the step.
-    val rawMin = minOf(lo, AXIS_FLOOR_MGDL)
-    val rawMax = maxOf(hi, highMgdl + AXIS_HEADROOM_MGDL)
+    // Fit the data so the curve uses the chart's height; colour (not a band) shows the range.
+    // A minimum span stops a flat night from turning sensor noise into dramatic waves.
+    val dataLo = values.minOrNull() ?: lowMgdl
+    val dataHi = values.maxOrNull() ?: highMgdl
+    val mid = (dataLo + dataHi) / 2
+    val half = maxOf(dataHi - dataLo, MIN_SPAN_MGDL) / 2 * (1 + PAD_FRACTION * 2)
+    val rawMin = maxOf(mid - half, AXIS_FLOOR_MGDL)
+    val rawMax = maxOf(mid + half, rawMin + MIN_SPAN_MGDL)
     val step = tickStepMgdl(rawMin, rawMax, units)
-    val snappedMin = floor(rawMin / step) * step
-    return ChartScale(if (snappedMin > 0) snappedMin else rawMin, ceil(rawMax / step) * step, step)
+    return ChartScale(rawMin, rawMax, step)
 }
 
 /** Tick values (mg/dL) on multiples of the step inside the scale range. */
@@ -243,7 +243,7 @@ fun isCurrent(state: FreshnessState): Boolean =
     state == FreshnessState.Live || state == FreshnessState.Delayed
 
 private const val AXIS_FLOOR_MGDL = 36.0
-private const val AXIS_HEADROOM_MGDL = 18.0
+private const val MIN_SPAN_MGDL = 126.0 // 7 mmol/L: normal daily swings read as calm, not dramatic
 
 /** Share of readings below, inside and above the consensus target range (AGP: 70–180 mg/dL). */
 data class TimeInRange(val below: Float, val inRange: Float, val above: Float)

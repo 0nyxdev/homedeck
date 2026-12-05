@@ -46,7 +46,7 @@ class GlucoseMathTest {
         assertTrue(scale.yMin <= 40.0)
         assertTrue(scale.yMax >= 250.0)
         val ticks = chartTicks(scale)
-        assertTrue(ticks.size in 4..8)
+        assertTrue(ticks.size in 2..6)
         // mmol/L ticks are whole mmol/L multiples.
         ticks.forEach { assertEquals(0.0, (it / MGDL_PER_MMOL) % 1.0, 1e-6) }
     }
@@ -56,9 +56,9 @@ class GlucoseMathTest {
         val scale = chartScale(listOf(120.0, 130.0, 150.0), 70.0, 180.0, GlucoseUnit.MG_DL)
         assertTrue(scale.yMin > 0.0)
         assertTrue(scale.yMin < 120.0)
-        assertTrue(scale.yMax > 180.0)
+        assertTrue(scale.yMax > 150.0)
         val ticks = chartTicks(scale)
-        assertTrue(ticks.size in 4..8)
+        assertTrue(ticks.size in 2..8)
         assertTrue(ticks.all { it >= scale.yMin && it <= scale.yMax })
     }
 
@@ -191,13 +191,13 @@ class GlucoseMathTest {
     private fun assertTrue(message: String, b: Boolean) = org.junit.Assert.assertTrue(message, b)
 }
 
-class CalmAxisTest {
+class FittedAxisTest {
     @org.junit.Test
-    fun targetBandLeavesHeadroomAndFloor() {
+    fun axisFitsDataWithMinimumSpan() {
         val s = chartScale(listOf(110.0, 130.0), 70.0, 180.0, GlucoseUnit.MMOL)
-        // Band must not fill the chart: room below low and above high.
-        org.junit.Assert.assertTrue(s.yMin <= 40.0 && s.yMax >= 198.0)
-        chartTicks(s).forEach { org.junit.Assert.assertEquals(0.0, (it / MGDL_PER_MMOL) % 1.0, 1e-6) }
+        // Fits the data (no forced target band) but never narrower than 4 mmol/L.
+        org.junit.Assert.assertTrue(s.yMin > 40.0 && s.yMin < 110.0 && s.yMax > 130.0)
+        org.junit.Assert.assertTrue(s.yMax - s.yMin >= 72.0)
     }
 }
 
