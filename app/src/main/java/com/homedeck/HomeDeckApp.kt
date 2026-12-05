@@ -3,6 +3,7 @@ package com.homedeck
 import android.app.Application
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmSettings
+import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.GlucoseReading as AlarmReading
 import com.homedeck.deck.DeckRepository
 import com.homedeck.deck.HomeAssistantClient
@@ -10,6 +11,8 @@ import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseRepository
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.LibreLinkUpCredentials
+import com.homedeck.glucose.Trend
+import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -33,13 +36,16 @@ class HomeDeckApp : Application() {
     val ha by lazy { HomeAssistantClient() }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val processStartMillis = System.currentTimeMillis()
+    val processStartMillis = System.currentTimeMillis()
 
     override fun onCreate() {
         super.onCreate()
         AlarmController.init(this)
         GlucosePollService.credentialsProvider = {
             settingsRepo.lluCredentials()?.let { (email, password) -> LibreLinkUpCredentials(email, password) }
+        }
+        GlucosePollService.preferredPatientIdProvider = {
+            settingsRepo.settings.first().lluPatientId.ifBlank { null }
         }
         scope.launch {
             if (settingsRepo.lluCredentials() != null) GlucosePollService.start(this@HomeDeckApp)
@@ -54,9 +60,28 @@ class HomeDeckApp : Application() {
         return base to token
     }
 
+    /** Settings "Test connection": one LibreLinkUp fetch and one Home Assistant ping. Returns a user-facing report. */
+    suspend fun testConnections(): String {
+        val lluReport = if (glucose.demoMode) {
+            "LibreLinkUp: demo mode is on, real connection not tested"
+        } else {
+            runCatching { glucose.poll() }.fold(
+                onSuccess = { if (it == null) "LibreLinkUp: connected, no readings yet" else "LibreLinkUp: connected, reading received" },
+                onFailure = { "LibreLinkUp: ${it.message ?: "failed"}" },
+            )
+        }
+        val haReport = haConfig()?.let { (base, token) ->
+            ha.ping(base, token).fold(
+                onSuccess = { "Home Assistant: reachable" },
+                onFailure = { "Home Assistant: ${it.message ?: "failed"}" },
+            )
+        } ?: "Home Assistant: not configured"
+        return "$lluReport\n$haReport"
+    }
+
     /**
-     * Feeds the alarm engine on every glucose state or settings change, and every 30 s so that
-     * staleness is detected even when no new reading arrives.
+     * Feeds the alarm engine and the glucose repository on every glucose state or settings change,
+     * and every 30 s so that staleness is detected even when no new reading arrives.
      */
     private fun bridgeGlucoseToAlarms() {
         val ticks: Flow<Unit> = flow {
@@ -66,28 +91,51 @@ class HomeDeckApp : Application() {
             }
         }
         combine(glucose.state, settingsRepo.settings, ticks) { state, settings, _ -> state to settings }
-            .onEach { (state, settings) -> applyAlarms(state, settings) }
+            .onEach { (state, settings) ->
+                GlucosePollService.setPollIntervalMs(settings.pollIntervalSeconds * 1000L)
+                glucose.historyRetentionDays = settings.historyRetentionDays
+                applyAlarms(state, settings)
+            }
             .launchIn(scope)
     }
 
     private suspend fun applyAlarms(state: GlucoseState, settings: Settings) {
         val reading = state.latest?.let { AlarmReading(it.timestampMillis, it.mgdl.roundToInt()) }
+        // Alarms need a finished onboarding (no silent treatment thresholds) and a source: real credentials or demo.
+        val configured = settings.onboardingComplete && (state.demo || settingsRepo.lluCredentials() != null)
         val thresholds = AlarmSettings(
             enabled = settings.alarmEnabled,
             urgentLowMgdl = settings.urgentLowMgDl,
             lowMgdl = settings.lowMgDl,
             highMgdl = settings.highMgDl,
+            hysteresisMgdl = settings.hysteresisMgDl,
             staleMinutes = settings.staleMinutes,
-            glucoseConfigured = settingsRepo.lluCredentials() != null,
+            glucoseConfigured = configured,
             monitoringStartedMillis = processStartMillis,
+            snoozeMinutes = AlarmType.entries.associateWith { settings.alarmSnoozeMinutes },
         )
         // Inconsistent thresholds (e.g. low above high) fall back to the defaults rather than silencing alarms.
         val alarmSettings = if (thresholds.thresholdsConsistent()) thresholds
-        else AlarmSettings().copy(
-            enabled = settings.alarmEnabled,
-            glucoseConfigured = thresholds.glucoseConfigured,
-            monitoringStartedMillis = processStartMillis,
+        else AlarmSettings().let { d -> thresholds.copy(urgentLowMgdl = d.urgentLowMgdl, lowMgdl = d.lowMgdl, highMgdl = d.highMgdl) }
+        val display = AlarmController.Display(
+            mmol = settings.units == GlucoseUnit.MMOL,
+            brightness = settings.alarmBrightnessPercent / 100f,
+            trend = trendLabel(state.latest?.trend),
         )
-        AlarmController.update(reading, alarmSettings)
+        AlarmController.update(
+            reading,
+            alarmSettings,
+            volumePercent = settings.alarmVolumePercent,
+            display = display,
+        )
+    }
+
+    private fun trendLabel(trend: Trend?): String? = when (trend) {
+        null -> null
+        Trend.FALLING_QUICKLY -> "Falling fast"
+        Trend.FALLING -> "Falling"
+        Trend.STABLE -> "Steady"
+        Trend.RISING -> "Rising"
+        Trend.RISING_QUICKLY -> "Rising fast"
     }
 }

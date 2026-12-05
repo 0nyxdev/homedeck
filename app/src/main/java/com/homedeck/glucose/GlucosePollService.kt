@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import com.homedeck.diagnostics.DiagLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +78,7 @@ class GlucosePollService : Service() {
             var waitMs = 0L
             try {
                 repo.poll()
+                DiagLog.log("poll", "ok")
                 failures = 0
                 waitMs = pollIntervalMs
             } catch (e: CancellationException) {
@@ -95,6 +97,7 @@ class GlucosePollService : Service() {
             } catch (e: Exception) {
                 failures++
                 waitMs = backoffMs(failures)
+                DiagLog.log("poll", "failed (${failures}x): ${e.message ?: e::class.simpleName}")
             }
             _health.value = PollHealth(
                 consecutiveFailures = failures,
@@ -143,6 +146,10 @@ class GlucosePollService : Service() {
         /** Snapshot for diagnostics: failure streak and when the next attempt is due. */
         val health: StateFlow<PollHealth> = _health.asStateFlow()
 
+        /** Set by the app: the selected LibreLinkUp person, or null for the first connection. */
+        @Volatile
+        var preferredPatientIdProvider: (suspend () -> String?)? = null
+
         @Volatile
         private var repo: GlucoseRepository? = null
 
@@ -152,6 +159,7 @@ class GlucosePollService : Service() {
                     client = LibreLinkUpClient(),
                     dao = HomeDeckDatabase.create(context.applicationContext).glucoseDao(),
                     credentials = { credentialsProvider?.invoke() },
+                    preferredPatientId = { preferredPatientIdProvider?.invoke() },
                 ).also { repo = it }
             }
 

@@ -11,6 +11,21 @@ CI (`.github/workflows/ci.yml`) runs `assembleDebug testDebugUnitTest lintDebug`
 
 Results of local runs are not recorded in this document. Re-run before claiming a pass.
 
+Instrumented tests (`app/src/androidTest/**`) need a running emulator or device, API 30+:
+
+```
+./gradlew connectedDebugAndroidTest
+```
+
+Last local run: 16 tests on an Android 11 emulator (API 30), 16 passed, 0 failed. Re-run before claiming a pass.
+
+Covers Room DAO (in-memory), MIGRATION_1_2 (raw SQL, see below), SecretStore Keystore round-trip, AlarmStateStore save/load, SettingsRepository DataStore round-trip, and a MainActivity pager swipe across 3 pages.
+
+Notes:
+- `MigrationTestHelper` is not used: `HomeDeckDatabase` has `exportSchema = false`, so no schema JSON exists. Enable export and add the `room.schemaLocation` ksp arg to switch to the helper.
+- The Gradle daemon needs JDK 21. On this machine the default JDK 25 fails with `IllegalArgumentException: 25.0.4.1`. Set `JAVA_HOME` to a JDK 21 install.
+- The pager test finds pages by their text, not test tags. Update it if the layouts change.
+
 ## Unit tests present
 
 | File | Covers | Count |
@@ -31,7 +46,7 @@ Repository poll and session logic, poll-service backoff, `SecretStore` (Keystore
 
 ## Not done
 
-- Instrumented (`androidTest`) tests: none.
+- Instrumented (`androidTest`) tests: 16 present, see Run. Room migration via MigrationTestHelper still needs schema export.
 - UI tests on a landscape emulator: none.
 - Physical-device validation: OUTSTANDING.
 - 7-day soak test: OUTSTANDING.

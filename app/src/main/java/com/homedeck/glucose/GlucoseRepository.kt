@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 const val STALE_AFTER_MINUTES = 15L
 const val DELAYED_AFTER_MINUTES = 5L
 private const val FUTURE_TOLERANCE_MINUTES = 5L
-private const val RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1000
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 private const val RENEW_MARGIN_MILLIS = 60_000L
 
 enum class FreshnessState { NotConfigured, Connecting, Live, Delayed, Stale, Disconnected, AuthRequired, Error }
@@ -68,8 +68,14 @@ class GlucoseRepository(
     private val client: LibreLinkUpClient,
     private val dao: GlucoseDao,
     private val credentials: suspend () -> LibreLinkUpCredentials?,
+    /** Selected person (LibreLinkUp patientId), or null for the first connection. */
+    private val preferredPatientId: suspend () -> String? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** Retention for real and demo history, set from settings. */
+    @Volatile
+    var historyRetentionDays: Int = 30
+
     private val _state = MutableStateFlow(GlucoseState())
     val state: StateFlow<GlucoseState> = _state.asStateFlow()
 
@@ -158,7 +164,7 @@ class GlucoseRepository(
     private suspend fun store(readings: List<GlucoseReading>, source: ReadingSource, now: Long): GlucoseReading? {
         val rows = readings.map { it.copy(source = source, receivedAt = it.receivedAt ?: now) }
         dao.upsert(rows.map { it.toEntity() })
-        dao.pruneOlderThan(now - RETENTION_MILLIS)
+        dao.pruneOlderThan(now - historyRetentionDays * DAY_MILLIS)
         _state.value = merge(_state.value, rows)
         return rows.maxByOrNull { it.timestampMillis }
     }
@@ -188,7 +194,7 @@ class GlucoseRepository(
 
     private suspend fun graphFor(current: LibreLinkUpSession): List<GlucoseReading> {
         val patientId = current.patientId
-            ?: client.patientIds(current).firstOrNull()
+            ?: chooseConnection(client.connections(current), preferredPatientId())?.patientId
             ?: throw LibreLinkUpException.NoConnections()
         session = current.copy(patientId = patientId)
         return client.graph(current, patientId).map { it.copy(connectionId = patientId) }

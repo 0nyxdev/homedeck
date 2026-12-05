@@ -1,11 +1,13 @@
 package com.homedeck
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -22,25 +25,41 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.widget.Toast
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.homedeck.alarm.AlarmController
+import com.homedeck.alarm.AlarmType
+import com.homedeck.diagnostics.DiagnosticsScreen
+import com.homedeck.settings.ConfigIOSection
 import com.homedeck.ui.deck.DeckPanel
+import com.homedeck.deck.ActionRunner
+import com.homedeck.deck.DeckAction
+import com.homedeck.deck.EntityState
+import android.net.Uri
 import com.homedeck.glucose.GlucosePollService
+import com.homedeck.glucose.GlucoseState
+import com.homedeck.settings.OnboardingScreen
+import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsScreen
 import com.homedeck.ui.DayPalette
@@ -49,48 +68,95 @@ import com.homedeck.ui.NightPalette
 import com.homedeck.ui.Palette
 import com.homedeck.ui.clock.ClockPanel
 import com.homedeck.ui.glucose.GlucosePanel
-import com.homedeck.ui.isNightAt
+import com.homedeck.ui.rememberAnimatedPalette
+import com.homedeck.ui.resolveNight
 import com.homedeck.ui.localHour
 import com.homedeck.ui.rememberNowMillis
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlin.math.max
 
 private const val PAGE_CLOCK = 0
 private const val PAGE_GLUCOSE = 1
 private const val PAGE_DECK = 2
 private const val PAGE_COUNT = 3
+private const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideBars()
+        setContent {
+            HomeRoot()
+        }
+    }
+
+    // Bars return after a system swipe, a dialog or an app switch; hide them again whenever focus comes back.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
+    }
+
+    // singleTask: a Home press while running arrives here and resets to the clock page.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        homeEvents.tryEmit(Unit)
+    }
+
+    private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        setContent {
-            HomeRoot()
-        }
+    }
+
+    companion object {
+        val homeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     }
 }
 
 @Composable
 private fun HomeRoot() {
+    val app = LocalContext.current.applicationContext as HomeDeckApp
+    // Null until the first load, so the onboarding screen never flashes before saved settings arrive.
+    val settings by app.settingsRepo.settings.collectAsState(initial = null)
+    settings?.let { HomeContent(app, it) }
+}
+
+@Composable
+private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val context = LocalContext.current
-    val app = context.applicationContext as HomeDeckApp
-    val settings by app.settingsRepo.settings.collectAsState(Settings())
     val glucose by app.glucose.state.collectAsState()
     val nowMs by rememberNowMillis()
 
+    // Any touch counts as activity: it restarts the inactivity dim timer and the idle return on the pager.
+    var touches by remember { mutableIntStateOf(0) }
+    var dimmed by remember { mutableStateOf(false) }
+    LaunchedEffect(touches, settings.inactivityDimMinutes) {
+        dimmed = false
+        if (settings.inactivityDimMinutes > 0) {
+            delay(settings.inactivityDimMinutes * MINUTE_MS)
+            dimmed = true
+        }
+    }
+
     // Ticker-driven: night starts/ends within 30 s of the configured hour.
-    val night = isNightAt(localHour(nowMs), settings.nightDimStartHour, settings.nightDimEndHour)
-    val palette: Palette = if (night) NightPalette else DayPalette
-    LaunchedEffect(night, settings.nightBrightness) {
+    val night = resolveNight(settings.themeMode, localHour(nowMs), settings.nightDimStartHour, settings.nightDimEndHour)
+    val palette: Palette = rememberAnimatedPalette(
+        if (night) NightPalette else DayPalette,
+        if (settings.animationsEnabled) 1500 else 0,
+    )
+    LaunchedEffect(night, dimmed, settings.nightBrightness, settings.dayBrightnessPercent) {
         val window = (context as ComponentActivity).window
         window.attributes = window.attributes.apply {
-            screenBrightness = if (night) settings.nightBrightness / 100f
-            else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            screenBrightness = when {
+                night -> settings.nightBrightness / 100f
+                dimmed -> max(settings.nightBrightness, 1) / 100f
+                else -> settings.dayBrightnessPercent / 100f
+            }
         }
     }
 
@@ -105,22 +171,80 @@ private fun HomeRoot() {
         ),
     ) {
         CompositionLocalProvider(LocalPalette provides palette) {
-            Surface(modifier = Modifier.fillMaxSize(), color = palette.background) {
-                HomePager(app, settings, glucose)
+            Surface(
+                modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            // Initial pass: observe presses without consuming them.
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.any { it.changedToDown() }) touches++
+                        }
+                    }
+                },
+                color = palette.background,
+            ) {
+                if (settings.onboardingComplete) {
+                    HomePager(app, settings, glucose, touches)
+                } else {
+                    Onboarding(app, settings)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: com.homedeck.glucose.GlucoseState) {
+private fun Onboarding(app: HomeDeckApp, settings: Settings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    OnboardingScreen(
+        settings = settings,
+        onDone = { s -> scope.launch { app.settingsRepo.save(s) } },
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        onSaveLluCredentials = { email, password ->
+            scope.launch {
+                app.settingsRepo.setLluCredentials(email, password)
+                app.glucose.forgetSession()
+                GlucosePollService.start(context)
+            }
+        },
+        onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
+        onTestAlarm = { AlarmController.test(AlarmType.LOW) },
+    )
+}
+
+@Composable
+private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseState, touches: Int) {
     val p = LocalPalette.current
-    val pagerState = rememberPagerState(initialPage = PAGE_CLOCK, pageCount = { PAGE_COUNT })
+    // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
+    var lastPage by rememberSaveable { mutableIntStateOf(-1) }
+    val pagerState = rememberPagerState(
+        initialPage = if (lastPage >= 0) lastPage else pageOf(settings.defaultPanel),
+        pageCount = { PAGE_COUNT },
+    )
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     fun goTo(page: Int) {
         scope.launch { pagerState.animateScrollToPage(page) }
+    }
+
+    LaunchedEffect(pagerState.currentPage) { lastPage = pagerState.currentPage }
+
+    // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.
+    LaunchedEffect(Unit) {
+        MainActivity.homeEvents.collect {
+            settingsOpen = false
+            pagerState.animateScrollToPage(PAGE_CLOCK)
+        }
+    }
+
+    // Idle return to the clock; any touch restarts the countdown. 0 disables it.
+    LaunchedEffect(touches, pagerState.currentPage, settings.autoReturnMinutes) {
+        if (settings.autoReturnMinutes > 0 && pagerState.currentPage != PAGE_CLOCK) {
+            delay(settings.autoReturnMinutes * MINUTE_MS)
+            pagerState.animateScrollToPage(PAGE_CLOCK)
+        }
     }
 
     // Back closes settings, then returns to the clock page. It never exits the launcher.
@@ -147,34 +271,68 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: com.homedec
                     settings = settings,
                     modifier = Modifier.fillMaxSize(),
                 )
-                else -> DeckPage(app)
+                else -> DeckPage(app, onNavigate = { goTo(it) })
             }
         }
 
         // Page indicators, tap to navigate.
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 4.dp),
-        ) {
-            for (i in 0 until PAGE_COUNT) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 6.dp)
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (pagerState.currentPage == i) p.text else p.muted)
-                        .clickable { goTo(i) },
-                )
+        if (settings.showPageIndicators) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp),
+            ) {
+                for (i in 0 until PAGE_COUNT) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (pagerState.currentPage == i) p.text else p.muted)
+                            .clickable { goTo(i) },
+                    )
+                }
             }
         }
 
         if (settingsOpen) {
             val context = LocalContext.current
+            val deckButtons by app.deckRepo.buttons.collectAsState(emptyList())
+            var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
             Box(modifier = Modifier.fillMaxSize().background(p.background)) {
+                if (diagnosticsOpen) {
+                    DiagnosticsScreen(
+                        glucose = glucose,
+                        poll = GlucosePollService.health.collectAsState().value,
+                        alarm = AlarmController.status.collectAsState().value,
+                        processStartMillis = app.processStartMillis,
+                        onBack = { diagnosticsOpen = false },
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                    )
+                } else Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ConfigIOSection(
+                            settings = settings,
+                            deckButtons = deckButtons,
+                            onImport = { c ->
+                                scope.launch {
+                                    app.settingsRepo.save(c.settings)
+                                    app.deckRepo.save(c.deckButtons)
+                                }
+                            },
+                            onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+                        )
+                        TextButton(onClick = { diagnosticsOpen = true }) { Text("Diagnostics") }
+                    }
                 SettingsScreen(
                     settings = settings,
-                    onSave = { s -> scope.launch { app.settingsRepo.save(s) } },
+                    onSave = { s ->
+                        scope.launch {
+                            app.settingsRepo.save(s)
+                            // A different person needs a fresh session to resolve the new connection.
+                            if (s.lluPatientId != settings.lluPatientId) app.glucose.forgetSession()
+                        }
+                    },
                     onSaveLluCredentials = { email, password ->
                         scope.launch {
                             app.settingsRepo.setLluCredentials(email, password)
@@ -190,38 +348,76 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: com.homedec
                             GlucosePollService.stop(context)
                         }
                     },
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    onTestAlarm = { AlarmController.test(AlarmType.LOW) },
+                    onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
+                    onClearHistory = { scope.launch { app.glucose.deleteAll() } },
+                    modifier = Modifier.weight(1f),
                 )
+                }
             }
         }
     }
 }
 
+private fun pageOf(panel: Panel): Int = when (panel) {
+    Panel.CLOCK -> PAGE_CLOCK
+    Panel.GLUCOSE -> PAGE_GLUCOSE
+    Panel.DECK -> PAGE_DECK
+}
+
 /** Deck page: HA states refreshed every 15 s; presses and edits go through [app]. */
 @Composable
-private fun DeckPage(app: HomeDeckApp) {
+private fun DeckPage(app: HomeDeckApp, onNavigate: (Int) -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val buttons by app.deckRepo.buttons.collectAsState(emptyList())
     val states = remember { mutableStateMapOf<String, Boolean>() }
+    var unavailable by remember { mutableStateOf(emptySet<String>()) }
 
     LaunchedEffect(buttons) {
         while (true) {
             app.haConfig()?.let { (base, token) ->
+                val down = mutableSetOf<String>()
                 buttons.map { it.entityId }.filter { it.isNotBlank() }.distinct().forEach { entity ->
-                    app.ha.isOn(base, token, entity).onSuccess { states[entity] = it }
+                    app.ha.entityState(base, token, entity).onSuccess { st ->
+                        when (st) {
+                            EntityState.On -> states[entity] = true
+                            EntityState.Off -> states[entity] = false
+                            EntityState.Unavailable -> { states.remove(entity); down += entity }
+                            EntityState.Unknown -> states.remove(entity)
+                        }
+                    }
                 }
+                unavailable = down
             }
             delay(15_000L)
         }
     }
 
+    val runner = remember {
+        ActionRunner(
+            haConfig = { app.haConfig() },
+            ha = app.ha,
+            local = { action ->
+                when (action) {
+                    is DeckAction.OpenPage -> runCatching { onNavigate(action.page) }
+                    is DeckAction.OpenPanel -> Panel.entries.firstOrNull { it.name.equals(action.panel, true) }
+                        ?.let { runCatching { onNavigate(pageOf(it)) } }
+                        ?: Result.failure(IllegalArgumentException("Unknown panel ${action.panel}"))
+                    is DeckAction.OpenUrl -> runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    else -> Result.failure(UnsupportedOperationException("Not available on this screen"))
+                }
+            },
+        )
+    }
+
     DeckPanel(
         buttons = buttons,
         states = states,
-        onPress = { button ->
-            app.haConfig()?.let { (base, token) -> app.ha.callService(base, token, button) }
-                ?: Result.failure(IllegalStateException("Home Assistant is not configured"))
-        },
+        unavailable = unavailable,
+        onPress = { button -> runner.run(button) },
         onButtonsChange = { updated -> scope.launch { app.deckRepo.save(updated) } },
     )
 }

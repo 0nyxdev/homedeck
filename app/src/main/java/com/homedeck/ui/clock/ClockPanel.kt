@@ -12,13 +12,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,14 +25,13 @@ import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.trendArrow
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 /**
  * Bedside clock. Long-press opens settings; tapping the corner glucose opens the glucose page.
  * The whole block shifts a few dp each minute so the same pixels are not lit forever (burn-in).
+ * One timer: ticks on the minute, or every second only when seconds are shown.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -47,25 +43,13 @@ fun ClockPanel(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    var now by remember { mutableStateOf(LocalDateTime.now()) }
-    // Tick once per minute, aligned to the minute boundary, not every second.
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = LocalDateTime.now()
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
-        }
-    }
-    val nowMs by rememberNowMillis()
+    val nowMs by rememberNowMillis(if (settings.clockShowSeconds) 1_000L else 60_000L)
+    val now = localDateTime(nowMs)
 
-    val minuteOfDay = now.hour * 60 + now.minute
-    val shiftX = ((minuteOfDay % 7) - 3) * 3
-    val shiftY = ((minuteOfDay % 5) - 2) * 3
-    val time = if (settings.clock24h) {
-        now.format(DateTimeFormatter.ofPattern("HH:mm"))
-    } else {
-        now.format(DateTimeFormatter.ofPattern("h:mm"))
-    }
+    val (shiftX, shiftY) = burnInShift(now.hour * 60 + now.minute)
+    val time = formatClockTime(now.toLocalTime(), settings.clock24h, settings.clockShowSeconds, settings.clockLeadingZero)
     val date = now.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK))
+    val timeColor = settings.clockColorRgb?.let { Color(it or 0xFF000000.toInt()) } ?: p.text
 
     Box(
         modifier = modifier
@@ -82,8 +66,9 @@ fun ClockPanel(
             Row(verticalAlignment = Alignment.Top) {
                 Text(
                     text = time,
-                    color = p.text,
-                    fontWeight = FontWeight.Light,
+                    color = timeColor,
+                    fontFamily = clockFontFamily(settings.clockFont),
+                    fontWeight = if (settings.clockBold) FontWeight.Bold else FontWeight.Light,
                     fontSize = 170.sp,
                 )
                 if (!settings.clock24h) {
@@ -98,39 +83,52 @@ fun ClockPanel(
             Text(text = date, color = p.muted, fontSize = 30.sp)
         }
 
-        val latest = glucose.latest
-        val stale = latest == null || glucose.isStale(nowMs, settings.staleMinutes.toLong())
-        val valueColor = when {
-            latest == null || stale -> p.muted
-            latest.mgdl < settings.lowMgDl -> p.alarm
-            latest.mgdl > settings.highMgDl -> p.warn
-            else -> p.ok
+        if (settings.clockShowGlucose) {
+            GlucoseIndicator(settings, glucose, nowMs, onGlucoseTap, Modifier.align(Alignment.BottomEnd))
         }
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-                .clickable(onClick = onGlucoseTap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    }
+}
+
+@Composable
+private fun GlucoseIndicator(
+    settings: Settings,
+    glucose: GlucoseState,
+    nowMs: Long,
+    onTap: () -> Unit,
+    placement: Modifier,
+) {
+    val p = LocalPalette.current
+    val latest = glucose.latest
+    val stale = latest == null || glucose.isStale(nowMs, settings.staleMinutes.toLong())
+    val valueColor = when {
+        latest == null || stale -> p.muted
+        latest.mgdl < settings.lowMgDl -> p.alarm
+        latest.mgdl > settings.highMgDl -> p.warn
+        else -> p.ok
+    }
+    Row(
+        modifier = placement
+            .padding(16.dp)
+            .clickable(onClick = onTap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = when {
+                latest == null -> "--"
+                stale -> "${formatGlucose(latest.mgdl, settings.units)} STALE"
+                else -> formatGlucose(latest.mgdl, settings.units)
+            },
+            color = valueColor,
+            fontWeight = FontWeight.Bold,
+            fontSize = 30.sp,
+        )
+        if (latest != null && !stale) {
             Text(
-                text = when {
-                    latest == null -> "--"
-                    stale -> "${formatGlucose(latest.mgdl, settings.units)} STALE"
-                    else -> formatGlucose(latest.mgdl, settings.units)
-                },
+                text = " " + trendArrow(latest.trend),
                 color = valueColor,
                 fontWeight = FontWeight.Bold,
                 fontSize = 30.sp,
             )
-            if (latest != null && !stale) {
-                Text(
-                    text = " " + trendArrow(latest.trend),
-                    color = valueColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 30.sp,
-                )
-            }
         }
     }
 }

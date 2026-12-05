@@ -1,20 +1,44 @@
 package com.homedeck.ui.deck
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,25 +52,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.deck.DeckButton
-import com.homedeck.deck.splitService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
-
-private enum class Feedback { WORKING, OK, FAILED }
 
 private sealed interface Slot {
     data class Button(val button: DeckButton) : Slot
     data object Add : Slot
 }
 
+private val SuccessColor = Color(0xFF2E7D32)
+private val FailureColor = Color(0xFFC62828)
+private val OfflineColor = Color(0xFFEF6C00)
+
 /**
- * Stream Deck-style grid. [states] maps entityId to on/off (absent = unknown).
- * [onPress] performs the button's service call; [onButtonsChange] receives the edited list.
+ * Stream Deck-style grid with pages, edit mode and a confirm prompt for [DeckButton.confirm].
+ * [states] maps entityId to on/off (absent = unknown); [unavailable] lists entityIds that are unavailable.
+ * [onPress] runs the button's action; [onButtonsChange] receives the whole edited list.
  * Each page shows columns*rows slots, the last of which may be the add tile.
  */
 @Composable
@@ -57,101 +88,115 @@ fun DeckPanel(
     onButtonsChange: (List<DeckButton>) -> Unit = {},
     columns: Int = 4,
     rows: Int = 2,
+    unavailable: Set<String> = emptySet(),
 ) {
     val scope = rememberCoroutineScope()
-    val feedback = remember { mutableStateMapOf<String, Feedback>() }
+    val feedback = remember { mutableStateMapOf<String, PressFeedback>() }
     var page by remember { mutableIntStateOf(0) }
+    var editMode by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<DeckButton?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf<DeckButton?>(null) }
 
-    val slots: List<Slot> = buttons.map { Slot.Button(it) } + Slot.Add
     val pageSize = columns * rows
-    val pageCount = (slots.size + pageSize - 1) / pageSize
-    val currentPage = page.coerceIn(0, pageCount - 1)
+    val pages = pageCount(buttons.size, pageSize)
+    val currentPage = page.coerceIn(0, pages - 1)
+    val slots: List<Slot> = buttons.map { Slot.Button(it) } + Slot.Add
     val pageSlots = slots.drop(currentPage * pageSize).take(pageSize)
+
+    fun press(b: DeckButton) {
+        if (feedback[b.id] == PressFeedback.WORKING) return
+        feedback[b.id] = PressFeedback.WORKING
+        scope.launch {
+            feedback[b.id] = pressFeedbackOf(onPress(b))
+            delay(1500)
+            feedback.remove(b.id)
+        }
+    }
+
+    fun tap(b: DeckButton) = when {
+        editMode -> { editingIsNew = false; editing = b }
+        b.confirm -> confirming = b
+        else -> press(b)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (row in 0 until rows) {
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                for (col in 0 until columns) {
-                    val slot = pageSlots.getOrNull(row * columns + col)
-                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                        when (slot) {
-                            is Slot.Button -> DeckTile(
-                                button = slot.button,
-                                on = states[slot.button.entityId],
-                                feedback = feedback[slot.button.id],
-                                onTap = {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (row in 0 until rows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    for (col in 0 until columns) {
+                        val slot = pageSlots.getOrNull(row * columns + col)
+                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                            when (slot) {
+                                is Slot.Button -> {
                                     val b = slot.button
-                                    if (feedback[b.id] == Feedback.WORKING) return@DeckTile
-                                    feedback[b.id] = Feedback.WORKING
-                                    scope.launch {
-                                        val ok = onPress(b).isSuccess
-                                        feedback[b.id] = if (ok) Feedback.OK else Feedback.FAILED
-                                        delay(1500)
-                                        feedback.remove(b.id)
-                                    }
-                                },
-                                onLongPress = {
-                                    editingIsNew = false
-                                    editing = slot.button
-                                },
-                            )
-                            Slot.Add -> AddTile(onClick = {
-                                editingIsNew = true
-                                editing = DeckButton(
-                                    id = UUID.randomUUID().toString(),
-                                    label = "",
-                                    entityId = "",
-                                    service = "light.toggle",
-                                )
-                            })
-                            null -> Unit
+                                    DeckTile(
+                                        button = b,
+                                        state = tileState(states[b.entityId], b.entityId in unavailable),
+                                        feedback = feedback[b.id],
+                                        editMode = editMode,
+                                        onTap = { tap(b) },
+                                        onLongPress = { editingIsNew = false; editing = b },
+                                    )
+                                }
+                                Slot.Add -> AddTile(onClick = {
+                                    editingIsNew = true
+                                    editing = DeckButton(id = UUID.randomUUID().toString(), label = "", entityId = "", service = "")
+                                })
+                                null -> Unit
+                            }
                         }
                     }
                 }
             }
         }
-        if (pageCount > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                if (pages > 1) PageDots(count = pages, current = currentPage, onSelect = { page = it })
+            }
+            TextButton(
+                onClick = { editMode = !editMode },
+                modifier = Modifier.height(48.dp),
             ) {
-                TextButton(onClick = { page = (currentPage - 1).coerceAtLeast(0) }, enabled = currentPage > 0) {
-                    Text("<", fontSize = 22.sp)
-                }
-                Text(
-                    "${currentPage + 1} / $pageCount",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                TextButton(
-                    onClick = { page = (currentPage + 1).coerceAtMost(pageCount - 1) },
-                    enabled = currentPage < pageCount - 1,
-                ) {
-                    Text(">", fontSize = 22.sp)
-                }
+                Text(if (editMode) "Done" else "Edit", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 
+    confirming?.let { b ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text("Run ${b.label.ifBlank { "this action" }}?") },
+            text = { Text("This action may be sensitive or destructive.") },
+            confirmButton = {
+                TextButton(onClick = { confirming = null; press(b) }, modifier = Modifier.height(48.dp)) { Text("Run") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = null }, modifier = Modifier.height(48.dp)) { Text("Cancel") }
+            },
+        )
+    }
+
     editing?.let { original ->
+        val index = buttons.indexOfFirst { it.id == original.id }
         ButtonEditDialog(
             initial = original,
             isNew = editingIsNew,
             onDismiss = { editing = null },
             onSave = { saved ->
-                val updated = if (buttons.any { it.id == saved.id }) {
+                val updated = if (index >= 0) {
                     buttons.map { if (it.id == saved.id) saved else it }
                 } else {
                     buttons + saved
@@ -159,13 +204,43 @@ fun DeckPanel(
                 onButtonsChange(updated)
                 editing = null
             },
-            onDelete = if (editingIsNew) null else {
+            onDelete = if (index < 0) null else {
                 {
                     onButtonsChange(buttons.filterNot { it.id == original.id })
                     editing = null
                 }
             },
+            onMove = if (index < 0) null else { delta ->
+                onButtonsChange(buttons.moved(index, delta))
+                editing = null
+            },
         )
+    }
+}
+
+@Composable
+private fun PageDots(count: Int, current: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(count) { i ->
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).clickable { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (i == current) 14.dp else 10.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (i == current) MaterialTheme.colorScheme.onBackground
+                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f),
+                        ),
+                )
+            }
+        }
     }
 }
 
@@ -173,49 +248,92 @@ fun DeckPanel(
 @OptIn(ExperimentalFoundationApi::class)
 private fun DeckTile(
     button: DeckButton,
-    on: Boolean?,
-    feedback: Feedback?,
+    state: TileState,
+    feedback: PressFeedback?,
+    editMode: Boolean,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    val bg = when (on) {
-        true -> MaterialTheme.colorScheme.primaryContainer
-        false -> MaterialTheme.colorScheme.surfaceVariant
-        null -> MaterialTheme.colorScheme.surface
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, label = "tilePress")
+
+    val stateBg = when (state) {
+        TileState.On -> MaterialTheme.colorScheme.primaryContainer
+        TileState.Off -> MaterialTheme.colorScheme.surfaceVariant
+        TileState.Unknown, TileState.Unavailable -> MaterialTheme.colorScheme.surface
     }
+    val flashBg = when (feedback) {
+        PressFeedback.OK -> SuccessColor
+        PressFeedback.FAILED -> FailureColor
+        PressFeedback.OFFLINE -> OfflineColor
+        else -> stateBg
+    }
+    val bg by animateColorAsState(flashBg, label = "tileFlash")
+    val ink = if (feedback != null && feedback != PressFeedback.WORKING) Color.White else MaterialTheme.colorScheme.onSurface
+
     val status = when (feedback) {
-        Feedback.WORKING -> "Working..."
-        Feedback.OK -> "Done"
-        Feedback.FAILED -> "Failed"
-        null -> when (on) {
-            true -> "On"
-            false -> "Off"
-            null -> "Unknown"
+        PressFeedback.WORKING -> "Running"
+        PressFeedback.OK -> "Done"
+        PressFeedback.FAILED -> "Failed"
+        PressFeedback.OFFLINE -> "Offline"
+        null -> when (state) {
+            TileState.On -> "On"
+            TileState.Off -> "Off"
+            TileState.Unknown -> "Unknown"
+            TileState.Unavailable -> "Unavailable"
         }
     }
-    val statusColor = if (feedback == Feedback.FAILED) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    Column(
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .then(if (editMode) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onTap,
+                onLongClick = onLongPress,
+            )
+            .padding(10.dp),
     ) {
-        Text(
-            button.label.ifBlank { button.entityId },
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Text(status, style = MaterialTheme.typography.bodyMedium, color = statusColor)
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (feedback == PressFeedback.WORKING) {
+                CircularProgressIndicator(modifier = Modifier.size(40.dp), strokeWidth = 4.dp, color = ink)
+            } else {
+                iconFor(button.icon)?.let { Icon(it, contentDescription = null, modifier = Modifier.size(40.dp), tint = ink) }
+            }
+            Text(
+                button.label.ifBlank { button.entityId },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (state == TileState.Unavailable && feedback == null) ink.copy(alpha = 0.5f) else ink,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = ink)
+        }
+        if (feedback == PressFeedback.OFFLINE) {
+            Text(
+                "OFFLINE",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = OfflineColor,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 
@@ -233,52 +351,21 @@ private fun AddTile(onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun ButtonEditDialog(
-    initial: DeckButton,
-    isNew: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (DeckButton) -> Unit,
-    onDelete: (() -> Unit)?,
-) {
-    var label by remember { mutableStateOf(initial.label) }
-    var entity by remember { mutableStateOf(initial.entityId) }
-    var service by remember { mutableStateOf(initial.service) }
-    val serviceOk = runCatching { splitService(service) }.isSuccess
-    val valid = label.isNotBlank() && entity.isNotBlank() && serviceOk
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (isNew) "New button" else "Edit button") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = label, onValueChange = { label = it },
-                    label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = entity, onValueChange = { entity = it },
-                    label = { Text("Entity ID (e.g. light.desk_lamp)") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = service, onValueChange = { service = it },
-                    label = { Text("Service (domain.service)") }, singleLine = true,
-                    isError = !serviceOk, modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = valid,
-                onClick = { onSave(initial.copy(label = label.trim(), entityId = entity.trim(), service = service.trim())) },
-            ) { Text("Save") }
-        },
-        dismissButton = {
-            Row {
-                if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
-    )
+/** Built-in icon for [name], or null for "" and unknown names. Names come from [iconNames]. */
+internal fun iconFor(name: String): ImageVector? = when (name) {
+    "home" -> Icons.Filled.Home
+    "star" -> Icons.Filled.Star
+    "lock" -> Icons.Filled.Lock
+    "settings" -> Icons.Filled.Settings
+    "play" -> Icons.Filled.PlayArrow
+    "refresh" -> Icons.Filled.Refresh
+    "build" -> Icons.Filled.Build
+    "notification" -> Icons.Filled.Notifications
+    "search" -> Icons.Filled.Search
+    "favorite" -> Icons.Filled.Favorite
+    "info" -> Icons.Filled.Info
+    "warning" -> Icons.Filled.Warning
+    "add" -> Icons.Filled.Add
+    "check" -> Icons.Filled.Check
+    else -> null
 }

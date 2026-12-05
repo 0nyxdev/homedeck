@@ -121,7 +121,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S8.20 | Swipe down from top opens quick controls | Missing | none | |
 | S8.21 | Alarm overlay takes priority over navigation | Done | `alarm/AlarmController.kt:163-184`, `alarm/AlarmActivity.kt` | Full-screen intent launches overlay. |
 | S8.22 | Monitoring continues across navigation and other apps | Done | `glucose/GlucosePollService.kt:47` | Foreground service. |
-| S8.23 | Long-press before entering chart inspection | Missing | none | No inspection mode. |
+| S8.23 | Long-press before entering chart inspection | Done | `ui/glucose/GlucosePanel.kt` (`detectDragGesturesAfterLongPress`) | Long press then drag shows nearest reading time and value. Release clears. |
 | S8.24 | Quick controls: brightness, media volume, alarm test, night mode, Wi-Fi, glucose status, settings, drawer, system settings | Missing | none | No overlay. |
 | S8.25 | No accidental disabling of critical monitoring | Done | `settings/SettingsScreen.kt` | Confirm dialogs for alarm off, credential delete and history clear. |
 
@@ -158,7 +158,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S9.27 | Never disable TLS verification | Done | no TrustManager or hostname verifier overrides | |
 | S9.28 | Token expiry and session renewal | Done | `glucose/GlucoseRepository.kt:89-102`, `glucose/LibreLinkUpClient.kt:92` | 60 s renew margin. Session dropped on 401 and retried once. |
 | S9.29 | Avoid repeated login attempts | Done | `glucose/GlucoseRepository.kt:99-102` | Session cached. Invalid credentials stop the service (`GlucosePollService.kt:74-77`). |
-| S9.30 | Handle revoked credentials | Partial | `glucose/GlucosePollService.kt:74-77` | Service stops. `authRequired` set but not shown in the glucose UI. |
+| S9.30 | Handle revoked credentials | Done | `ui/glucose/GlucosePanel.kt` (`freshness` message) | Service stops. Panel shows "SIGN-IN NEEDED" with a settings prompt. |
 | S9.31 | Distinguish invalid credentials from connectivity failures | Done | `glucose/GlucoseRepository.kt:70-75` | `authRequired` flag and separate messages. |
 | S9.32 | Delete all stored authentication | Done | `settings/SettingsRepository.kt:153-159`, `settings/SettingsScreen.kt:132` | |
 | S9.33 | Reading model: id, connectionId, measuredAt, receivedAt, mgdl, trend, source | Done | `glucose/GlucoseReading.kt`, `glucose/GlucoseEntity.kt`, `glucose/HomeDeckDatabase.kt` (`MIGRATION_1_2`) | Key is (timestamp, source). connectionId set from patientId; receivedAt set on store. |
@@ -167,7 +167,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S9.36 | UI defaults to mmol/L | Done | `settings/SettingsRepository.kt:78,97` | |
 | S9.37 | UTC internal, local presentation | Done | `glucose/LibreLinkUpClient.kt:143-147`, `ui/Theme.kt:69` | |
 | S9.38 | Unknown trend stays unknown, no inferred arrow | Done | `ui/Theme.kt:79-86`, `glucose/GlucoseReading.kt:12` | |
-| S9.39 | Distinguish calculated delta from provider trend | Partial | `glucose/GlucoseRepository.kt` (`GlucoseState.deltaPerMinute`) | Calculated from last two stored readings; null over a 15 min gap. Panel display pending (WP-E). |
+| S9.39 | Distinguish calculated delta from provider trend | Done | `ui/glucose/GlucosePanel.kt`, `ui/glucose/GlucoseMath.kt` (`formatDelta`) | Shows "+x per 5 min (calc)" beside the arrow, from `GlucoseState.deltaPerMinute`. Hidden when not current. |
 | S9.40 | Foreground monitoring service independent of UI | Done | `glucose/GlucosePollService.kt:29,47` | |
 | S9.41 | Monitoring continues when UI changes or other apps open | Done | `glucose/GlucosePollService.kt` | Runtime behaviour: Needs hardware for confirmation. |
 | S9.42 | Coroutine loop, not WorkManager, for polling | Done | `glucose/GlucosePollService.kt:61-87` | |
@@ -177,7 +177,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S9.46 | Retry with exponential backoff and jitter | Done | `glucose/GlucosePollService.kt` (`backoffMs`) | Unit tested in `test/.../glucose/poll/PollPolicyTest.kt`. |
 | S9.47 | Respect Retry-After | Done | `glucose/GlucosePollService.kt:78-80`, `glucose/LibreLinkUpClient.kt` (`retryAfterSeconds`) | Tested by `http429CarriesRetryAfter` and `retryAfterAcceptsHttpDate`. |
 | S9.48 | Authentication refresh | Done | `glucose/GlucoseRepository.kt:89-97` | |
-| S9.49 | Connection status | Partial | `ui/glucose/GlucosePanel.kt:103-109` | Shows LIVE, STALE or NO DATA only. No Connecting, Delayed, Disconnected or AuthRequired. |
+| S9.49 | Connection status | Done | `ui/glucose/GlucosePanel.kt`, `ui/glucose/GlucoseMath.kt` (`freshnessLabel`) | LIVE, DELAYED, STALE, NO DATA, CONNECTING, OFFLINE, SIGN-IN NEEDED, NOT SET UP each with own text and colour. |
 | S9.50 | Network availability detection | Partial | `glucose/NetworkMonitor.kt`, `glucose/GlucosePollService.kt` | ConnectivityManager default-network callback wakes backoff. Needs `ACCESS_NETWORK_STATE` in manifest (else timer-only). |
 | S9.51 | Automatic recovery after outages | Partial | `glucose/GlucosePollService.kt` (`waitOrWake`) | Backoff retries plus network wake. Recovery untested on device. |
 | S9.52 | Persistent monitoring settings | Done | `settings/SettingsRepository.kt` | DataStore. |
@@ -194,32 +194,32 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | ID | Requirement | Status | Evidence | Notes |
 |---|---|---|---|---|
 | S10.1 | Top: current time | Missing | `ui/glucose/GlucosePanel.kt:102-116` | |
-| S10.2 | Top: connection status | Partial | `ui/glucose/GlucosePanel.kt:103-109` | See S9.49. |
+| S10.2 | Top: connection status | Done | `ui/glucose/GlucosePanel.kt` | See S9.49. |
 | S10.3 | Top: selected person's name | Missing | none | |
 | S10.4 | Top: last measurement age | Done | `ui/glucose/GlucosePanel.kt:113-115` | |
 | S10.5 | Main: very large current reading | Done | `ui/glucose/GlucosePanel.kt:131-137` | |
 | S10.6 | Main: mmol/L or mg/dL label | Done | `ui/glucose/GlucosePanel.kt:146` | |
 | S10.7 | Main: large trend arrow | Done | `ui/glucose/GlucosePanel.kt:140-145` | Provider trend only. |
-| S10.8 | Main: recent glucose change | Missing | none | |
+| S10.8 | Main: recent glucose change | Done | `ui/glucose/GlucosePanel.kt`, `ui/glucose/GlucoseMath.kt` (`formatDelta`) | Calculated, labelled "(calc)". |
 | S10.9 | Main: clear textual status | Done | `ui/glucose/GlucosePanel.kt:103-128` | "LIVE", "STALE", "Last reading is N min old. Not current." |
 | S10.10 | Bottom: historical graph | Done | `ui/glucose/GlucosePanel.kt:150-174,214-278` | |
 | S10.11 | Target-range shading | Done | `ui/glucose/GlucosePanel.kt:236-240` | |
 | S10.12 | Current glucose marker | Done | `ui/glucose/GlucosePanel.kt:260-267` | |
 | S10.13 | Time axis | Done | `ui/glucose/GlucosePanel.kt:272-277` | Three labels. |
-| S10.14 | Glucose axis | Partial | `ui/glucose/GlucosePanel.kt:269-270` | Only high and low labels. No scale ticks. |
-| S10.15 | Compact time-range selection | Partial | `ui/glucose/GlucosePanel.kt:154` | Tap cycles the range. No visible control. |
+| S10.14 | Glucose axis | Done | `ui/glucose/GlucoseMath.kt` (`chartScale`, `chartTicks`) | Round ticks in user units, plus bold low and high labels. |
+| S10.15 | Compact time-range selection | Done | `ui/glucose/GlucosePanel.kt` | 1h/3h/6h/12h/24h chips. Selected range highlighted. |
 | S10.16 | Green, amber, red, grey colour semantics | Done | `ui/glucose/GlucosePanel.kt:88-93`, `ui/Theme.kt:29-45` | |
-| S10.17 | Not colour alone | Partial | `ui/glucose/GlucosePanel.kt:103-109` | STALE text exists. Out-of-range has colour only. |
+| S10.17 | Not colour alone | Done | `ui/glucose/GlucosePanel.kt` | Status words, DEMO badge and warning text carry state without colour. |
 | S10.18 | Native Compose Canvas chart, no WebView | Done | `ui/glucose/GlucosePanel.kt:214` | |
 | S10.19 | 1, 3, 6, 12, 24 h windows | Done | `ui/glucose/GlucosePanel.kt:60` | |
 | S10.20 | Default 3 h | Done | `ui/glucose/GlucosePanel.kt:61` | |
 | S10.21 | Real timestamps and accurate scaling | Done | `ui/glucose/GlucosePanel.kt:231-232` | |
 | S10.22 | Configurable target-range shading | Partial | `ui/glucose/GlucosePanel.kt:161-162` | Uses the alarm low and high. No separate display range. |
 | S10.23 | Clear low and high boundaries | Done | `ui/glucose/GlucosePanel.kt:243-244` | |
-| S10.24 | Sensible axis labels | Partial | `ui/glucose/GlucosePanel.kt:269-277` | See S10.13-14. |
+| S10.24 | Sensible axis labels | Done | `ui/glucose/GlucoseMath.kt` (`chartScale`) | Auto-scaled, round ticks. |
 | S10.25 | Clear missing-data gaps | Done | `ui/glucose/GlucosePanel.kt:64,252` | 20 min gap breaks the line. |
-| S10.26 | Optional inspection mode | Missing | none | |
-| S10.27 | Efficient drawing, no per-frame recalculation | Partial | `ui/glucose/GlucosePanel.kt:247-258` | `Path` and dot list built each draw. |
+| S10.26 | Optional inspection mode | Done | `ui/glucose/GlucosePanel.kt` | Long press and drag. Time and value label at nearest real reading, never interpolated. |
+| S10.27 | Efficient drawing, no per-frame recalculation | Done | `ui/glucose/GlucosePanel.kt` (`buildGeometry` in `remember`) | Path, dots, gaps and ticks precomputed. Recomputed only on data, size or window change. |
 | S10.28 | No interpolation, no smoothing | Done | `ui/glucose/GlucosePanel.kt:249-254` | |
 | S10.29 | No readings | Done | `ui/glucose/GlucosePanel.kt:222-225` | |
 | S10.30 | One reading | Done | `ui/glucose/GlucosePanel.kt:258` | |
@@ -231,7 +231,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S10.36 | Unit changes | Done | `ui/glucose/GlucosePanel.kt:133`, `ui/Theme.kt:72-76` | |
 | S10.37 | Date boundaries | Partial | `ui/glucose/GlucosePanel.kt:208-210` | Labels are HH:mm only. Multi-day ranges are ambiguous. |
 | S10.38 | Daylight saving changes | Done | `ui/glucose/GlucosePanel.kt:208` | Epoch-based x axis, system zone labels. |
-| S10.39 | Avoid expensive per-frame work | Partial | `ui/glucose/GlucosePanel.kt:212,247` | See S10.27. |
+| S10.39 | Avoid expensive per-frame work | Done | `ui/glucose/GlucosePanel.kt` | See S10.27. |
 | S10.40 | No medical recommendations | Done | n/a | |
 | S10.41 | Stretch: time in range, min/max, average, summaries | Missing | none | Stretch goal. |
 
@@ -482,7 +482,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S18.20 | Glucose: LibreLinkUp configuration | Done | `settings/SettingsScreen.kt:112-132` | |
 | S18.21 | Glucose: selected connection | Partial | `settings/SettingsRepository.kt` (`lluPatientId`), `settings/SettingsScreen.kt` | Field exists. Repository does not read it yet. |
 | S18.22 | Glucose: units | Done | `settings/SettingsScreen.kt:77-79` | |
-| S18.23 | Glucose: chart range | Missing | `ui/glucose/GlucosePanel.kt:154` | Tap-cycle only. |
+| S18.23 | Glucose: chart range | Done | `ui/glucose/GlucosePanel.kt` | Visible range chips replace tap-cycle. |
 | S18.24 | Glucose: display target range | Partial | `ui/glucose/GlucosePanel.kt:161-162` | Shares alarm thresholds. |
 | S18.25 | Glucose: polling configuration | Partial | `settings/SettingsRepository.kt` (`pollIntervalSeconds`), `settings/SettingsScreen.kt` | Setting and UI. Poll loop not yet reading it. |
 | S18.26 | Glucose: history retention | Partial | `settings/SettingsRepository.kt` (`historyRetentionDays`), `settings/SettingsScreen.kt` | Setting and UI. `GlucoseRepository` still fixed at 30 days. |
@@ -577,7 +577,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S22.9 | No continuous background animations | Done | `ui/**` | |
 | S22.10 | Update clocks only when necessary | Done | `ui/clock/ClockPanel.kt:138-143`, `MainActivity.kt:84` | Minute tick. Root recomposes every 30 s. |
 | S22.11 | Do not recompose whole app every second | Done | `alarm/AlarmActivity.kt:74-79` | One-second ticker only while an alarm shows. |
-| S22.12 | Minimise chart allocations, cache drawing values | Partial | `ui/glucose/GlucosePanel.kt:247-258` | See S10.27. |
+| S22.12 | Minimise chart allocations, cache drawing values | Done | `ui/glucose/GlucosePanel.kt` | See S10.27. |
 | S22.13 | Efficient database queries | Done | `glucose/GlucoseDao.kt:13,16` | Primary-key range. |
 | S22.14 | No unbounded caches | Done | none | |
 | S22.15 | Bounded log retention | Missing | none | No log. See S21.5. |
@@ -617,7 +617,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S24.2 | No LibreLinkUp account needed for demo | Done | `glucose/demo/DemoGlucoseSource.kt` (`enableDemo`), `glucose/GlucoseRepository.kt` (`enterDemo`) | Enabling demo does not read credentials. |
 | S24.3 | Scenarios: stable, rising, falling, low, high, urgent low, missing, delayed, duplicate, out-of-order, auth failure, network interruption, recovery | Partial | `glucose/demo/DemoCurve.kt` (`DemoScenario`) | NORMAL, LOW, URGENT_LOW, HIGH, STALE (= missing). Rising and falling come from the sine. Delayed, duplicate, out-of-order, auth failure, network interruption and recovery not simulated. |
 | S24.4 | Accelerated scenario playback | Missing | `glucose/demo/DemoGlucoseSource.kt` | Real 5-minute cadence only. |
-| S24.5 | Clearly label simulated readings and test alarms | Partial | `glucose/GlucoseReading.kt` (`ReadingSource.DEMO`), `glucose/GlucoseRepository.kt` (`GlucoseState.demo`) | Data is labelled. No UI label yet (WP-E). Test alarms not separated. |
+| S24.5 | Clearly label simulated readings and test alarms | Partial | `ui/glucose/GlucosePanel.kt` ("DEMO - SIMULATED") | Panel labels demo data. Test alarms not separated. |
 | S24.6 | Never mix simulated and real history | Done | `glucose/GlucoseEntity.kt` (key includes source), `glucose/GlucoseDao.kt`, `glucose/GlucoseRepository.kt` (`history`, `poll`) | Real poll is a no-op in demo. History reads only the current mode's rows. Test: `store/GlucoseStoreTest`. |
 | S24.7 | Never switch real monitoring to demo after error | Done | `glucose/GlucoseRepository.kt` (`enterDemo`, `exitDemo`) | Entered only by explicit call; not persisted across restarts. |
 | S24.8 | Simulated Stream Deck device states | Missing | none | |
