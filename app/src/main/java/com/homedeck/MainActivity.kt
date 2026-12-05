@@ -1,6 +1,7 @@
 package com.homedeck
 
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -39,6 +40,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -62,6 +64,7 @@ import com.homedeck.settings.OnboardingScreen
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsScreen
+import com.homedeck.settings.ThemeMode
 import com.homedeck.ui.DayPalette
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
@@ -74,8 +77,10 @@ import com.homedeck.ui.localHour
 import com.homedeck.ui.rememberNowMillis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val PAGE_CLOCK = 0
 private const val PAGE_GLUCOSE = 1
@@ -257,21 +262,23 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
     Box(modifier = Modifier.fillMaxSize()) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-            when (page) {
-                PAGE_CLOCK -> ClockPanel(
-                    settings = settings,
-                    glucose = glucose,
-                    onGlucoseTap = { goTo(PAGE_GLUCOSE) },
-                    onLongPress = { settingsOpen = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                PAGE_GLUCOSE -> GlucosePanel(
-                    repo = app.glucose,
-                    glucose = glucose,
-                    settings = settings,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                else -> DeckPage(app, onNavigate = { goTo(it) })
+            Box(modifier = Modifier.fillMaxSize().testTag(pageTag(page))) {
+                when (page) {
+                    PAGE_CLOCK -> ClockPanel(
+                        settings = settings,
+                        glucose = glucose,
+                        onGlucoseTap = { goTo(PAGE_GLUCOSE) },
+                        onLongPress = { settingsOpen = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PAGE_GLUCOSE -> GlucosePanel(
+                        repo = app.glucose,
+                        glucose = glucose,
+                        settings = settings,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    else -> DeckPage(app, onNavigate = { goTo(it) })
+                }
             }
         }
 
@@ -359,6 +366,13 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     }
 }
 
+/** Test tag per pager page; the instrumented pager test finds pages by these. */
+internal fun pageTag(page: Int): String = when (page) {
+    PAGE_CLOCK -> "panel-clock"
+    PAGE_GLUCOSE -> "panel-glucose"
+    else -> "panel-deck"
+}
+
 private fun pageOf(panel: Panel): Int = when (panel) {
     Panel.CLOCK -> PAGE_CLOCK
     Panel.GLUCOSE -> PAGE_GLUCOSE
@@ -406,6 +420,25 @@ private fun DeckPage(app: HomeDeckApp, onNavigate: (Int) -> Unit) {
                         ?: Result.failure(IllegalArgumentException("Unknown panel ${action.panel}"))
                     is DeckAction.OpenUrl -> runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    is DeckAction.LaunchApp -> runCatching {
+                        val intent = context.packageManager.getLaunchIntentForPackage(action.packageName)
+                            ?: throw IllegalArgumentException("${action.packageName} is not installed")
+                        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    is DeckAction.Brightness -> runCatching {
+                        val window = (context as ComponentActivity).window
+                        window.attributes = window.attributes.apply { screenBrightness = action.percent.coerceIn(0, 100) / 100f }
+                    }
+                    is DeckAction.MediaVolume -> runCatching {
+                        val audio = context.getSystemService(AudioManager::class.java)
+                        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (action.percent.coerceIn(0, 100) * max / 100f).roundToInt(), 0)
+                    }
+                    is DeckAction.NightMode -> runCatching {
+                        // Saved settings are read fresh: the runner outlives recompositions.
+                        val current = app.settingsRepo.settings.first()
+                        app.settingsRepo.save(current.copy(themeMode = if (action.enabled) ThemeMode.NIGHT else ThemeMode.AUTO))
                     }
                     else -> Result.failure(UnsupportedOperationException("Not available on this screen"))
                 }

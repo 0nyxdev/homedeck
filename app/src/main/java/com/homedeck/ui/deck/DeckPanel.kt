@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -258,7 +259,9 @@ private fun DeckTile(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, label = "tilePress")
 
-    val stateBg = when (state) {
+    // A chosen colour replaces the state colour; the status text still shows on/off.
+    val custom = colorArgb(button.color)?.let { Color(it) }
+    val stateBg = custom ?: when (state) {
         TileState.On -> MaterialTheme.colorScheme.primaryContainer
         TileState.Off -> MaterialTheme.colorScheme.surfaceVariant
         TileState.Unknown, TileState.Unavailable -> MaterialTheme.colorScheme.surface
@@ -270,7 +273,11 @@ private fun DeckTile(
         else -> stateBg
     }
     val bg by animateColorAsState(flashBg, label = "tileFlash")
-    val ink = if (feedback != null && feedback != PressFeedback.WORKING) Color.White else MaterialTheme.colorScheme.onSurface
+    val ink = when {
+        feedback != null && feedback != PressFeedback.WORKING -> Color.White
+        custom != null -> if (custom.luminance() > 0.5f) Color.Black else Color.White
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
     val status = when (feedback) {
         PressFeedback.WORKING -> "Running"

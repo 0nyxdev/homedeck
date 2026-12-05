@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.homedeck.deck.DeckButton
@@ -57,6 +60,7 @@ fun ButtonEditDialog(
     var label by remember { mutableStateOf(initial.label) }
     var icon by remember { mutableStateOf(initial.icon) }
     var confirm by remember { mutableStateOf(initial.confirm) }
+    var color by remember { mutableStateOf(initial.color) }
     var draft by remember { mutableStateOf(ActionDraft.from(initial.resolvedAction)) }
     val action = draft.toAction()
     val valid = label.isNotBlank() && action != null
@@ -75,6 +79,8 @@ fun ButtonEditDialog(
                 )
                 Text("Icon", style = MaterialTheme.typography.labelLarge)
                 IconPicker(selected = icon, onSelect = { icon = it })
+                Text("Colour", style = MaterialTheme.typography.labelLarge)
+                ColorPicker(selected = color, onSelect = { color = it })
                 ActionTypePicker(kind = draft.kind, onSelect = { draft = draft.copy(kind = it) })
                 ActionFields(draft = draft, onChange = { draft = it })
                 Row(
@@ -107,7 +113,7 @@ fun ButtonEditDialog(
                 modifier = Modifier.height(48.dp),
                 onClick = {
                     val a = action ?: return@TextButton
-                    onSave(buttonWithAction(initial.copy(label = label.trim(), icon = icon, confirm = confirm), a))
+                    onSave(buttonWithAction(initial.copy(label = label.trim(), icon = icon, confirm = confirm, color = color), a))
                 },
             ) { Text("Save") }
         },
@@ -149,6 +155,36 @@ private fun IconPicker(selected: String, onSelect: (String) -> Unit) {
 private fun Modifier.iconTileStyle(selected: Boolean): Modifier = this
     .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
     .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+
+private val swatchColors = listOf("#E53935", "#FB8C00", "#FDD835", "#43A047", "#00ACC1", "#1E88E5", "#8E24AA", "#6D4C41")
+
+/** Tile colour swatches. "None" is the theme colour and stores "". */
+@Composable
+private fun ColorPicker(selected: String, onSelect: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .border(2.dp, if (selected.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+                .clickable { onSelect("") },
+            contentAlignment = Alignment.Center,
+        ) { Text("None", style = MaterialTheme.typography.labelSmall) }
+        for (hex in swatchColors) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colorArgb(hex)?.let { Color(it) } ?: Color.Transparent)
+                    .border(3.dp, if (hex == selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                    .clickable { onSelect(hex) },
+            )
+        }
+    }
+}
 
 @Composable
 private fun ActionTypePicker(kind: ActionKind, onSelect: (ActionKind) -> Unit) {

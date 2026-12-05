@@ -150,6 +150,12 @@ data class ActionDraft(
     }
 }
 
+private val HEX_COLOR = Regex("#[0-9A-Fa-f]{6}")
+
+/** ARGB for a "#RRGGBB" colour; null for "" (theme default) or anything malformed. */
+fun colorArgb(text: String): Long? =
+    if (HEX_COLOR.matches(text)) 0xFF000000L or text.substring(1).toLong(16) else null
+
 /** Parses "Name: value" lines. Null when a non-blank line is malformed. Blank input gives an empty map. */
 fun parseHeaders(text: String): Map<String, String>? {
     val out = linkedMapOf<String, String>()

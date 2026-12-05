@@ -29,6 +29,21 @@ class DeckButtonTest {
     }
 
     @Test
+    fun colourDefaultsToThemeWhenMissingFromSavedJson() {
+        // Buttons saved before the colour field existed must still decode, with the theme colour.
+        val text = """[{"id":"1","label":"A","entityId":"switch.x","service":"switch.toggle"}]"""
+        val back = json.decodeFromString(ListSerializer(DeckButton.serializer()), text)
+        assertEquals("", back.single().color)
+    }
+
+    @Test
+    fun colourRoundTrips() {
+        val button = DeckButton("1", "A", entityId = "switch.x", service = "switch.toggle", color = "#E53935")
+        val text = json.encodeToString(ListSerializer(DeckButton.serializer()), listOf(button))
+        assertEquals("#E53935", json.decodeFromString(ListSerializer(DeckButton.serializer()), text).single().color)
+    }
+
+    @Test
     fun unknownFieldsAreIgnored() {
         val text = """[{"id":"1","label":"A","entityId":"switch.x","service":"switch.toggle","extra":true}]"""
         val back = json.decodeFromString(ListSerializer(DeckButton.serializer()), text)

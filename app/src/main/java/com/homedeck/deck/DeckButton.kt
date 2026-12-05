@@ -28,6 +28,8 @@ data class DeckButton(
     val action: DeckAction? = null,
     /** Ask the user before running (sensitive or destructive actions). */
     val confirm: Boolean = false,
+    /** Tile background as "#RRGGBB". Empty means the theme colour. Old saved buttons decode to "". */
+    val color: String = "",
 ) {
     val resolvedAction: DeckAction
         get() = action ?: DeckAction.HaService(entityId, service, data)

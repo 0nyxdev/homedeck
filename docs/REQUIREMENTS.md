@@ -367,7 +367,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S14.11 | Button identifier and label | Done | `deck/DeckButton.kt:17-24` | |
 | S14.12 | Button icon | Partial | `deck/DeckButton.kt:20` | Field exists, never rendered. |
 | S14.13 | Custom image | Missing | none | |
-| S14.14 | Background, foreground and active colours | Missing | none | |
+| S14.14 | Background, foreground and active colours | Partial | `deck/DeckButton.kt` (`color`), `ui/deck/DeckPanel.kt` (`DeckTile`), `ui/deck/DeckLogic.kt` (`colorArgb`) | Per-button background from swatches. Foreground picked by luminance. Active colour not separate. |
 | S14.15 | Typed action model (sealed class) | Done | `deck/DeckAction.kt`, `deck/DeckButton.kt:19-31` | Sealed `DeckAction`. Legacy buttons resolve to `HaService` via `resolvedAction`. |
 | S14.16 | Action-specific configuration | Done | `deck/DeckAction.kt` | Per-action fields: HA, HTTP, webhook, WoL, device actions. |
 | S14.17 | Confirmation requirement | Partial | `deck/DeckButton.kt` (`confirm`) | Flag stored. UI must show the prompt (WP-L). |
@@ -382,13 +382,13 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S14.26 | MVP action 5: HTTP GET, POST, PUT | Done | `deck/ActionRunner.kt` | Runtime only. Editor is WP-L. Timeout, headers, body, expected status. |
 | S14.27 | MVP action 6: webhook | Missing | none | |
 | S14.28 | MVP action 7: Wake-on-LAN | Done | `deck/WakeOnLan.kt` | Runtime only. Name, MAC, broadcast, port. |
-| S14.29 | MVP action 8: Android app launch | Partial | `deck/DeckAction.kt` (`LaunchApp`) | Model only. Handler is UI-owned via `ActionRunner(local=)`. |
-| S14.30 | MVP action 9: open URL | Partial | `deck/DeckAction.kt` (`OpenUrl`) | Model only. Handler is UI-owned. |
-| S14.31 | MVP action 10: navigate to panel | Partial | `deck/DeckAction.kt` (`OpenPanel`) | Model only. Handler is UI-owned. |
-| S14.32 | MVP action 11: adjust brightness | Partial | `deck/DeckAction.kt` (`Brightness`) | Model only. Handler is UI-owned. |
-| S14.33 | MVP action 12: adjust media volume | Partial | `deck/DeckAction.kt` (`MediaVolume`) | Model only. Handler is UI-owned. |
-| S14.34 | MVP action 13: enable night mode | Partial | `deck/DeckAction.kt` (`NightMode`) | Model only. Handler is UI-owned. |
-| S14.35 | MVP action 14: open another deck page | Partial | `deck/DeckAction.kt` (`OpenPage`) | Model only. Page switch is UI-owned. |
+| S14.29 | MVP action 8: Android app launch | Done | `MainActivity.kt` (`DeckPage` local handler, `LaunchApp`), `AndroidManifest.xml` (`<queries>`) | `getLaunchIntentForPackage`. Editor takes a package name; no app picker. |
+| S14.30 | MVP action 9: open URL | Done | `MainActivity.kt` (`DeckPage` local handler, `OpenUrl`) | ACTION_VIEW intent. |
+| S14.31 | MVP action 10: navigate to panel | Done | `MainActivity.kt` (`DeckPage` local handler, `OpenPanel`) | Clock, glucose or deck. |
+| S14.32 | MVP action 11: adjust brightness | Partial | `MainActivity.kt` (`DeckPage` local handler, `Brightness`) | Window brightness only. The night/dim effect in `HomeContent` overrides it when those inputs change. |
+| S14.33 | MVP action 12: adjust media volume | Done | `MainActivity.kt` (`DeckPage` local handler, `MediaVolume`) | `AudioManager` STREAM_MUSIC, percent of max. |
+| S14.34 | MVP action 13: enable night mode | Done | `MainActivity.kt` (`DeckPage` local handler, `NightMode`) | Saves `themeMode` NIGHT on, AUTO off. |
+| S14.35 | MVP action 14: open another deck page | Done | `MainActivity.kt` (`DeckPage` local handler, `OpenPage`) | Pager navigation. |
 | S14.36 | States Idle, Active, Inactive | Done | `ui/deck/DeckPanel.kt:181-195` | On, Off, Unknown. |
 | S14.37 | States Executing, Success, Failed | Done | `ui/deck/DeckPanel.kt:40,93-103` | Working, Done, Failed. |
 | S14.38 | Unavailable state | Partial | `deck/HomeAssistantClient.kt` (`EntityState.Unavailable`) | Model only. UI must render it. |
@@ -401,7 +401,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S14.45 | Confirmation for sensitive or destructive actions | Partial | `deck/DeckButton.kt` (`confirm`) | Flag only. UI must prompt. |
 | S14.46 | Edit: add, edit, delete | Done | `ui/deck/DeckPanel.kt:109-117,148-169,236-284` | |
 | S14.47 | Edit: duplicate, move, reorder | Missing | none | |
-| S14.48 | Edit: choose icon, colours, action type | Missing | `ui/deck/DeckPanel.kt:264-268` | Action type is a free text field. |
+| S14.48 | Edit: choose icon, colours, action type | Partial | `ui/deck/ButtonEditor.kt` (`IconPicker`, `ColorPicker`, `ActionTypePicker`) | Icon and colour swatches and action type dropdown. No custom hex entry. |
 | S14.49 | Edit: test action explicitly | Missing | none | |
 | S14.50 | Built-in icons, offline | Missing | none | |
 | S14.51 | Custom icons stored locally and resized | Missing | none | |

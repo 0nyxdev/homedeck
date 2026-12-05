@@ -12,6 +12,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeckLogicTest {
+    @Test fun colourArgbParsesHexAndRejectsOthers() {
+        assertEquals(0xFFE53935L, colorArgb("#E53935"))
+        assertNull(colorArgb(""))
+        assertNull(colorArgb("E53935"))
+        assertNull(colorArgb("#E5393"))
+    }
+
     @Test fun pageCountIncludesAddTile() {
         assertEquals(1, pageCount(0, 8))
         assertEquals(1, pageCount(7, 8))
