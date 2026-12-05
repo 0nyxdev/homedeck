@@ -202,17 +202,17 @@ class MediaTourTest {
 
     // Holds on the chart, drags along it so the inspection tooltip shows, then screenshots while held.
     private fun longPressInspect() {
-        val x0 = 300f
+        val x0 = 420f // on the chart (the value column sits to its left)
         val y = 240f
         val down = SystemClock.uptimeMillis()
         inst.sendPointerSync(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x0, y, 0))
         SystemClock.sleep(800)
         for (i in 1..12) {
-            inst.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x0 + i * 25f, y, 0))
+            inst.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x0 + i * 20f, y, 0))
             SystemClock.sleep(30)
         }
         shot("glucose-inspect", 600)
-        inst.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x0 + 300f, y, 0))
+        inst.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x0 + 240f, y, 0))
         SystemClock.sleep(400)
     }
 

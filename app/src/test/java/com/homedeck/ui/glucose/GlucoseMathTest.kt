@@ -46,9 +46,82 @@ class GlucoseMathTest {
         assertTrue(scale.yMin <= 40.0)
         assertTrue(scale.yMax >= 250.0)
         val ticks = chartTicks(scale)
-        assertTrue(ticks.size in 2..7)
+        assertTrue(ticks.size in 3..4)
         // mmol/L ticks are whole mmol/L multiples.
         ticks.forEach { assertEquals(0.0, (it / MGDL_PER_MMOL) % 1.0, 1e-6) }
+    }
+
+    @Test
+    fun scaleNeverStartsAtZeroAndTicksStayInRange() {
+        val scale = chartScale(listOf(120.0, 130.0, 150.0), 70.0, 180.0, GlucoseUnit.MG_DL)
+        assertTrue(scale.yMin > 0.0)
+        assertTrue(scale.yMin < 120.0)
+        assertTrue(scale.yMax > 180.0)
+        val ticks = chartTicks(scale)
+        assertTrue(ticks.size in 3..4)
+        assertTrue(ticks.all { it >= scale.yMin && it <= scale.yMax })
+    }
+
+    @Test
+    fun tickStepKeepsThreeOrFourLabelsForTypicalRanges() {
+        listOf(GlucoseUnit.MG_DL, GlucoseUnit.MMOL).forEach { units ->
+            for (span in listOf(120.0, 150.0, 200.0, 260.0, 400.0)) {
+                val lo = 50.0
+                val count = tickCount(lo, lo + span, tickStepMgdl(lo, lo + span, units))
+                assertTrue("span $span $units gave $count", count in 3..4)
+            }
+        }
+    }
+
+    @Test
+    fun timeTicksAlignToLocalClockAndStayInWindow() {
+        val hour = 3_600_000L
+        // Window from 17:20 to 19:20 local (UTC+1): 30 minute ticks land on 17:30, 18:00, ...
+        val from = 17 * hour + 20 * 60_000L - hour
+        val to = from + 2 * hour
+        val ticks = timeTicks(from, to, 30 * 60_000L, offsetMs = hour)
+        assertEquals(listOf(17 * hour + 30 * 60_000L - hour, 18 * hour - hour, 18 * hour + 30 * 60_000L - hour, 19 * hour - hour), ticks)
+    }
+
+    @Test
+    fun monotoneCurveNeverOvershootsNeighbours() {
+        val xs = floatArrayOf(0f, 10f, 20f, 30f, 40f, 50f)
+        val ys = floatArrayOf(10f, 10f, 80f, 20f, 20f, 60f)
+        val m = monotoneTangents(xs, ys)
+        for (i in 0 until xs.size - 1) {
+            val dx = (xs[i + 1] - xs[i]) / 3f
+            val c1 = ys[i] + m[i] * dx
+            val c2 = ys[i + 1] - m[i + 1] * dx
+            val lo = minOf(ys[i], ys[i + 1]) - 1e-3f
+            val hi = maxOf(ys[i], ys[i + 1]) + 1e-3f
+            for (k in 0..20) {
+                val t = k / 20f
+                val u = 1 - t
+                val y = u * u * u * ys[i] + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * ys[i + 1]
+                assertTrue("segment $i overshoots at t=$t: $y", y in lo..hi)
+            }
+        }
+        // Flat at local extremes so the curve does not bulge past them.
+        assertEquals(0f, m[1], 0f)
+        assertEquals(0f, m[3], 0f)
+    }
+
+    @Test
+    fun groupRunsSplitsOnChangesOnly() {
+        assertEquals(
+            listOf(GlucoseBand.InRange to (0 until 2), GlucoseBand.High to (2 until 3)),
+            groupRuns(listOf(GlucoseBand.InRange, GlucoseBand.InRange, GlucoseBand.High)),
+        )
+        assertEquals(emptyList<Pair<GlucoseBand, IntRange>>(), groupRuns(emptyList<GlucoseBand>()))
+    }
+
+    @Test
+    fun bandsClassifyAndUrgentWins() {
+        assertEquals(GlucoseBand.Low, bandOf(60.0, 70, 180))
+        assertEquals(GlucoseBand.High, bandOf(200.0, 70, 180))
+        assertEquals(GlucoseBand.InRange, bandOf(100.0, 70, 180))
+        assertEquals(GlucoseBand.Low, worstBand(GlucoseBand.High, GlucoseBand.Low))
+        assertEquals(GlucoseBand.High, worstBand(GlucoseBand.InRange, GlucoseBand.High))
     }
 
     @Test
@@ -98,4 +171,5 @@ class GlucoseMathTest {
     }
 
     private fun assertTrue(b: Boolean) = assertEquals(true, b)
+    private fun assertTrue(message: String, b: Boolean) = org.junit.Assert.assertTrue(message, b)
 }

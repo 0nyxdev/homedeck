@@ -28,6 +28,10 @@ class Palette(
     val ok: Color,
     val warn: Color,
     val alarm: Color,
+    /** Glucose chart line colours: softer than [ok]/[warn]/[alarm], dimmed at night. */
+    val chartInRange: Color,
+    val chartHigh: Color,
+    val chartLow: Color,
 )
 
 val DayPalette = Palette(
@@ -37,6 +41,9 @@ val DayPalette = Palette(
     ok = Color(0xFF4CAF50),
     warn = Color(0xFFFFB300),
     alarm = Color(0xFFFF3B30),
+    chartInRange = Color(0xFF4ADE80),
+    chartHigh = Color(0xFFFBBF24),
+    chartLow = Color(0xFFF87171),
 )
 
 val NightPalette = Palette(
@@ -46,6 +53,9 @@ val NightPalette = Palette(
     ok = Color(0xFF5A1212),
     warn = Color(0xFF6E3210),
     alarm = Color(0xFFFF1744),
+    chartInRange = Color(0xFF5E1A1A),
+    chartHigh = Color(0xFF7A3A12),
+    chartLow = Color(0xFFB02A2A),
 )
 
 val LocalPalette = staticCompositionLocalOf { DayPalette }
@@ -88,6 +98,9 @@ fun lerpPalette(from: Palette, to: Palette, fraction: Float): Palette = Palette(
     ok = lerp(from.ok, to.ok, fraction),
     warn = lerp(from.warn, to.warn, fraction),
     alarm = lerp(from.alarm, to.alarm, fraction),
+    chartInRange = lerp(from.chartInRange, to.chartInRange, fraction),
+    chartHigh = lerp(from.chartHigh, to.chartHigh, fraction),
+    chartLow = lerp(from.chartLow, to.chartLow, fraction),
 )
 
 /** Eases colours towards [target] over [durationMs] (0 = jump). Used for the day/night transition. */
@@ -101,6 +114,9 @@ fun rememberAnimatedPalette(target: Palette, durationMs: Int = 1_500): Palette {
         ok = animateColorAsState(target.ok, spec, label = "ok").value,
         warn = animateColorAsState(target.warn, spec, label = "warn").value,
         alarm = animateColorAsState(target.alarm, spec, label = "alarm").value,
+        chartInRange = animateColorAsState(target.chartInRange, spec, label = "chartInRange").value,
+        chartHigh = animateColorAsState(target.chartHigh, spec, label = "chartHigh").value,
+        chartLow = animateColorAsState(target.chartLow, spec, label = "chartLow").value,
     )
 }
 

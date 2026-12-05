@@ -8,13 +8,18 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.roundToInt
-import androidx.compose.ui.geometry.Offset
+import kotlin.math.sqrt
 
 /** Pure helpers for the glucose panel. No Compose state, so they are unit tested on the JVM. */
 
 /** Readings this far apart are a data gap: the chart breaks rather than bridging them. */
 const val CHART_GAP_MS = 20 * 60_000L
+
+private const val MIN_MS = 60_000L
+private const val MIN_PAD_MGDL = 12.0
+private const val PAD_FRACTION = 0.12
 
 /** Sorts by time and drops duplicate timestamps (first one wins). Handles out-of-order input. */
 fun sortedUnique(readings: List<GlucoseEntity>): List<GlucoseEntity> =
@@ -46,37 +51,117 @@ fun nearestReading(sorted: List<GlucoseEntity>, timeMs: Long): GlucoseEntity? {
     return if (before != null && abs(before.timestamp - timeMs) <= abs(candidate.timestamp - timeMs)) before else candidate
 }
 
-/** Value axis in mg/dL with a step that is a round number in the user's unit. */
+/** Where a value sits against the target range. Declared most urgent first, so [worstBand] is `minOf`. */
+enum class GlucoseBand { Low, High, InRange }
+
+fun bandOf(mgdl: Double, lowMgdl: Int, highMgdl: Int): GlucoseBand = when {
+    mgdl < lowMgdl -> GlucoseBand.Low
+    mgdl > highMgdl -> GlucoseBand.High
+    else -> GlucoseBand.InRange
+}
+
+/** The more urgent of two bands (Low beats High beats InRange). */
+fun worstBand(a: GlucoseBand, b: GlucoseBand): GlucoseBand = minOf(a, b)
+
+/** Value axis: padded bounds that always include the target band and every value, and a tick step. */
 data class ChartScale(val yMin: Double, val yMax: Double, val step: Double)
 
-/** Smallest round step (in the user's unit) that gives at most five ticks over [spanMgdl]. */
-fun tickStepMgdl(spanMgdl: Double, units: GlucoseUnit): Double {
-    val candidates = if (units == GlucoseUnit.MG_DL) listOf(25.0, 50.0, 100.0)
-    else listOf(1.0, 2.0, 5.0).map { it * MGDL_PER_MMOL }
-    return candidates.firstOrNull { spanMgdl / it <= 5.0 } ?: candidates.last()
+/** How many multiples of [step] lie within [lo]..[hi]. */
+fun tickCount(lo: Double, hi: Double, step: Double): Int =
+    (floor(hi / step) - ceil(lo / step) + 1).toInt().coerceAtLeast(0)
+
+/** Round step (in the user's unit) giving three or four ticks over [lo]..[hi]; falls back to the nearest that fits. */
+fun tickStepMgdl(lo: Double, hi: Double, units: GlucoseUnit): Double {
+    val candidates = if (units == GlucoseUnit.MG_DL) listOf(25.0, 40.0, 50.0, 60.0, 100.0, 200.0)
+    else listOf(1.0, 2.0, 3.0, 4.0, 5.0, 10.0).map { it * MGDL_PER_MMOL }
+    return candidates.firstOrNull { tickCount(lo, hi, it) in 3..4 }
+        ?: candidates.firstOrNull { tickCount(lo, hi, it) <= 4 }
+        ?: candidates.last()
 }
 
 /**
- * Auto-scales to fit the target band and every value in the window, with padding,
- * rounded outward to whole tick steps.
+ * Fits the axis to the data and the target band plus padding. Bounds are not rounded to the
+ * tick step, so the chart never starts at zero and the top and bottom values sit near the edges.
  */
 fun chartScale(values: List<Double>, lowMgdl: Double, highMgdl: Double, units: GlucoseUnit): ChartScale {
     val lo = minOf(lowMgdl, values.minOrNull() ?: lowMgdl)
     val hi = maxOf(highMgdl, values.maxOrNull() ?: highMgdl)
-    val pad = maxOf(10.0, (hi - lo) * 0.1)
-    val paddedLo = lo - pad
-    val paddedHi = hi + pad
-    val step = tickStepMgdl(paddedHi - paddedLo, units)
-    val yMin = floor(paddedLo / step) * step
-    val yMax = ceil(paddedHi / step) * step
-    return ChartScale(yMin, yMax, step)
+    val pad = max(MIN_PAD_MGDL, (hi - lo) * PAD_FRACTION)
+    val yMin = max(0.0, lo - pad)
+    val yMax = hi + pad
+    return ChartScale(yMin, yMax, tickStepMgdl(yMin, yMax, units))
 }
 
-/** Tick values (mg/dL) that lie on multiples of the scale step within its range. */
+/** Tick values (mg/dL) on multiples of the step inside the scale range. */
 fun chartTicks(scale: ChartScale): List<Double> {
     val first = ceil(scale.yMin / scale.step).toInt()
     val last = floor(scale.yMax / scale.step).toInt()
     return (first..last).map { it * scale.step }
+}
+
+/** Gridline spacing for the time axis; finer for short windows. */
+fun timeTickStepMs(windowHours: Int): Long = when (windowHours) {
+    1 -> 15 * MIN_MS
+    3 -> 30 * MIN_MS
+    6 -> 60 * MIN_MS
+    12 -> 120 * MIN_MS
+    else -> 240 * MIN_MS
+}
+
+/**
+ * Round-clock instants inside [fromMs]..[toMs], aligned to [stepMs] on the local clock.
+ * [offsetMs] is the local zone offset from UTC.
+ */
+fun timeTicks(fromMs: Long, toMs: Long, stepMs: Long, offsetMs: Long): List<Long> {
+    val first = -Math.floorDiv(-(fromMs + offsetMs), stepMs) * stepMs - offsetMs
+    return generateSequence(first) { it + stepMs }.takeWhile { it <= toMs }.toList()
+}
+
+/**
+ * Fritsch-Carlson monotone tangents for points with increasing x. Joining cubic segments with these
+ * tangents gives a smooth curve that never overshoots its neighbouring points.
+ */
+fun monotoneTangents(xs: FloatArray, ys: FloatArray): FloatArray {
+    val n = xs.size
+    val m = FloatArray(n)
+    if (n < 2) return m
+    // A zero-width step (two readings in one pixel) gets a flat slope rather than infinity.
+    val d = FloatArray(n - 1) { i ->
+        val dx = xs[i + 1] - xs[i]
+        if (dx <= 0f) 0f else (ys[i + 1] - ys[i]) / dx
+    }
+    m[0] = d[0]
+    m[n - 1] = d[n - 2]
+    for (i in 1 until n - 1) m[i] = if (d[i - 1] * d[i] <= 0f) 0f else (d[i - 1] + d[i]) / 2f
+    for (k in 0 until n - 1) {
+        if (d[k] == 0f) {
+            m[k] = 0f
+            m[k + 1] = 0f
+            continue
+        }
+        val a = m[k] / d[k]
+        val b = m[k + 1] / d[k]
+        val s = a * a + b * b
+        if (s > 9f) {
+            val t = 3f / sqrt(s)
+            m[k] = t * a * d[k]
+            m[k + 1] = t * b * d[k]
+        }
+    }
+    return m
+}
+
+/** Consecutive equal items as (item, index range). Empty input gives an empty list. */
+fun <T> groupRuns(items: List<T>): List<Pair<T, IntRange>> {
+    val out = mutableListOf<Pair<T, IntRange>>()
+    var start = 0
+    for (i in 1..items.size) {
+        if (i == items.size || items[i] != items[start]) {
+            out.add(items[start] to (start until i))
+            start = i
+        }
+    }
+    return out
 }
 
 /** Maps time and mg/dL onto pixels inside the plot rectangle. */
@@ -138,7 +223,3 @@ fun freshnessLabel(state: FreshnessState, hasReading: Boolean): String = when (s
 /** True when the reading may be shown as current (not stale, not delayed past the threshold). */
 fun isCurrent(state: FreshnessState): Boolean =
     state == FreshnessState.Live || state == FreshnessState.Delayed
-
-/** Offsets for a run of readings, in pixels. */
-fun runToOffsets(run: List<GlucoseEntity>, map: ChartMap): List<Offset> =
-    run.map { Offset(map.x(it.timestamp), map.y(it.mgdl)) }
