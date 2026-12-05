@@ -36,6 +36,7 @@ object AlarmController {
         val mmol: Boolean = false,
         val brightness: Float = 1f,
         val trend: String? = null,
+        val trendDirection: com.homedeck.glucose.Trend? = null,
     )
 
     data class Status(

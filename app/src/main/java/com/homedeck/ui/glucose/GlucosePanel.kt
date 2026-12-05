@@ -264,7 +264,7 @@ internal val TooltipStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeigh
 
 /** Libre trend as a drawn arrow in a tinted disc; 2/4 are 45° like the Libre app. Rotation animates. */
 @Composable
-private fun TrendBadge(trend: Trend?, color: Color, visible: Boolean) {
+internal fun TrendBadge(trend: Trend?, color: Color, visible: Boolean, badgeSize: androidx.compose.ui.unit.Dp = 56.dp) {
     val angle by animateFloatAsState(
         when (trend) {
             Trend.FALLING_QUICKLY -> 90f
@@ -277,7 +277,7 @@ private fun TrendBadge(trend: Trend?, color: Color, visible: Boolean) {
         label = "trend",
     )
     val alpha by animateFloatAsState(if (visible && trend != null) 1f else 0f, tween(400), label = "trendAlpha")
-    Canvas(Modifier.size(56.dp).graphicsLayer { this.alpha = alpha }) {
+    Canvas(Modifier.size(badgeSize).graphicsLayer { this.alpha = alpha }) {
         drawCircle(color.copy(alpha = 0.16f))
         val r = size.minDimension / 2f
         val stroke = 3.5.dp.toPx()

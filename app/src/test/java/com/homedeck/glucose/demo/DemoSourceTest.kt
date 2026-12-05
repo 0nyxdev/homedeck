@@ -43,7 +43,10 @@ class DemoSourceTest {
     fun scenarioValuesStayInTheirBand() {
         val curve = { s: DemoScenario -> DemoCurve(s, now).backfill().map { it.mgdl } }
         assertTrue(curve(DemoScenario.NORMAL).all { it in 60.0..180.0 })
-        assertTrue(curve(DemoScenario.LOW).all { it in 50.0..80.0 })
+        // LOW drops into the low after a meal, so only its latest reading is pinned.
+        val low = DemoCurve(DemoScenario.LOW, now).backfill().last()
+        assertTrue(low.mgdl in 55.0..70.0)
+        assertEquals(com.homedeck.glucose.Trend.FALLING, low.trend)
         assertTrue(curve(DemoScenario.URGENT_LOW).all { it < 55.0 })
         assertTrue(curve(DemoScenario.HIGH).all { it > 180.0 })
     }

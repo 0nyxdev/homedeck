@@ -103,9 +103,7 @@ class AlarmActivity : ComponentActivity() {
 
 /** Colour is the at-a-glance cue per type; the screen itself stays black to limit glare in a dark room. */
 internal fun colorFor(type: AlarmType): Color = when (type) {
-    AlarmType.URGENT_LOW -> Color(0xFFFF1744)
-    AlarmType.LOW -> Color(0xFFFF9100)
-    AlarmType.HIGH -> Color(0xFFFFEA00)
+    AlarmType.URGENT_LOW, AlarmType.LOW, AlarmType.HIGH -> Color(0xFFFF3B30) // any glucose alarm is red
     AlarmType.STALE -> Color(0xFFB0BEC5)
 }
 
@@ -140,7 +138,7 @@ private fun AlarmScreen(
     ) {
         Text(
             text = if (test) "TEST - ${AlarmController.titleFor(type)}" else AlarmController.titleFor(type),
-            color = Color.Black,
+            color = if (test || type == AlarmType.STALE) Color.Black else Color.White,
             fontSize = 30.sp,
             fontWeight = FontWeight.Black,
             maxLines = 1,
@@ -177,13 +175,17 @@ private fun AlarmScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (display.trendDirection != null) {
+                            com.homedeck.ui.glucose.TrendBadge(display.trendDirection, accent, visible = true, badgeSize = 64.dp)
+                            Spacer(Modifier.width(14.dp))
+                        }
                         display.trend?.let {
                             Text(text = it, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.width(16.dp))
                         }
                         Text(
                             text = ageText(now - reading.timestampMillis),
-                            color = Color.White,
+                            color = Color(0xFFBDBDBD),
                             fontSize = 22.sp,
                         )
                     }

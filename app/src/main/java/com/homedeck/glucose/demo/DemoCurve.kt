@@ -21,7 +21,7 @@ enum class DemoScenario(
     internal val pinEnd: Boolean,
 ) {
     NORMAL(level = 95.0, drift = 6.0, mealScale = 1.0, pinEnd = false),
-    LOW(level = 62.0, drift = 3.0, mealScale = 0.1, pinEnd = true),
+    LOW(level = 62.0, drift = 3.0, mealScale = 1.0, pinEnd = true),
     URGENT_LOW(level = 46.0, drift = 2.0, mealScale = 0.0, pinEnd = true),
     HIGH(level = 265.0, drift = 6.0, mealScale = 0.4, pinEnd = true),
     /** Normal curve, but the history ends 30 min ago and no new readings arrive. */

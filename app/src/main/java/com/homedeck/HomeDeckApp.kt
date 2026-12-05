@@ -163,6 +163,7 @@ class HomeDeckApp : Application() {
             mmol = settings.units == GlucoseUnit.MMOL,
             brightness = settings.alarmBrightnessPercent / 100f,
             trend = trendLabel(state.latest?.trend),
+            trendDirection = state.latest?.trend,
         )
         AlarmController.update(
             reading,
