@@ -44,7 +44,9 @@ android {
         versionName = (findProperty("homedeck.versionName") as String?)
             ?: gitOut("describe", "--tags", "--abbrev=0")?.removePrefix("v")
             ?: "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = if (providers.gradleProperty("homedeck.mockLibreLinkUp").orNull == "true") {
+            "com.homedeck.glucose.MockLibreLinkUpRunner"
+        } else "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -115,4 +117,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(libs.room.testing)
+    androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.okhttp.tls)
 }

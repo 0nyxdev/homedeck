@@ -14,6 +14,7 @@ import com.homedeck.deck.HomeAssistantClient
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseRepository
 import com.homedeck.glucose.GlucoseState
+import com.homedeck.glucose.LibreLinkUpClient
 import com.homedeck.glucose.LibreLinkUpCredentials
 import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.glucose.Trend
@@ -42,7 +43,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Application-level wiring. Plain lazy singletons, no DI container. */
-class HomeDeckApp : Application() {
+open class HomeDeckApp : Application() {
+    // The instrumented test application supplies its own loopback client.
+    internal open fun createLibreLinkUpClient(): LibreLinkUpClient = LibreLinkUpClient()
+
     val settingsRepo by lazy { SettingsRepository(this) }
     val glucose: GlucoseRepository by lazy { GlucosePollService.repository(this) }
     val deckRepo by lazy { DeckRepository(this) }

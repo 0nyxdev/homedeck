@@ -8,6 +8,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -26,6 +29,7 @@ import java.util.Locale
 const val LLU_PRODUCT = "llu.android"
 const val LLU_VERSION = "4.16.0"
 private const val DEFAULT_BASE_URL = "https://api.libreview.io"
+private val regionCode = Regex("[a-z0-9]{1,16}")
 
 data class LibreLinkUpCredentials(val email: String, val password: String) {
     override fun toString() = "LibreLinkUpCredentials(redacted)"
@@ -66,7 +70,7 @@ sealed class LibreLinkUpException(message: String) : Exception(message) {
 
     /** Envelope status 4: the follower must accept the terms of use in the FreeStyle LibreLink app. */
     class TermsNotAccepted : LibreLinkUpException(
-        "Accept the LibreLinkUp terms of use in the FreeStyle LibreLink app, then try again",
+        "Accept the LibreLinkUp terms of use in the LibreLinkUp app, then try again",
     )
 }
 
@@ -76,7 +80,7 @@ sealed class LibreLinkUpException(message: String) : Exception(message) {
  * be shared with other clients (e.g. Home Assistant).
  */
 class LibreLinkUpClient(
-    private val http: OkHttpClient = OkHttpClient(),
+    private val http: OkHttpClient = OkHttpClient.Builder().followRedirects(false).build(),
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val regionBaseUrl: (String) -> String = { "https://api-$it.libreview.io" },
 ) {
@@ -102,7 +106,8 @@ class LibreLinkUpClient(
         val login = decoding { json.decodeFromJsonElement<LoginData>(data) }
 
         if (login.redirect) {
-            val region = login.region ?: throw LibreLinkUpException.UnexpectedResponse()
+            val region = login.region?.lowercase(Locale.ROOT)?.takeIf(regionCode::matches)
+                ?: throw LibreLinkUpException.UnexpectedResponse()
             if (redirected) throw LibreLinkUpException.UnexpectedResponse()
             return loginAt(regionBaseUrl(region), credentials, redirected = true)
         }
@@ -168,6 +173,12 @@ class LibreLinkUpClient(
                 0 -> envelope.data ?: throw LibreLinkUpException.UnexpectedResponse()
                 2 -> throw onAuthFailure()
                 4 -> throw LibreLinkUpException.TermsNotAccepted()
+                429 -> {
+                    val details = (envelope.data as? JsonObject)?.get("data") as? JsonObject
+                    val lockout = (details?.get("lockout") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
+                    val delay = maxOf(retryAfterSeconds(response.header("Retry-After")) ?: 0, lockout ?: 0)
+                    throw LibreLinkUpException.RateLimited(delay.takeIf { it > 0 })
+                }
                 else -> throw LibreLinkUpException.Api(envelope.status)
             }
         }

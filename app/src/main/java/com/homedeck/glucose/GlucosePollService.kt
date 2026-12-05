@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
+import com.homedeck.HomeDeckApp
 import com.homedeck.diagnostics.DiagLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -157,7 +158,7 @@ class GlucosePollService : Service() {
         fun repository(context: Context): GlucoseRepository =
             repo ?: synchronized(this) {
                 repo ?: GlucoseRepository(
-                    client = LibreLinkUpClient(),
+                    client = (context.applicationContext as HomeDeckApp).createLibreLinkUpClient(),
                     dao = HomeDeckDatabase.create(context.applicationContext).glucoseDao(),
                     credentials = { credentialsProvider?.invoke() },
                     preferredPatientId = { preferredPatientIdProvider?.invoke() },

@@ -87,6 +87,18 @@ class LibreLinkUpClientTest {
     }
 
     @Test
+    fun redirectRequiresARegionLabelBeforeRelayingCredentials() {
+        server.enqueue(MockResponse().setBody(
+            """{"status":0,"data":{"redirect":true,"region":"eu.example.test/path"}}""",
+        ))
+        assertThrows(LibreLinkUpException.UnexpectedResponse::class.java) {
+            runBlocking { client().login(creds) }
+        }
+        assertEquals(1, server.requestCount)
+        assertEquals(null, requestedRegion)
+    }
+
+    @Test
     fun loginStatus2IsInvalidCredentials() {
         server.enqueue(respond("error_status2.json"))
 
@@ -167,6 +179,21 @@ class LibreLinkUpClientTest {
             }
         }
         assertEquals(120L, e.retryAfterSeconds)
+    }
+
+    @Test
+    fun rateLimitEnvelopeHonorsTheLongerLockout() {
+        server.enqueue(respond("login_ok.json"))
+        server.enqueue(MockResponse().setHeader("Retry-After", "60").setBody(
+            """{"status":429,"data":{"code":60,"data":{"lockout":300},"message":"locked"}}""",
+        ))
+        val error = assertThrows(LibreLinkUpException.RateLimited::class.java) {
+            runBlocking {
+                val client = client()
+                client.graph(client.login(creds), "fixture-patient-1")
+            }
+        }
+        assertEquals(300L, error.retryAfterSeconds)
     }
 
     @Test
