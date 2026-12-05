@@ -129,6 +129,15 @@ fun DeckPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (buttons.isEmpty()) {
+                Text(
+                    "No buttons yet — tap + or Edit to add one; Home Assistant URL/token are in Settings",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                    fontSize = 16.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             for (row in 0 until rows) {
                 Row(
                     modifier = Modifier.fillMaxWidth().weight(1f),

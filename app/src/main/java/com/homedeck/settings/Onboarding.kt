@@ -70,108 +70,114 @@ fun OnboardingScreen(
     val thresholdError = thresholdsError(draftLow, draftMid, draftHigh)
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            "Setup ${stepIndex + 1} of ${OnboardingStep.entries.size}",
-            style = MaterialTheme.typography.labelLarge,
-        )
+        // Step content scrolls; the Back/Next bar below stays pinned so it is never below the fold.
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Setup ${stepIndex + 1} of ${OnboardingStep.entries.size}",
+                style = MaterialTheme.typography.labelLarge,
+            )
 
-        when (step) {
-            OnboardingStep.FOLLOWER -> {
-                Text("Glucose follower account", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "HomeDeck reads glucose through a LibreLinkUp follower account. It is a separate login " +
-                        "that someone else invites, so it never touches the sensor or the phone app.",
-                )
-                Text("To invite the follower: the person wearing the sensor opens the FreeStyle LibreLink app, " +
-                    "goes to the sharing or connected-people screen, and invites this email address.")
-                Text("Accept the invite in the LibreLinkUp app, and accept its terms there if asked. " +
-                    "HomeDeck cannot accept terms for you.")
-                Text(
-                    "HomeDeck is unofficial and is not a medical device. It does not replace the Libre " +
-                        "app or any alarm from a medical device.",
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            OnboardingStep.LOGIN -> {
-                Text("Follower login", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    if (loginSaved) "A login is already saved. Enter a new one to replace it."
-                    else "Enter the follower's email and password. You can change them later in Settings.",
-                )
-                OutlinedTextField(
-                    value = email, onValueChange = { email = it }, singleLine = true,
-                    label = { Text("Email") }, modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = password, onValueChange = { password = it }, singleLine = true,
-                    label = { Text("Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                BigButton("Save login", enabled = email.contains('@') && password.isNotBlank()) {
-                    onSaveLluCredentials(email.trim(), password)
-                    password = ""
-                    loginSaved = true
-                    connResult = null
+            when (step) {
+                OnboardingStep.FOLLOWER -> {
+                    Text("Glucose follower account", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "HomeDeck reads glucose through a LibreLinkUp follower account. It is a separate login " +
+                            "that someone else invites, so it never touches the sensor or the phone app.",
+                    )
+                    Text("To invite the follower: the person wearing the sensor opens the FreeStyle LibreLink app, " +
+                        "goes to the sharing or connected-people screen, and invites this email address.")
+                    Text("Accept the invite in the LibreLinkUp app, and accept its terms there if asked. " +
+                        "HomeDeck cannot accept terms for you.")
+                    Text(
+                        "HomeDeck is unofficial and is not a medical device. It does not replace the Libre " +
+                            "app or any alarm from a medical device.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
-                if (onTestConnection != null) {
-                    BigButton("Test connection", enabled = loginSaved) {
-                        connResult = "Testing..."
-                        onTestConnection { connResult = it }
+
+                OnboardingStep.LOGIN -> {
+                    Text("Follower login", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        if (loginSaved) "A login is already saved. Enter a new one to replace it."
+                        else "Enter the follower's email and password. You can change them later in Settings.",
+                    )
+                    OutlinedTextField(
+                        value = email, onValueChange = { email = it }, singleLine = true,
+                        label = { Text("Email") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it }, singleLine = true,
+                        label = { Text("Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    BigButton("Save login", enabled = email.contains('@') && password.isNotBlank()) {
+                        onSaveLluCredentials(email.trim(), password)
+                        password = ""
+                        loginSaved = true
+                        connResult = null
                     }
-                    connResult?.let { Text(it) }
+                    if (onTestConnection != null) {
+                        BigButton("Test connection", enabled = loginSaved) {
+                            connResult = "Testing..."
+                            onTestConnection { connResult = it }
+                        }
+                        connResult?.let { Text(it) }
+                    }
+                }
+
+                OnboardingStep.THRESHOLDS -> {
+                    Text("Alarm thresholds", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "These values are placeholders, not advice. Set them with your care team before you rely on alarms.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    SwitchRow("Use mmol/L (off = mg/dL)", units == GlucoseUnit.MMOL) { mmol ->
+                        val newUnits = if (mmol) GlucoseUnit.MMOL else GlucoseUnit.MG_DL
+                        fun convert(text: String): String =
+                            displayToMgdl(text, units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+                        urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
+                        units = newUnits
+                        thresholdsConfirmed = false
+                    }
+                    NumField("Urgent low ($unitLabel)", urgentLow, KeyboardType.Decimal) {
+                        urgentLow = it; thresholdsConfirmed = false
+                    }
+                    NumField("Low ($unitLabel)", low, KeyboardType.Decimal) { low = it; thresholdsConfirmed = false }
+                    NumField("High ($unitLabel)", high, KeyboardType.Decimal) { high = it; thresholdsConfirmed = false }
+                    thresholdError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    SwitchRow("I have confirmed these thresholds with my care team", thresholdsConfirmed) {
+                        thresholdsConfirmed = it
+                    }
+                }
+
+                OnboardingStep.ALARM -> {
+                    Text("Test the alarm", style = MaterialTheme.typography.headlineSmall)
+                    Text("Turn the volume up, then play the alarm. You should hear it and see it on screen.")
+                    if (onTestAlarm != null) {
+                        BigButton("Play test alarm", modifier = Modifier.fillMaxWidth(), onClick = onTestAlarm)
+                    } else {
+                        Text("Alarm test is not available in this build.")
+                    }
+                }
+
+                OnboardingStep.FINISH -> {
+                    Text("Confirm setup", style = MaterialTheme.typography.headlineSmall)
+                    Text("Glucose units: $unitLabel. Low ${low.ifBlank { "-" }}, high ${high.ifBlank { "-" }}, " +
+                        "urgent low ${urgentLow.ifBlank { "-" }}.")
+                    Text(if (loginSaved) "Follower login: saved." else "Follower login: not saved. Add it in Settings.")
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
 
-            OnboardingStep.THRESHOLDS -> {
-                Text("Alarm thresholds", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "These values are placeholders, not advice. Set them with your care team before you rely on alarms.",
-                    color = MaterialTheme.colorScheme.error,
-                )
-                SwitchRow("Use mmol/L (off = mg/dL)", units == GlucoseUnit.MMOL) { mmol ->
-                    val newUnits = if (mmol) GlucoseUnit.MMOL else GlucoseUnit.MG_DL
-                    fun convert(text: String): String =
-                        displayToMgdl(text, units)?.let { mgdlToDisplay(it, newUnits) } ?: text
-                    urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
-                    units = newUnits
-                    thresholdsConfirmed = false
-                }
-                NumField("Urgent low ($unitLabel)", urgentLow, KeyboardType.Decimal) {
-                    urgentLow = it; thresholdsConfirmed = false
-                }
-                NumField("Low ($unitLabel)", low, KeyboardType.Decimal) { low = it; thresholdsConfirmed = false }
-                NumField("High ($unitLabel)", high, KeyboardType.Decimal) { high = it; thresholdsConfirmed = false }
-                thresholdError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                SwitchRow("I have confirmed these thresholds with my care team", thresholdsConfirmed) {
-                    thresholdsConfirmed = it
-                }
-            }
-
-            OnboardingStep.ALARM -> {
-                Text("Test the alarm", style = MaterialTheme.typography.headlineSmall)
-                Text("Turn the volume up, then play the alarm. You should hear it and see it on screen.")
-                if (onTestAlarm != null) {
-                    BigButton("Play test alarm", modifier = Modifier.fillMaxWidth(), onClick = onTestAlarm)
-                } else {
-                    Text("Alarm test is not available in this build.")
-                }
-            }
-
-            OnboardingStep.FINISH -> {
-                Text("Confirm setup", style = MaterialTheme.typography.headlineSmall)
-                Text("Glucose units: $unitLabel. Low ${low.ifBlank { "-" }}, high ${high.ifBlank { "-" }}, " +
-                    "urgent low ${urgentLow.ifBlank { "-" }}.")
-                Text(if (loginSaved) "Follower login: saved." else "Follower login: not saved. Add it in Settings.")
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
         }
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

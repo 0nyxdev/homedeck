@@ -65,6 +65,7 @@ object AlarmController {
     private var track: AudioTrack? = null
     private var playingType: AlarmType? = null
     private var testing = false
+    private var activityVisible = false
     private var soundStartedAt = 0L
     private var wakeLock: PowerManager.WakeLock? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -78,7 +79,7 @@ object AlarmController {
         }
     }
 
-    private val endTest = Runnable { synchronized(this) { if (testing) stopSound() } }
+    private val endTest = Runnable { stopTest() }
 
     @Synchronized
     fun init(context: Context) {
@@ -132,17 +133,37 @@ object AlarmController {
     }
 
     /**
-     * Plays [type]'s tone for [TEST_MILLIS] at the configured volume, without touching alarm state.
-     * Ignored while a real alarm is sounding; a real alarm pre-empts a test.
+     * Plays [type]'s tone for [TEST_MILLIS] at the configured volume and shows the alarm screen marked as a test.
+     * Never touches alarm state. Ignored while a real alarm is sounding; a real alarm pre-empts a test.
      */
     @Synchronized
     fun test(type: AlarmType) {
-        if (appContext == null || playingType != null) return
+        val context = appContext ?: return
+        if (playingType != null) return
         stopSound()
-        if (startSound(type, escalate = false)) {
-            testing = true
-            handler.postDelayed(endTest, TEST_MILLIS)
-        }
+        val started = startSound(type, escalate = false)
+        testing = true
+        handler.postDelayed(endTest, TEST_MILLIS)
+        _status.value = Status(state, type, lastReading, playbackFailed = !started, display = display)
+        context.startActivity(alarmIntent(context, type, test = true))
+    }
+
+    /** Ends a test: silences it and closes its screen. Real alarm state is untouched. */
+    @Synchronized
+    fun stopTest() {
+        if (!testing) return
+        stopSound()
+        _status.value = Status(state, null, lastReading, display = display)
+    }
+
+    /** Called by AlarmActivity so a visible alarm screen suppresses the heads-up notification. */
+    @Synchronized
+    fun setActivityVisible(visible: Boolean) {
+        activityVisible = visible
+        val context = appContext ?: return
+        val type = playingType ?: return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (visible) manager.cancel(NOTIFICATION_ID) else notifyAlarm(context, type)
     }
 
     private fun apply(evaluation: AlarmEvaluation) {
@@ -152,13 +173,14 @@ object AlarmController {
         val context = appContext
 
         if (sound == null) {
-            if (!testing) stopSound()
+            if (testing) return // the test owns the sound and its screen until stopTest
+            stopSound()
             context?.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             _status.value = Status(state, null, lastReading, playbackFailed = false, display = display)
             return
         }
 
-        if (sound != playingType) {
+        if (sound != playingType || testing) {
             stopSound()
             val failed = !startSound(sound, escalate = true)
             playingType = sound
@@ -250,14 +272,30 @@ object AlarmController {
             .apply { acquire(WAKE_LOCK_MILLIS) }
     }
 
-    private fun postFullScreenNotification(context: Context, type: AlarmType) {
-        val intent = Intent(context, AlarmActivity::class.java)
+    private fun alarmIntent(context: Context, type: AlarmType, test: Boolean): Intent =
+        Intent(context, AlarmActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(AlarmActivity.EXTRA_TYPE, type.name)
+            .putExtra(AlarmActivity.EXTRA_TEST, test)
+
+    private fun postFullScreenNotification(context: Context, type: AlarmType) {
+        // The screen is already showing this alarm: no heads-up over it.
+        if (!activityVisible) notifyAlarm(context, type)
+        // Android only promotes a full-screen intent to an activity when the device is locked/screen off;
+        // while HomeDeck (the home app) is in use it degrades to a heads-up. Launch directly as well:
+        // the home app is always allowed to start activities. The notification stays as the fallback.
+        try {
+            context.startActivity(alarmIntent(context, type, test = false))
+        } catch (e: RuntimeException) {
+            Log.w("AlarmController", "Direct alarm launch failed; relying on full-screen notification", e)
+        }
+    }
+
+    private fun notifyAlarm(context: Context, type: AlarmType) {
         val pending = PendingIntent.getActivity(
             context,
             NOTIFICATION_ID,
-            intent,
+            alarmIntent(context, type, test = false),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -267,18 +305,11 @@ object AlarmController {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pending)
             .setFullScreenIntent(pending, true)
             .build()
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
-        // Android only promotes a full-screen intent to an activity when the device is locked/screen off;
-        // while HomeDeck (the home app) is in use it degrades to a heads-up. Launch directly as well:
-        // the home app is always allowed to start activities. The notification stays as the fallback.
-        try {
-            context.startActivity(intent)
-        } catch (e: RuntimeException) {
-            Log.w("AlarmController", "Direct alarm launch failed; relying on full-screen notification", e)
-        }
     }
 
     fun titleFor(type: AlarmType): String = when (type) {

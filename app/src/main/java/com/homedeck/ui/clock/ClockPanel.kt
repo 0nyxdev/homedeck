@@ -130,5 +130,13 @@ private fun GlucoseIndicator(
                 fontSize = 30.sp,
             )
         }
+        if (glucose.demo) {
+            Text(
+                text = " DEMO",
+                color = p.muted,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+            )
+        }
     }
 }
