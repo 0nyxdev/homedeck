@@ -46,7 +46,7 @@ class GlucoseMathTest {
         assertTrue(scale.yMin <= 40.0)
         assertTrue(scale.yMax >= 250.0)
         val ticks = chartTicks(scale)
-        assertTrue(ticks.size in 3..5)
+        assertTrue(ticks.size in 4..8)
         // mmol/L ticks are whole mmol/L multiples.
         ticks.forEach { assertEquals(0.0, (it / MGDL_PER_MMOL) % 1.0, 1e-6) }
     }
@@ -58,7 +58,7 @@ class GlucoseMathTest {
         assertTrue(scale.yMin < 120.0)
         assertTrue(scale.yMax > 180.0)
         val ticks = chartTicks(scale)
-        assertTrue(ticks.size in 2..5)
+        assertTrue(ticks.size in 4..8)
         assertTrue(ticks.all { it >= scale.yMin && it <= scale.yMax })
     }
 
@@ -68,7 +68,7 @@ class GlucoseMathTest {
             for (span in listOf(120.0, 150.0, 200.0, 260.0, 400.0)) {
                 val lo = 50.0
                 val count = tickCount(lo, lo + span, tickStepMgdl(lo, lo + span, units))
-                assertTrue("span $span $units gave $count", count in 2..5)
+                assertTrue("span $span $units gave $count", count in 2..8)
             }
         }
     }
@@ -189,4 +189,14 @@ class GlucoseMathTest {
 
     private fun assertTrue(b: Boolean) = assertEquals(true, b)
     private fun assertTrue(message: String, b: Boolean) = org.junit.Assert.assertTrue(message, b)
+}
+
+class CalmAxisTest {
+    @org.junit.Test
+    fun targetBandLeavesHeadroomAndFloor() {
+        val s = chartScale(listOf(110.0, 130.0), 70.0, 180.0, GlucoseUnit.MMOL)
+        // Band must not fill the chart: room below low and above high.
+        org.junit.Assert.assertTrue(s.yMin <= 40.0 && s.yMax >= 198.0)
+        chartTicks(s).forEach { org.junit.Assert.assertEquals(0.0, (it / MGDL_PER_MMOL) % 1.0, 1e-6) }
+    }
 }

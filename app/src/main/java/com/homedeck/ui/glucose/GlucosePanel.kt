@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -296,8 +297,10 @@ private fun buildGeometry(
     palette: Palette,
     measurer: TextMeasurer,
 ): ChartGeometry {
+    // Chart shows the consensus target range (3.9–10 mmol/L), not the alarm threshold, like CGM apps.
+    val bandHigh = minOf(highMgdl, TARGET_HIGH_MGDL)
     val inWindow = points.filter { it.timestamp in fromMs..toMs }
-    val scale = chartScale(inWindow.map { it.mgdl }, lowMgdl.toDouble(), highMgdl.toDouble(), units)
+    val scale = chartScale(inWindow.map { it.mgdl }, lowMgdl.toDouble(), bandHigh.toDouble(), units)
     val padLeft = with(density) { 40.dp.toPx() }
     val padTop = with(density) { 10.dp.toPx() }
     val padRight = with(density) { 12.dp.toPx() }
@@ -322,7 +325,7 @@ private fun buildGeometry(
         val xs = FloatArray(run.size) { map.x(run[it].timestamp) }
         val ys = FloatArray(run.size) { map.y(run[it].mgdl) }
         val tangents = monotoneTangents(xs, ys)
-        val bands = run.map { bandOf(it.mgdl, lowMgdl, highMgdl) }
+        val bands = run.map { bandOf(it.mgdl, lowMgdl, bandHigh) }
         val segmentBands = List(run.size - 1) { worstBand(bands[it], bands[it + 1]) }
         for ((band, range) in groupRuns(segmentBands)) {
             val line = Path()
@@ -343,7 +346,7 @@ private fun buildGeometry(
     val gap = with(density) { 8.dp.toPx() }
     val labelInset = with(density) { 16.dp.toPx() }
     val yLow = map.y(lowMgdl.toDouble())
-    val yHigh = map.y(highMgdl.toDouble())
+    val yHigh = map.y(bandHigh.toDouble())
     val yLabels = mutableListOf<PlacedText>()
     fun yLabel(text: String, y: Float): PlacedText {
         val layout = measurer.measure(text, axis)
@@ -351,13 +354,8 @@ private fun buildGeometry(
     }
     for (t in chartTicks(scale)) {
         val ty = map.y(t)
-        // Skip ticks that would sit on top of a band edge label or the plot edges.
-        if (abs(ty - yLow) < labelInset || abs(ty - yHigh) < labelInset) continue
-        if (ty < map.top + labelInset / 2 || ty > map.bottom - labelInset / 2) continue
         yLabels.add(yLabel(axisLabel(t, units), ty))
     }
-    yLabels.add(yLabel(formatGlucose(highMgdl.toDouble(), units), yHigh))
-    yLabels.add(yLabel(formatGlucose(lowMgdl.toDouble(), units), yLow))
 
     // Relative to now: the oldest label sits on the left edge, "Now" on the right edge.
     val xLabels = mutableListOf<PlacedText>()
@@ -380,7 +378,7 @@ private fun buildGeometry(
     val current = latest?.takeIf { it.timestampMillis in fromMs..toMs }?.let {
         CurrentDot(
             center = Offset(map.x(it.timestampMillis), map.y(it.mgdl)),
-            color = bandColor(bandOf(it.mgdl, lowMgdl, highMgdl), palette),
+            color = bandColor(bandOf(it.mgdl, lowMgdl, bandHigh), palette),
             hollow = !isCurrent,
         )
     }
@@ -470,12 +468,20 @@ private fun GlucoseChart(
         val map = g.map
         val hairline = 1.dp.toPx()
 
-        // Target range as one soft band, a hairline baseline, and nothing else behind the line.
+        // Faint gridline per Y label, the target range as a soft band with dashed edges, baseline.
+        for (label in g.yLabels) {
+            val y = label.y + label.layout.size.height / 2f
+            drawLine(p.text.copy(alpha = 0.06f), Offset(map.left, y), Offset(map.right, y), hairline)
+        }
         drawRect(
-            color = p.chartInRange.copy(alpha = 0.18f),
+            color = p.chartInRange.copy(alpha = 0.13f),
             topLeft = Offset(map.left, g.bandTop),
             size = Size(map.right - map.left, g.bandBottom - g.bandTop),
         )
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+        for (y in listOf(g.bandTop, g.bandBottom)) {
+            drawLine(p.chartInRange.copy(alpha = 0.35f), Offset(map.left, y), Offset(map.right, y), hairline, pathEffect = dash)
+        }
         drawLine(p.text.copy(alpha = 0.12f), Offset(map.left, map.bottom), Offset(map.right, map.bottom), hairline)
 
         g.emptyLabel?.let { drawText(it.layout, topLeft = Offset(it.x, it.y)) }
@@ -523,3 +529,5 @@ private fun GlucoseChart(
         }
     }
 }
+
+private const val TARGET_HIGH_MGDL = 180

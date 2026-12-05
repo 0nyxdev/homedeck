@@ -74,8 +74,8 @@ fun tickCount(lo: Double, hi: Double, step: Double): Int =
 fun tickStepMgdl(lo: Double, hi: Double, units: GlucoseUnit): Double {
     val candidates = if (units == GlucoseUnit.MG_DL) listOf(50.0, 100.0, 200.0)
     else listOf(1.0, 2.0, 3.0, 4.0, 5.0, 10.0).map { it * MGDL_PER_MMOL }
-    return candidates.firstOrNull { tickCount(lo, hi, it) in 3..5 }
-        ?: candidates.firstOrNull { tickCount(lo, hi, it) <= 5 }
+    return candidates.firstOrNull { tickCount(lo, hi, it) in 4..8 }
+        ?: candidates.firstOrNull { tickCount(lo, hi, it) <= 8 }
         ?: candidates.last()
 }
 
@@ -86,10 +86,13 @@ fun tickStepMgdl(lo: Double, hi: Double, units: GlucoseUnit): Double {
 fun chartScale(values: List<Double>, lowMgdl: Double, highMgdl: Double, units: GlucoseUnit): ChartScale {
     val lo = minOf(lowMgdl, values.minOrNull() ?: lowMgdl)
     val hi = maxOf(highMgdl, values.maxOrNull() ?: highMgdl)
-    val pad = max(MIN_PAD_MGDL, (hi - lo) * PAD_FRACTION)
-    val yMin = max(0.0, lo - pad)
-    val yMax = hi + pad
-    return ChartScale(yMin, yMax, tickStepMgdl(yMin, yMax, units))
+    // Fixed, calm axis like a CGM app: floor near 2 mmol/L (40 mg/dL), headroom above the high
+    // threshold so the target band reads as a band, not the whole chart. Bounds snap to the step.
+    val rawMin = minOf(lo, AXIS_FLOOR_MGDL)
+    val rawMax = maxOf(hi, highMgdl + AXIS_HEADROOM_MGDL)
+    val step = tickStepMgdl(rawMin, rawMax, units)
+    val snappedMin = floor(rawMin / step) * step
+    return ChartScale(if (snappedMin > 0) snappedMin else rawMin, ceil(rawMax / step) * step, step)
 }
 
 /** Tick values (mg/dL) on multiples of the step inside the scale range. */
@@ -238,3 +241,6 @@ fun freshnessLabel(state: FreshnessState, hasReading: Boolean): String = when (s
 /** True when the reading may be shown as current (not stale, not delayed past the threshold). */
 fun isCurrent(state: FreshnessState): Boolean =
     state == FreshnessState.Live || state == FreshnessState.Delayed
+
+private const val AXIS_FLOOR_MGDL = 36.0
+private const val AXIS_HEADROOM_MGDL = 18.0
