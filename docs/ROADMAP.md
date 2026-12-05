@@ -4,6 +4,8 @@ Definition: **done** = code exists and is unit-tested, or is wired into the runn
 
 Last reviewed at commit `0c1d9dd` (app wiring). Test status is from reading the test sources, not from a run recorded here.
 
+See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emulator results and open reliability findings.
+
 ## Done (code exists and unit-tested)
 
 - [x] Glucose unit conversion (mmol/L <-> mg/dL) - `AlarmEvaluatorTest.unitConversion`

@@ -1,0 +1,81 @@
+package com.homedeck.glucose
+
+import com.homedeck.alarm.AlarmEvaluator
+import com.homedeck.alarm.AlarmSettings
+import com.homedeck.alarm.AlarmState
+import com.homedeck.alarm.AlarmType
+import com.homedeck.alarm.GlucoseReading as AlarmReading
+import com.homedeck.glucose.store.FakeGlucoseDao
+import java.time.Instant
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LibreLinkUpAlarmPipelineTest {
+    @Test
+    fun cachedReadingGoesStaleDuringOutageThenReauthenticatesAndAlerts() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            var now = Instant.parse("2026-12-05T09:31:00Z").toEpochMilli()
+            val dao = FakeGlucoseDao()
+            val repo = GlucoseRepository(
+                client = LibreLinkUpClient(baseUrl = server.url("/").toString().trimEnd('/')),
+                dao = dao,
+                credentials = { LibreLinkUpCredentials("follower@example.test", "synthetic-password") },
+                clock = { now },
+            )
+            fun evaluate(previous: AlarmState = AlarmState()) = AlarmEvaluator.evaluate(
+                repo.state.value.latest?.let { AlarmReading(it.timestampMillis, it.mgdl.toInt()) },
+                now,
+                AlarmSettings(),
+                previous,
+            )
+
+            server.enqueue(fixture("login_ok.json"))
+            server.enqueue(fixture("connections.json"))
+            server.enqueue(fixture("graph.json"))
+            repo.poll()
+            val initial = repo.state.value
+            assertEquals(104.0, initial.latest!!.mgdl, 0.0)
+            assertNull(evaluate().sound)
+
+            now = Instant.parse("2026-12-05T09:52:00Z").toEpochMilli()
+            server.enqueue(MockResponse().setResponseCode(503))
+            val failure = runCatching { repo.poll() }.exceptionOrNull()
+            assertNotNull(failure)
+            assertEquals(initial.latest, repo.state.value.latest)
+            assertEquals(initial.lastSuccessMillis, repo.state.value.lastSuccessMillis)
+            val stale = evaluate()
+            assertEquals(AlarmType.STALE, stale.sound)
+
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(fixture("login_ok.json"))
+            server.enqueue(fixture("connections.json"))
+            val recoveredGraph = fixtureText("graph.json")
+                .replace("9:30:00 AM", "9:51:00 AM")
+                .replace("104.0", "52.0")
+            server.enqueue(MockResponse().setBody(recoveredGraph))
+            repo.poll()
+            assertNull(repo.state.value.error)
+            assertEquals(now, repo.state.value.lastSuccessMillis)
+            assertEquals(AlarmType.URGENT_LOW, evaluate(stale.state).sound)
+            assertEquals(4, dao.rows.size)
+
+            val patientGraph = "/llu/connections/fixture-patient-1/graph"
+            assertEquals(
+                listOf("/llu/auth/login", "/llu/connections", patientGraph, patientGraph,
+                    patientGraph, "/llu/auth/login", "/llu/connections", patientGraph),
+                List(server.requestCount) { server.takeRequest().path },
+            )
+        }
+    }
+
+    private fun fixture(name: String) = MockResponse().setBody(fixtureText(name))
+
+    private fun fixtureText(name: String): String =
+        requireNotNull(javaClass.getResource("/librelinkup/$name")).readText()
+}
