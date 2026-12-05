@@ -31,7 +31,8 @@ enum class DemoScenario(
 internal const val SLOT_MILLIS = 5 * 60_000L
 private const val BACKFILL_SLOTS = 288 // 24 h of 5-minute readings
 private const val STALE_AGE_MILLIS = 30 * 60_000L
-private const val NOISE_MGDL = 0.3 // under half a mg/dL: the line stays smooth, like real Libre history
+private const val NOISE_MGDL = 1.5 // sensor jitter per reading
+private const val WOBBLE_MGDL = 3.0 // slow physiological wander, like real CGM traces
 private const val DAY_MILLIS = 24 * 60 * 60_000L
 private const val DAY_MINUTES = 24 * 60.0
 private const val DRIFT_PEAK_MINUTE = 16 * 60.0 // slow swing peaks mid-afternoon, lowest about 04:00
@@ -39,13 +40,16 @@ private const val DRIFT_PEAK_MINUTE = 16 * 60.0 // slow swing peaks mid-afternoo
 private const val RISE_MINUTES = 60.0
 private const val DECAY_MINUTES = 100.0
 
-/** Meal rises, local clock time: breakfast, lunch, dinner. Overnight has none. */
-private data class Meal(val startMinute: Double, val peakRise: Double)
-private val MEALS = listOf(Meal(7 * 60 + 30.0, 60.0), Meal(12 * 60 + 45.0, 50.0), Meal(18 * 60 + 30.0, 65.0))
+/**
+ * Meal rises, in minutes before the demo started, so the last hour always has movement:
+ * the latest meal peaked 50 min ago and is now falling.
+ */
+private data class Meal(val minutesBeforeEnd: Double, val peakRise: Double)
+private val MEALS = listOf(Meal(110.0, 75.0), Meal(6 * 60.0, 50.0), Meal(11 * 60.0, 60.0))
 
 /**
  * Pure simulated curve, one reading per 5-minute slot. Slow daily drift plus three meal rises
- * (smooth ~60 min rise, ~150 min decay, like a typical post-meal curve), mild seeded noise. Pinned scenarios are shifted so their
+ * (smooth ~60 min rise, ~100 min decay, like a typical post-meal curve), mild seeded noise. Pinned scenarios are shifted so their
  * value at the end of the history is exactly [DemoScenario.level]. Same slot and scenario always
  * give the same reading, so recordings repeat. No Android types, so it is unit tested on the JVM.
  */
@@ -56,19 +60,23 @@ internal class DemoCurve(private val scenario: DemoScenario, nowMillis: Long) {
 
     fun slotOf(millis: Long): Long = millis - Math.floorMod(millis, SLOT_MILLIS)
 
-    /** Clean curve value, no noise. */
-    private fun clean(millis: Long): Double = base + shape(millis)
+    /** Smooth curve value, no per-reading jitter. */
+    private fun clean(millis: Long, wobble: Boolean = true): Double = base + shape(millis, wobble)
 
-    /** Shape around the base level: drift plus meal rises, from the device's local clock. */
-    private fun shape(millis: Long): Double {
+    /** Shape around the base level: clock drift, meal rises and a slow wobble. */
+    private fun shape(millis: Long, withWobble: Boolean = true): Double {
         val local = millis + TimeZone.getDefault().getOffset(millis)
         val minute = Math.floorMod(local, DAY_MILLIS) / 60_000.0
         val drift = scenario.drift * sin(2 * PI * (minute - DRIFT_PEAK_MINUTE) / DAY_MINUTES)
-        return drift + scenario.mealScale * MEALS.sumOf { mealRise(it, minute) }
+        val minutesBeforeEnd = (dataEnd - millis) / 60_000.0
+        val t = millis / 60_000.0
+        val wobble = WOBBLE_MGDL * (0.6 * sin(2 * PI * t / 37 + 1.3) + 0.4 * sin(2 * PI * t / 23 + 4.1))
+        return drift + (if (withWobble) wobble else 0.0) * scenario.mealScale.coerceAtMost(1.0) +
+            scenario.mealScale * MEALS.sumOf { mealRise(it, minutesBeforeEnd) }
     }
 
-    private fun mealRise(meal: Meal, minute: Double): Double {
-        val d = minute - meal.startMinute
+    private fun mealRise(meal: Meal, minutesBeforeEnd: Double): Double {
+        val d = meal.minutesBeforeEnd - minutesBeforeEnd
         return when {
             d < 0 -> 0.0
             d < RISE_MINUTES -> meal.peakRise * (1 - cos(PI * d / RISE_MINUTES)) / 2
@@ -81,8 +89,8 @@ internal class DemoCurve(private val scenario: DemoScenario, nowMillis: Long) {
         val slot = slotOf(slotMillis)
         val noise = (Random(slot / SLOT_MILLIS * 31 + scenario.ordinal).nextDouble() * 2 - 1) * NOISE_MGDL
         val value = (clean(slot) + noise).roundToInt().toDouble().coerceIn(40.0, 400.0)
-        // Trend from the clean curve's slope, in mg/dL per minute over the last slot.
-        val rate = (clean(slot) - clean(slot - SLOT_MILLIS)) / 5.0
+        // Trend from the underlying slope without the wobble (Libre's arrow is smoothed too), mg/dL per minute.
+        val rate = (clean(slot, wobble = false) - clean(slot - SLOT_MILLIS, wobble = false)) / 5.0
         return GlucoseReading(slot, value, trendFor(rate), source = ReadingSource.DEMO)
     }
 

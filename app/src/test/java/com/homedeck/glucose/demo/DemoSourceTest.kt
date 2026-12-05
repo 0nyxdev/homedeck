@@ -69,14 +69,11 @@ class DemoSourceTest {
     }
 
     @Test
-    fun overnightIsFlat() {
-        val calendar = java.util.Calendar.getInstance()
-        val night = DemoCurve(DemoScenario.NORMAL, now).backfill().filter {
-            calendar.timeInMillis = it.timestampMillis
-            calendar.get(java.util.Calendar.HOUR_OF_DAY) in 1..4
-        }.map { it.mgdl }
-        assertTrue(night.size > 10)
-        assertTrue(night.max() - night.min() < 10.0)
+    fun lastHourHasAPeakAndIsFallingNow() {
+        val readings = DemoCurve(DemoScenario.NORMAL, now).backfill()
+        val lastHour = readings.takeLast(13).map { it.mgdl }
+        assertTrue(lastHour.max() - lastHour.min() > 15.0)
+        assertEquals(com.homedeck.glucose.Trend.FALLING, readings.last().trend)
     }
 
     @Test

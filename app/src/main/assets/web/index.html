@@ -152,7 +152,7 @@ const $ = (id) => document.getElementById(id);
 const MMOL = 18.0182;
 const C = { ok: "#4ade80", high: "#fbbf24", low: "#f87171", muted: "#8b8f96" };
 const HOURS = [1, 3, 6, 12, 24];
-let hours = +(localStorage.getItem("hd.hours") || 3), state = null, history = [], config = null, timer = null;
+let hours = +(localStorage.getItem("hd.hours") || 1), state = null, history = [], config = null, timer = null;
 let token = null;
 try { token = localStorage.getItem("hd.token"); } catch (e) {}
 $("where").textContent = "· " + location.host;

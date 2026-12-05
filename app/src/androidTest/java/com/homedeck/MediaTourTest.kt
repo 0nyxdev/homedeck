@@ -112,9 +112,9 @@ class MediaTourTest {
         shot("clock", 800)
 
         swipeLeft()
-        shot("glucose-3h", 800)
-        device.findObject(By.text("1h")).click()
         shot("glucose-1h", 800)
+        device.findObject(By.text("3h")).click()
+        shot("glucose-3h", 800)
         device.findObject(By.text("6h")).click()
         shot("glucose-6h", 800)
         device.findObject(By.text("24h")).click()

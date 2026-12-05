@@ -104,7 +104,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 
 private val WINDOW_HOURS = intArrayOf(1, 3, 6, 12, 24)
-private const val DEFAULT_WINDOW_INDEX = 1 // 3 hours
+private const val DEFAULT_WINDOW_INDEX = 0 // 1 hour
 private const val HOUR_MS = 3_600_000L
 private const val MIN_MS = 60_000L
 private const val HISTORY_REFRESH_MS = 30_000L
