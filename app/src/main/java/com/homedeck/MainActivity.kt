@@ -166,6 +166,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     }
 
     MaterialTheme(
+        typography = com.homedeck.ui.InterTypography,
         colorScheme = darkColorScheme(
             background = palette.background,
             surface = palette.background,

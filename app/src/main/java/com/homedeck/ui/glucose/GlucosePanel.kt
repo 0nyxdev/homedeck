@@ -1,5 +1,30 @@
 package com.homedeck.ui.glucose
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxHeight
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import com.homedeck.glucose.Trend
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +83,7 @@ import com.homedeck.glucose.GlucoseRepository
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
+import com.homedeck.ui.Inter
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.Palette
 import com.homedeck.ui.formatGlucose
@@ -106,85 +132,77 @@ fun GlucosePanel(
     val freshness = glucose.freshness(now, settings.staleMinutes.toLong())
     val current = latest?.takeIf { isCurrent(freshness) }
     val age = glucose.ageMinutes(now)
-    val valueColor = current?.let { bandColor(bandOf(it.mgdl, settings.lowMgDl, settings.highMgDl), p) } ?: p.muted
+    val band = current?.let { bandOf(it.mgdl, settings.lowMgDl, settings.highMgDl) }
+    val valueColor by animateColorAsState(band?.let { bandColor(it, p) } ?: p.muted, tween(600), label = "value")
     val message = when (freshness) {
         FreshnessState.Live -> null
-        FreshnessState.Delayed -> "Latest reading is $age min old."
-        FreshnessState.Stale -> "Last reading is $age min old. Not current."
-        FreshnessState.Connecting -> "Connecting to LibreLinkUp."
-        FreshnessState.Disconnected -> "Cannot reach LibreLinkUp. Last reading is $age min old."
-        FreshnessState.AuthRequired -> "LibreLinkUp rejected the sign-in. Check the credentials in settings."
-        FreshnessState.NotConfigured -> "LibreLinkUp is not set up. Add it in settings."
-        FreshnessState.Error -> if (latest == null) "No glucose reading yet." else "Last reading is $age min old. Not current."
+        FreshnessState.Delayed -> "Latest reading is $age min old"
+        FreshnessState.Stale -> "Last reading $age min ago · not current"
+        FreshnessState.Connecting -> "Connecting to LibreLinkUp…"
+        FreshnessState.Disconnected -> "Can't reach LibreLinkUp · last reading $age min ago"
+        FreshnessState.AuthRequired -> "LibreLinkUp sign-in rejected · check Settings"
+        FreshnessState.NotConfigured -> "LibreLinkUp isn't set up · add it in Settings"
+        FreshnessState.Error -> if (latest == null) "No glucose reading yet" else "Last reading $age min ago · not current"
     }
     val delta = current?.let { formatDelta(glucose.deltaPerMinute(), units) }
+    val status = statusWord(current?.mgdl, latest != null, settings.lowMgDl, settings.highMgDl, settings.urgentLowMgDl)
 
-    Box(
+    // Inside the target range per AGP (3.9–10 mmol/L), capped by the user's own high alarm.
+    val tir = remember(history, hours) {
+        val from = System.currentTimeMillis() - hours * HOUR_MS
+        timeInRange(history.filter { it.timestamp >= from }.map { it.mgdl }, settings.lowMgDl.toDouble(), minOf(settings.highMgDl, 180).toDouble())
+    }
+
+    // Two panes side by side (Material 3: compact height -> don't stack). Left: the reading, sized
+    // for 3–10 ft viewing. Right: the chart at full height.
+    Row(
         modifier = modifier
             .fillMaxSize()
             .background(p.background)
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp), // bottom clears the page dots
+            .padding(start = 32.dp, top = 24.dp, end = 24.dp, bottom = 32.dp), // bottom clears the page dots
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(20.dp))
-                .background(p.text.copy(alpha = 0.05f))
-                .padding(start = 24.dp, top = 18.dp, end = 24.dp, bottom = 14.dp),
-        ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = current?.let { formatGlucose(it.mgdl, units) } ?: "--",
-                            color = valueColor,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 96.sp,
-                            lineHeight = 96.sp,
-                            letterSpacing = (-2).sp,
-                        )
-                        Text(
-                            text = current?.let { trendArrow(it.trend) } ?: "",
-                            color = valueColor,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 40.sp,
-                            lineHeight = 40.sp,
-                            modifier = Modifier.padding(start = 10.dp, bottom = 12.dp),
-                        )
-                    }
-                    Text(
-                        text = "${unitLabel(units)} · " + statusWord(
-                            mgdl = current?.mgdl,
-                            hasReading = latest != null,
-                            lowMgdl = settings.lowMgDl,
-                            highMgdl = settings.highMgDl,
-                            urgentLowMgdl = settings.urgentLowMgDl,
-                        ),
-                        color = p.muted,
-                        fontSize = 18.sp,
-                    )
-                    message?.let { Text(it, color = p.chartHigh, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp)) }
-                    glucose.error?.let { Text(it, color = p.chartHigh, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp)) }
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    if (glucose.demo) {
-                        Pill("DEMO", p.muted)
-                    } else if (freshness == FreshnessState.Live) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(p.chartInRange))
-                            Text("Live", color = p.chartInRange, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    delta?.let { Text("$it ${unitLabel(units)}", color = p.text, fontSize = 28.sp) }
-                    age?.let {
-                        Text(if (it == 0L) "Updated just now" else "Updated $it min ago", color = p.muted, fontSize = 16.sp)
-                    }
+        Column(modifier = Modifier.width(332.dp).fillMaxHeight()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(status, band?.let { bandColor(it, p) } ?: p.muted)
+                if (glucose.demo) {
+                    Spacer(Modifier.width(10.dp))
+                    Pill("DEMO", p.muted)
                 }
             }
-
-            Spacer(Modifier.height(10.dp))
-            WindowTabs(selected = windowIndex, onSelect = { windowIndex = it })
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnimatedContent(
+                    targetState = current?.let { formatGlucose(it.mgdl, units) } ?: "––",
+                    transitionSpec = {
+                        (slideInVertically(tween(450)) { it / 3 } + fadeIn(tween(450))) togetherWith
+                            (slideOutVertically(tween(300)) { -it / 3 } + fadeOut(tween(250)))
+                    },
+                    label = "value",
+                ) { text -> Text(text = text, style = DisplayStyle.copy(color = valueColor)) }
+                Spacer(Modifier.width(14.dp))
+                TrendBadge(current?.trend, valueColor, visible = current != null)
+            }
+            Text(unitLabel(units), style = SecondaryStyle.copy(color = p.muted))
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                // Proportional figures here: a tabular minus sign leaves a visible gap before the digits.
+                Text(delta ?: "––", style = SecondaryStyle.copy(color = p.text, fontWeight = FontWeight.Medium, fontFeatureSettings = null))
+                Text("  per 5 min", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
+            }
+            Text(
+                text = message ?: age?.let { if (it == 0L) "Updated just now" else "Updated $it min ago" } ?: "",
+                style = CaptionStyle.copy(color = if (message != null) p.chartHigh else p.muted, fontSize = 18.sp),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            glucose.error?.let { Text(it, style = CaptionStyle.copy(color = p.chartHigh, fontSize = 16.sp), maxLines = 2) }
+            Spacer(Modifier.weight(1f))
+            TimeInRangeBar(tir, hours)
+        }
+        Spacer(Modifier.width(24.dp))
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                WindowTabs(selected = windowIndex, onSelect = { windowIndex = it })
+            }
             Spacer(Modifier.height(8.dp))
             GlucoseChart(
                 readings = history,
@@ -202,38 +220,136 @@ fun GlucosePanel(
     }
 }
 
+/** AGP-style stacked bar: below / in / above target over the visible window, with the in-range %. */
+@Composable
+private fun TimeInRangeBar(tir: TimeInRange?, hours: Int) {
+    val p = LocalPalette.current
+    val inRange by animateFloatAsState(tir?.inRange ?: 0f, tween(600), label = "tirIn")
+    val below by animateFloatAsState(tir?.below ?: 0f, tween(600), label = "tirBelow")
+    Column {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(tir?.let { "${(it.inRange * 100).roundToInt()}%" } ?: "––", style = SecondaryStyle.copy(color = p.text, fontWeight = FontWeight.SemiBold))
+            Text("  in range · ${hours}h", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+            val r = CornerRadius(size.height / 2f)
+            drawRoundRect(p.text.copy(alpha = 0.08f), cornerRadius = r)
+            if (tir != null) {
+                val gap = 3.dp.toPx()
+                val wBelow = size.width * below
+                val wIn = size.width * inRange
+                if (wBelow > 0f) drawRoundRect(p.chartLow, Offset.Zero, Size(wBelow, size.height), r)
+                val inStart = if (wBelow > 0f) wBelow + gap else 0f
+                drawRoundRect(p.chartInRange, Offset(inStart, 0f), Size((wIn - (inStart - wBelow)).coerceAtLeast(0f), size.height), r)
+                val hiStart = wBelow + wIn + gap
+                if (hiStart < size.width - gap) drawRoundRect(p.chartHigh, Offset(hiStart, 0f), Size(size.width - hiStart, size.height), r)
+            }
+        }
+    }
+}
+
+
+/** Tabular figures so digits don't jitter as values change. */
+private val DisplayStyle = TextStyle(
+    fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 112.sp, lineHeight = 112.sp,
+    letterSpacing = (-3).sp, fontFeatureSettings = "tnum",
+)
+/** Secondary text: 24sp+ so it reads from across a bedroom (Google smart-display guidance). */
+private val SecondaryStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 26.sp, letterSpacing = (-0.3).sp, fontFeatureSettings = "tnum")
+private val LabelStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+private val CaptionStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp)
+internal val AxisStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 12.sp, fontFeatureSettings = "tnum")
+internal val TooltipStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, fontFeatureSettings = "tnum")
+
+/** Libre trend as a drawn arrow in a tinted disc; 2/4 are 45° like the Libre app. Rotation animates. */
+@Composable
+private fun TrendBadge(trend: Trend?, color: Color, visible: Boolean) {
+    val angle by animateFloatAsState(
+        when (trend) {
+            Trend.FALLING_QUICKLY -> 90f
+            Trend.FALLING -> 45f
+            Trend.RISING -> -45f
+            Trend.RISING_QUICKLY -> -90f
+            else -> 0f
+        },
+        spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow),
+        label = "trend",
+    )
+    val alpha by animateFloatAsState(if (visible && trend != null) 1f else 0f, tween(400), label = "trendAlpha")
+    Canvas(Modifier.size(56.dp).graphicsLayer { this.alpha = alpha }) {
+        drawCircle(color.copy(alpha = 0.16f))
+        val r = size.minDimension / 2f
+        val stroke = 3.5.dp.toPx()
+        rotate(angle) {
+            val c = center
+            val tail = Offset(c.x - r * 0.42f, c.y)
+            val tip = Offset(c.x + r * 0.42f, c.y)
+            drawLine(color, tail, tip, stroke, cap = StrokeCap.Round)
+            val head = r * 0.26f
+            drawLine(color, tip, Offset(tip.x - head, tip.y - head), stroke, cap = StrokeCap.Round)
+            drawLine(color, tip, Offset(tip.x - head, tip.y + head), stroke, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(text: String, color: Color) {
+    val bg by animateColorAsState(color.copy(alpha = 0.14f), tween(600), label = "pillBg")
+    val fg by animateColorAsState(color, tween(600), label = "pillFg")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 12.dp, vertical = 5.dp),
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(fg))
+        Spacer(Modifier.width(7.dp))
+        Text(text, style = LabelStyle.copy(color = fg, fontSize = 15.sp))
+    }
+}
+
 @Composable
 private fun Pill(text: String, color: Color) {
     Text(
         text = text,
-        color = color,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        letterSpacing = 1.sp,
+        style = CaptionStyle.copy(color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp),
         modifier = Modifier
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(50))
+            .padding(horizontal = 9.dp, vertical = 3.dp),
     )
 }
 
-/** Plain left-aligned tabs; the selected one gets a subtle filled pill. */
+/** Segmented control with a sliding indicator. */
 @Composable
 private fun WindowTabs(selected: Int, onSelect: (Int) -> Unit) {
     val p = LocalPalette.current
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        WINDOW_HOURS.forEachIndexed { i, h ->
-            val isSelected = i == selected
-            Text(
-                text = "${h}h",
-                color = if (isSelected) p.text else p.muted,
-                fontSize = 16.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) p.text.copy(alpha = 0.14f) else Color.Transparent)
-                    .clickable { onSelect(i) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-            )
+    val segment = 58.dp
+    val offset by animateDpAsState(segment * selected, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "tab")
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(p.text.copy(alpha = 0.06f))
+            .padding(3.dp),
+    ) {
+        Box(
+            Modifier
+                .offset(x = offset)
+                .size(segment, 42.dp)
+                .clip(RoundedCornerShape(50))
+                .background(p.text.copy(alpha = 0.14f)),
+        )
+        Row {
+            WINDOW_HOURS.forEachIndexed { i, h ->
+                val color by animateColorAsState(if (i == selected) p.text else p.muted, tween(250), label = "tabText")
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(segment, 42.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSelect(i) },
+                ) {
+                    Text("${h}h", style = LabelStyle.copy(color = color, fontSize = 15.sp))
+                }
+            }
         }
     }
 }
@@ -320,7 +436,9 @@ private fun buildGeometry(
     }
 
     val layers = mutableListOf<ChartLayer>()
-    for (run in splitAtGaps(inWindow)) {
+    val maxPoints = ((map.right - map.left) / with(density) { 3.dp.toPx() }).toInt()
+    for (raw in splitAtGaps(inWindow)) {
+        val run = downsample(raw, maxPoints)
         if (run.size < 2) continue
         val xs = FloatArray(run.size) { map.x(run[it].timestamp) }
         val ys = FloatArray(run.size) { map.y(run[it].mgdl) }
@@ -342,7 +460,7 @@ private fun buildGeometry(
         }
     }
 
-    val axis = TextStyle(fontSize = 13.sp, color = palette.muted)
+    val axis = AxisStyle.copy(color = palette.muted.copy(alpha = 0.85f))
     val gap = with(density) { 8.dp.toPx() }
     val labelInset = with(density) { 16.dp.toPx() }
     val yLow = map.y(lowMgdl.toDouble())
@@ -444,8 +562,15 @@ private fun GlucoseChart(
     val tooltip = remember(inspected, units, p) {
         inspected?.let {
             val label = "${timeFormat.format(Instant.ofEpochMilli(it.timestamp))} · ${formatGlucose(it.mgdl, units)}"
-            measurer.measure(label, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.text))
+            measurer.measure(label, TooltipStyle.copy(color = p.background))
         }
+    }
+
+    // Line draws in left-to-right when the range changes.
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(windowHours) {
+        reveal.snapTo(0f)
+        reveal.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
     }
 
     Canvas(
@@ -469,8 +594,11 @@ private fun GlucoseChart(
         val hairline = 1.dp.toPx()
 
         // Faint gridline per Y label, the target range as a soft band with dashed edges, baseline.
+        val near = 6.dp.toPx()
         for (label in g.yLabels) {
             val y = label.y + label.layout.size.height / 2f
+            // The dashed band edge replaces a gridline that would sit on top of it (e.g. 4 vs 3.9).
+            if (abs(y - g.bandTop) < near || abs(y - g.bandBottom) < near) continue
             drawLine(p.text.copy(alpha = 0.06f), Offset(map.left, y), Offset(map.right, y), hairline)
         }
         drawRect(
@@ -486,7 +614,11 @@ private fun GlucoseChart(
 
         g.emptyLabel?.let { drawText(it.layout, topLeft = Offset(it.x, it.y)) }
 
-        for (layer in g.layers) drawPath(layer.line, color = layer.color, style = g.lineStroke)
+        val glow = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        clipRect(right = map.left + (map.right - map.left) * reveal.value + 12.dp.toPx()) {
+            for (layer in g.layers) drawPath(layer.line, color = layer.color.copy(alpha = 0.12f), style = glow)
+            for (layer in g.layers) drawPath(layer.line, color = layer.color, style = g.lineStroke)
+        }
 
         for (label in g.yLabels) drawText(label.layout, topLeft = Offset(label.x, label.y))
         for (label in g.xLabels) drawText(label.layout, topLeft = Offset(label.x, label.y))
@@ -496,8 +628,10 @@ private fun GlucoseChart(
             if (c.hollow) {
                 drawCircle(p.muted, 5.dp.toPx(), c.center, style = g.ringStroke)
             } else {
-                drawCircle(c.color, 6.dp.toPx(), c.center)
-                drawCircle(p.background, 6.dp.toPx(), c.center, style = Stroke(width = 1.5.dp.toPx()))
+                val a = ((reveal.value - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                drawCircle(c.color.copy(alpha = 0.18f * a), 14.dp.toPx(), c.center)
+                drawCircle(c.color.copy(alpha = a), 6.dp.toPx(), c.center)
+                drawCircle(p.background.copy(alpha = a), 6.dp.toPx(), c.center, style = Stroke(width = 2.dp.toPx()))
             }
         }
 
@@ -507,10 +641,12 @@ private fun GlucoseChart(
         if (reading != null && tip != null) {
             val rx = map.x(reading.timestamp)
             val ry = map.y(reading.mgdl)
-            drawLine(p.text.copy(alpha = 0.35f), Offset(rx, map.top), Offset(rx, map.bottom), hairline)
-            drawCircle(p.text, 4.dp.toPx(), Offset(rx, ry))
+            drawLine(p.text.copy(alpha = 0.25f), Offset(rx, map.top), Offset(rx, map.bottom), hairline,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+            drawCircle(p.background, 7.dp.toPx(), Offset(rx, ry))
+            drawCircle(p.text, 5.dp.toPx(), Offset(rx, ry))
 
-            val padX = 10.dp.toPx()
+            val padX = 14.dp.toPx()
             val padY = 6.dp.toPx()
             val w = tip.size.width + padX * 2
             val h = tip.size.height + padY * 2
@@ -520,10 +656,10 @@ private fun GlucoseChart(
             if (ly < map.top) ly = ry + gap
             ly = minOf(maxOf(ly, map.top), map.bottom - h)
             drawRoundRect(
-                color = p.text.copy(alpha = 0.16f),
+                color = p.text,
                 topLeft = Offset(lx, ly),
                 size = Size(w, h),
-                cornerRadius = CornerRadius(8.dp.toPx()),
+                cornerRadius = CornerRadius(h / 2f),
             )
             drawText(tip, topLeft = Offset(lx + padX, ly + padY))
         }

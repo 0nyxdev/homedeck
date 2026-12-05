@@ -217,7 +217,7 @@ fun formatDelta(perMinuteMgdl: Double?, units: GlucoseUnit): String? {
     else (per5 / MGDL_PER_MMOL * 10).roundToInt() / 10.0
     val sign = when {
         shown > 0 -> "+"
-        shown < 0 -> "-"
+        shown < 0 -> "−" // true minus sign, not a hyphen
         else -> ""
     }
     val magnitude = abs(shown)
@@ -244,3 +244,25 @@ fun isCurrent(state: FreshnessState): Boolean =
 
 private const val AXIS_FLOOR_MGDL = 36.0
 private const val AXIS_HEADROOM_MGDL = 18.0
+
+/** Share of readings below, inside and above the consensus target range (AGP: 70–180 mg/dL). */
+data class TimeInRange(val below: Float, val inRange: Float, val above: Float)
+
+fun timeInRange(mgdl: List<Double>, lowMgdl: Double = 70.0, highMgdl: Double = 180.0): TimeInRange? {
+    if (mgdl.isEmpty()) return null
+    val n = mgdl.size.toFloat()
+    val below = mgdl.count { it < lowMgdl } / n
+    val above = mgdl.count { it > highMgdl } / n
+    return TimeInRange(below, 1f - below - above, above)
+}
+
+/**
+ * Averages consecutive readings into at most [maxPoints] buckets (time and value), so dense
+ * windows (12h/24h: hundreds of whole-mg/dL points in a few hundred pixels) don't draw as
+ * stair-steps. Short runs are returned unchanged.
+ */
+fun downsample(run: List<GlucoseEntity>, maxPoints: Int): List<GlucoseEntity> {
+    if (maxPoints < 2 || run.size <= maxPoints) return run
+    val per = ceil(run.size / maxPoints.toDouble()).toInt()
+    return run.chunked(per).map { c -> c.last().copy(timestamp = c.sumOf { it.timestamp } / c.size, mgdl = c.sumOf { it.mgdl } / c.size) }
+}

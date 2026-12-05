@@ -162,7 +162,7 @@ class GlucoseMathTest {
     fun deltaFormatsSignedFiveMinuteChange() {
         // 1 mg/dL per minute is 5 mg/dL per 5 min.
         assertEquals("+5", formatDelta(1.0, GlucoseUnit.MG_DL))
-        assertEquals("-5", formatDelta(-1.0, GlucoseUnit.MG_DL))
+        assertEquals("−5", formatDelta(-1.0, GlucoseUnit.MG_DL))
         assertEquals("0", formatDelta(0.0, GlucoseUnit.MG_DL))
         assertEquals("+0.3", formatDelta(1.0, GlucoseUnit.MMOL))
         assertNull(formatDelta(null, GlucoseUnit.MG_DL))
@@ -198,5 +198,27 @@ class CalmAxisTest {
         // Band must not fill the chart: room below low and above high.
         org.junit.Assert.assertTrue(s.yMin <= 40.0 && s.yMax >= 198.0)
         chartTicks(s).forEach { org.junit.Assert.assertEquals(0.0, (it / MGDL_PER_MMOL) % 1.0, 1e-6) }
+    }
+}
+
+class TimeInRangeTest {
+    @org.junit.Test
+    fun splitsReadingsByTargetRange() {
+        val t = timeInRange(listOf(60.0, 100.0, 150.0, 200.0))!!
+        org.junit.Assert.assertEquals(0.25f, t.below, 1e-6f)
+        org.junit.Assert.assertEquals(0.5f, t.inRange, 1e-6f)
+        org.junit.Assert.assertEquals(0.25f, t.above, 1e-6f)
+        org.junit.Assert.assertNull(timeInRange(emptyList()))
+    }
+}
+
+class DownsampleTest {
+    @org.junit.Test
+    fun averagesDenseRunsAndKeepsShortOnes() {
+        val run = (0 until 10).map { com.homedeck.glucose.GlucoseEntity(timestamp = it * 300_000L, mgdl = if (it % 2 == 0) 100.0 else 102.0, trend = null) }
+        val d = downsample(run, 5)
+        org.junit.Assert.assertEquals(5, d.size)
+        d.forEach { org.junit.Assert.assertEquals(101.0, it.mgdl, 1e-9) }
+        org.junit.Assert.assertSame(run, downsample(run, 20))
     }
 }

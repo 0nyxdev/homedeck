@@ -36,8 +36,8 @@ private const val DAY_MILLIS = 24 * 60 * 60_000L
 private const val DAY_MINUTES = 24 * 60.0
 private const val DRIFT_PEAK_MINUTE = 16 * 60.0 // slow swing peaks mid-afternoon, lowest about 04:00
 
-private const val RISE_MINUTES = 45.0
-private const val DECAY_MINUTES = 90.0
+private const val RISE_MINUTES = 60.0
+private const val DECAY_MINUTES = 150.0
 
 /** Meal rises, local clock time: breakfast, lunch, dinner. Overnight has none. */
 private data class Meal(val startMinute: Double, val peakRise: Double)
@@ -45,7 +45,7 @@ private val MEALS = listOf(Meal(7 * 60 + 30.0, 40.0), Meal(12 * 60 + 45.0, 35.0)
 
 /**
  * Pure simulated curve, one reading per 5-minute slot. Slow daily drift plus three meal rises
- * (smooth ~45 min rise, ~90 min decay), mild seeded noise. Pinned scenarios are shifted so their
+ * (smooth ~60 min rise, ~150 min decay, like a typical post-meal curve), mild seeded noise. Pinned scenarios are shifted so their
  * value at the end of the history is exactly [DemoScenario.level]. Same slot and scenario always
  * give the same reading, so recordings repeat. No Android types, so it is unit tested on the JVM.
  */

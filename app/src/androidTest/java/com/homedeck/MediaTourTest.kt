@@ -203,7 +203,7 @@ class MediaTourTest {
     // Holds on the chart, drags along it so the inspection tooltip shows, then screenshots while held.
     private fun longPressInspect() {
         val x0 = 420f // on the chart (the value column sits to its left)
-        val y = 240f
+        val y = 340f
         val down = SystemClock.uptimeMillis()
         inst.sendPointerSync(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x0, y, 0))
         SystemClock.sleep(800)

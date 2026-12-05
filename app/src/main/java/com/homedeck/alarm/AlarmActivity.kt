@@ -64,7 +64,7 @@ class AlarmActivity : ComponentActivity() {
         testMode = intent.getBooleanExtra(EXTRA_TEST, false)
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = darkColorScheme(), typography = com.homedeck.ui.InterTypography) {
                 val status by AlarmController.status.collectAsState()
                 val test = testMode
                 AlarmScreen(
