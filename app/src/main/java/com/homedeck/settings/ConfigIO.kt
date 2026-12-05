@@ -4,11 +4,15 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.homedeck.deck.DeckAction
 import com.homedeck.deck.DeckButton
@@ -217,11 +221,15 @@ fun ConfigIOSection(
                 .onFailure { onMessage("Import rejected: ${it.message}") }
         }
     }
-    Column(modifier) {
-        Button(onClick = { exportLauncher.launch("homedeck-config.json") }) { Text("Export configuration") }
-        Button(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) }) {
-            Text("Import configuration")
-        }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(
+            onClick = { exportLauncher.launch("homedeck-config.json") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        ) { Text("Export configuration") }
+        Button(
+            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        ) { Text("Import configuration") }
     }
 }
 

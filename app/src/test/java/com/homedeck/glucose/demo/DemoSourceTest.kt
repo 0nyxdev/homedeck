@@ -18,29 +18,30 @@ class DemoSourceTest {
 
     @Test
     fun sameSlotAndScenarioGiveSameReading() {
-        val a = DemoCurve(DemoScenario.NORMAL).readingAt(now)
-        assertEquals(a, DemoCurve(DemoScenario.NORMAL).readingAt(now + 2 * min))
+        val a = DemoCurve(DemoScenario.NORMAL, now).readingAt(now)
+        assertEquals(a, DemoCurve(DemoScenario.NORMAL, now).readingAt(now + 2 * min))
         assertEquals(com.homedeck.glucose.ReadingSource.DEMO, a.source)
     }
 
     @Test
     fun backfillCovers24HoursOldestFirst() {
-        val readings = DemoCurve(DemoScenario.NORMAL).backfill(now)
+        val curve = DemoCurve(DemoScenario.NORMAL, now)
+        val readings = curve.backfill()
         assertEquals(289, readings.size)
         assertEquals(24 * 60 * min, readings.last().timestampMillis - readings.first().timestampMillis)
-        assertEquals(DemoCurve(DemoScenario.NORMAL).slotOf(now), readings.last().timestampMillis)
+        assertEquals(curve.slotOf(now), readings.last().timestampMillis)
         assertTrue(readings.zipWithNext().all { (x, y) -> x.timestampMillis < y.timestampMillis })
     }
 
     @Test
     fun staleScenarioEndsThirtyMinutesAgo() {
-        val last = DemoCurve(DemoScenario.STALE).backfill(now).last()
+        val last = DemoCurve(DemoScenario.STALE, now).backfill().last()
         assertTrue(now - last.timestampMillis >= 30 * min)
     }
 
     @Test
     fun scenarioValuesStayInTheirBand() {
-        val curve = { s: DemoScenario -> DemoCurve(s).backfill(now).map { it.mgdl } }
+        val curve = { s: DemoScenario -> DemoCurve(s, now).backfill().map { it.mgdl } }
         assertTrue(curve(DemoScenario.NORMAL).all { it in 60.0..160.0 })
         assertTrue(curve(DemoScenario.LOW).all { it in 50.0..80.0 })
         assertTrue(curve(DemoScenario.URGENT_LOW).all { it < 55.0 })
@@ -48,9 +49,34 @@ class DemoSourceTest {
     }
 
     @Test
-    fun trendFollowsCurveSlope() {
-        // At minute 0 the sine is rising at its steepest (about 2 mg/dL per minute).
-        assertEquals(Trend.RISING_QUICKLY, DemoCurve(DemoScenario.NORMAL).readingAt(0).trend)
+    fun pinnedScenariosLandOnTheirTargetAtNow() {
+        val last = { s: DemoScenario -> DemoCurve(s, now).backfill().last().mgdl }
+        assertTrue(last(DemoScenario.HIGH) > 250.0)
+        assertEquals(62.0, last(DemoScenario.LOW), 3.0)
+        assertEquals(46.0, last(DemoScenario.URGENT_LOW), 3.0)
+        assertEquals(110.0, last(DemoScenario.STALE), 3.0)
+    }
+
+    @Test
+    fun normalCurveHasMealRisesAndFallsNotOneHourSines() {
+        val trends = DemoCurve(DemoScenario.NORMAL, now).backfill().map { it.trend }.toSet()
+        // Post-meal decay is gentle (under 1 mg/dL per min), so it reads as stable rather than falling.
+        assertTrue(Trend.RISING in trends || Trend.RISING_QUICKLY in trends)
+        assertTrue(Trend.STABLE in trends)
+        // Meal rises are fast but not step changes: at most about 7 mg/dL of clean slope per 5 min, plus noise.
+        val values = DemoCurve(DemoScenario.NORMAL, now).backfill().map { it.mgdl }
+        assertTrue(values.zipWithNext().all { (x, y) -> kotlin.math.abs(x - y) <= 12.0 })
+    }
+
+    @Test
+    fun overnightIsFlat() {
+        val calendar = java.util.Calendar.getInstance()
+        val night = DemoCurve(DemoScenario.NORMAL, now).backfill().filter {
+            calendar.timeInMillis = it.timestampMillis
+            calendar.get(java.util.Calendar.HOUR_OF_DAY) in 1..4
+        }.map { it.mgdl }
+        assertTrue(night.size > 10)
+        assertTrue(night.max() - night.min() < 10.0)
     }
 
     @Test

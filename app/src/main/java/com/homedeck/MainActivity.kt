@@ -314,52 +314,53 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         alarm = AlarmController.status.collectAsState().value,
                         processStartMillis = app.processStartMillis,
                         onBack = { diagnosticsOpen = false },
-                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        modifier = Modifier.fillMaxSize(),
                     )
-                } else Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ConfigIOSection(
-                            settings = settings,
-                            deckButtons = deckButtons,
-                            onImport = { c ->
-                                scope.launch {
-                                    app.settingsRepo.save(c.settings)
-                                    app.deckRepo.save(c.deckButtons)
-                                }
-                            },
-                            onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
-                        )
-                        TextButton(onClick = { diagnosticsOpen = true }) { Text("Diagnostics") }
-                    }
-                SettingsScreen(
-                    settings = settings,
-                    onSave = { s ->
-                        scope.launch {
-                            app.settingsRepo.save(s)
-                            // A different person needs a fresh session to resolve the new connection.
-                            if (s.lluPatientId != settings.lluPatientId) app.glucose.forgetSession()
-                        }
-                    },
-                    onSaveLluCredentials = { email, password ->
-                        scope.launch {
-                            app.settingsRepo.setLluCredentials(email, password)
-                            app.glucose.forgetSession()
-                            GlucosePollService.start(context)
-                        }
-                    },
-                    onSaveHaToken = { token -> scope.launch { app.settingsRepo.setHaToken(token) } },
-                    onClearCredentials = {
-                        scope.launch {
-                            app.settingsRepo.clearCredentials()
-                            app.glucose.forgetSession()
-                            GlucosePollService.stop(context)
-                        }
-                    },
-                    onTestAlarm = { AlarmController.test(AlarmType.LOW) },
-                    onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
-                    onClearHistory = { scope.launch { app.glucose.deleteAll() } },
-                    modifier = Modifier.weight(1f),
-                )
+                } else {
+                    SettingsScreen(
+                        settings = settings,
+                        onSave = { s ->
+                            scope.launch {
+                                app.settingsRepo.save(s)
+                                // A different person needs a fresh session to resolve the new connection.
+                                if (s.lluPatientId != settings.lluPatientId) app.glucose.forgetSession()
+                            }
+                        },
+                        onSaveLluCredentials = { email, password ->
+                            scope.launch {
+                                app.settingsRepo.setLluCredentials(email, password)
+                                app.glucose.forgetSession()
+                                GlucosePollService.start(context)
+                            }
+                        },
+                        onSaveHaToken = { token -> scope.launch { app.settingsRepo.setHaToken(token) } },
+                        onClearCredentials = {
+                            scope.launch {
+                                app.settingsRepo.clearCredentials()
+                                app.glucose.forgetSession()
+                                GlucosePollService.stop(context)
+                            }
+                        },
+                        onTestAlarm = { AlarmController.test(AlarmType.LOW) },
+                        onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
+                        onClearHistory = { scope.launch { app.glucose.deleteAll() } },
+                        onBack = { settingsOpen = false },
+                        onOpenDiagnostics = { diagnosticsOpen = true },
+                        configuration = {
+                            ConfigIOSection(
+                                settings = settings,
+                                deckButtons = deckButtons,
+                                onImport = { c ->
+                                    scope.launch {
+                                        app.settingsRepo.save(c.settings)
+                                        app.deckRepo.save(c.deckButtons)
+                                    }
+                                },
+                                onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }

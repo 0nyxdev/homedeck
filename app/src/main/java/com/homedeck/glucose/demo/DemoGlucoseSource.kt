@@ -23,14 +23,14 @@ class DemoGlucoseSource(
     private val clock: () -> Long = System::currentTimeMillis,
     private val tickMillis: Long = 60_000L,
 ) {
-    private val curve = DemoCurve(scenario)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
     fun start() {
         job = scope.launch {
             val now = clock()
-            repo.ingestDemo(curve.backfill(now))
+            val curve = DemoCurve(scenario, now)
+            repo.ingestDemo(curve.backfill())
             if (scenario == DemoScenario.STALE) return@launch
             var last = curve.slotOf(now)
             while (true) {

@@ -42,7 +42,7 @@ Full recording: [docs/media/tour.mp4](media/tour.mp4) (about 60 s, 4 Mbps). A 48
 *Same chart at the 6-hour window.*
 
 ![Glucose chart, 24 hours](media/12-glucose-24h.png)
-*Same chart at the 24-hour window.*
+*Same chart at the 24-hour window. The demo curve drifts slowly, rises after three meals a day and stays flat overnight.*
 
 ![Chart inspection](media/13-glucose-inspect.png)
 *Long-press and drag on the chart shows the reading under the finger.*
@@ -53,15 +53,15 @@ Full recording: [docs/media/tour.mp4](media/tour.mp4) (about 60 s, 4 Mbps). A 48
 *Deck with no buttons yet.*
 
 ![Deck with sample buttons](media/15-deck-buttons.png)
-*Sample buttons. "Unknown" means no Home Assistant is connected in the demo.*
+*Sample buttons. "—" means no state: no Home Assistant is connected in the demo.*
 
 ## Settings and diagnostics
 
 ![Settings](media/16-settings.png)
-*Settings, opened by long-pressing the clock. Configuration import and export are at the top.*
+*Settings, opened by long-pressing the clock. Back stays pinned at the top; the sections scroll. Export and import are under Configuration, and Diagnostics is near the bottom.*
 
 ![Diagnostics](media/17-diagnostics.png)
-*Diagnostics in demo mode. Its Back button is below the fold on this screen size.*
+*Diagnostics in demo mode. Back stays pinned at the top and the rows scroll.*
 
 ![Night theme clock](media/18-clock-night.png)
 *Night theme: dimmed red palette on the clock.*
@@ -75,7 +75,7 @@ Full recording: [docs/media/tour.mp4](media/tour.mp4) (about 60 s, 4 Mbps). A 48
 *URGENT_LOW scenario.*
 
 ![High glucose alarm](media/21-alarm-high.png)
-*HIGH scenario. The tour lowers the high threshold to 200 mg/dL for this one shot, because the demo curve only crosses 250 at its peaks.*
+*HIGH scenario: the demo curve sits at about 265 mg/dL at the latest reading, above the default 250 mg/dL high threshold.*
 
 ![Stale data alarm](media/22-alarm-stale.png)
 *STALE scenario: the last reading is 30 minutes old.*

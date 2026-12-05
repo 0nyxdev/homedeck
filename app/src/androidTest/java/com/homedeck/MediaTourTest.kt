@@ -77,17 +77,17 @@ class MediaTourTest {
     private fun onboarding() {
         device.wait(Until.hasObject(By.textStartsWith("Setup 1 of")), 15_000)
         shot("onboarding-1-follower")
-        next()
+        next(expect = "Follower login")
 
         device.wait(Until.hasObject(By.text("Follower login")), 5_000)
         shot("onboarding-2-login")
-        next()
+        next(expect = "Alarm thresholds")
 
         device.wait(Until.hasObject(By.text("Alarm thresholds")), 5_000)
         shot("onboarding-3-thresholds")
         tapAfterScroll("I have confirmed these thresholds with my care team")
         shot("onboarding-3-thresholds-confirmed", 300)
-        next()
+        next(expect = "Play test alarm")
 
         device.wait(Until.hasObject(By.text("Play test alarm")), 5_000)
         shot("onboarding-4-test-alarm")
@@ -97,7 +97,7 @@ class MediaTourTest {
         device.findObject(By.text("Dismiss")).click()
         device.wait(Until.gone(By.text("Dismiss")), 5_000)
         device.wait(Until.hasObject(By.text("Play test alarm")), 5_000)
-        next()
+        next(expect = "Confirm setup")
 
         device.wait(Until.hasObject(By.text("Confirm setup")), 5_000)
         shot("onboarding-5-confirm")
@@ -131,13 +131,15 @@ class MediaTourTest {
         swipeRight()
         SystemClock.sleep(500)
         longPress(480, 240)
-        device.wait(Until.hasObject(By.text("Diagnostics")), 5_000)
+        device.wait(Until.hasObject(By.text("Open diagnostics")), 5_000)
         shot("settings", 800)
-        device.findObject(By.text("Diagnostics")).click()
+        tapAfterScroll("Open diagnostics") // it sits at the bottom of the scrolling settings
         device.wait(Until.hasObject(By.text("Copy report")), 5_000)
         shot("diagnostics", 800)
-        device.pressBack() // Diagnostics Back is below the fold; back closes settings too
-        SystemClock.sleep(500)
+        device.findObject(By.text("Back")).click() // back to settings
+        device.wait(Until.hasObject(By.text("Open diagnostics")), 5_000)
+        device.findObject(By.text("Back")).click() // close settings
+        device.wait(Until.gone(By.text("Open diagnostics")), 5_000)
 
         runBlocking {
             val current = app.settingsRepo.settings.first()
@@ -149,10 +151,6 @@ class MediaTourTest {
 
     private fun alarmTour() {
         for (scenario in listOf(DemoScenario.LOW, DemoScenario.URGENT_LOW, DemoScenario.HIGH, DemoScenario.STALE)) {
-            // The demo HIGH curve (centre 230, +/-35 mg/dL, 2 h period) only crosses 250 at its peaks, so the
-            // capture would depend on the wall clock. Lower the high threshold for that one scenario instead.
-            if (scenario == DemoScenario.HIGH) setHighThreshold(200)
-            if (scenario == DemoScenario.STALE) setHighThreshold(250)
             runBlocking { enableDemo(target, scenario) }
             // STALE is only re-checked on the 30 s feed tick (HomeDeckApp), so it needs up to one full tick.
             val waitMs = if (scenario == DemoScenario.STALE) 75_000L else 30_000L
@@ -167,7 +165,7 @@ class MediaTourTest {
 
     // The step content scrolls; swipe it up until the row is on screen, then tap it.
     private fun tapAfterScroll(text: String) {
-        repeat(6) {
+        repeat(20) {
             device.findObject(By.text(text))?.let { it.click(); return }
             device.swipe(480, 380, 480, 120, 20)
             SystemClock.sleep(400)
@@ -175,13 +173,13 @@ class MediaTourTest {
         error("Not found on screen: $text")
     }
 
-    private fun setHighThreshold(mgdl: Int) = runBlocking {
-        app.settingsRepo.save(app.settingsRepo.settings.first().copy(highMgDl = mgdl))
-    }
-
-    private fun next() {
-        device.findObject(By.text("Next")).click()
-        SystemClock.sleep(400)
+    // A tap on Next has been seen to go unhandled on the emulator, so retry until the expected step shows.
+    private fun next(expect: String) {
+        repeat(3) {
+            device.findObject(By.text("Next")).click()
+            if (device.wait(Until.hasObject(By.text(expect)), 2_000)) return
+        }
+        error("Next did not reach: $expect")
     }
 
     private fun swipeLeft() {
@@ -219,15 +217,15 @@ class MediaTourTest {
     }
 
     private fun sampleButtons(): List<DeckButton> = listOf(
-        DeckButton(id = "sample-bedroom-light", label = "Bedroom light", entityId = "light.bedroom", service = "light.toggle"),
-        DeckButton(id = "sample-fan", label = "Fan", entityId = "fan.bedroom_fan", service = "fan.toggle"),
-        DeckButton(id = "sample-heater", label = "Heater", entityId = "switch.heater", service = "switch.toggle"),
-        DeckButton(id = "sample-good-night", label = "Good night scene", entityId = "scene.good_night", service = "scene.turn_on"),
+        DeckButton(id = "sample-bedroom-light", label = "Bedroom light", entityId = "light.bedroom", service = "light.toggle", icon = "star"),
+        DeckButton(id = "sample-fan", label = "Fan", entityId = "fan.bedroom_fan", service = "fan.toggle", icon = "refresh"),
+        DeckButton(id = "sample-heater", label = "Heater", entityId = "switch.heater", service = "switch.toggle", icon = "favorite"),
+        DeckButton(id = "sample-good-night", label = "Good night scene", entityId = "scene.good_night", service = "scene.turn_on", icon = "home"),
         DeckButton(
-            id = "sample-wake-pc", label = "Wake PC", entityId = "", service = "",
+            id = "sample-wake-pc", label = "Wake PC", entityId = "", service = "", icon = "notification",
             action = DeckAction.WakeOnLan(mac = "00:11:22:33:44:55", name = "Desktop"),
         ),
-        DeckButton(id = "sample-dnd", label = "Do not disturb", entityId = "input_boolean.do_not_disturb", service = "input_boolean.toggle"),
+        DeckButton(id = "sample-dnd", label = "Do not disturb", entityId = "input_boolean.do_not_disturb", service = "input_boolean.toggle", icon = "lock"),
     )
 
     private fun shot(name: String, settleMs: Long = 600) {

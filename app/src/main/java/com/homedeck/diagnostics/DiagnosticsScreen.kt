@@ -13,12 +13,14 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -134,30 +137,33 @@ fun DiagnosticsScreen(
         val facts = readDeviceFacts(context, configuration.screenWidthDp, configuration.screenHeightDp, density)
         diagnosticRows(facts, glucose, poll, alarm, processStartMillis, now)
     }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("Diagnostics")
-        rows.forEach { (label, value) ->
-            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-                Text(label, Modifier.padding(end = 8.dp))
-                Text(value)
-            }
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onBack, modifier = Modifier.heightIn(min = 56.dp)) { Text("Back") }
+            Text("Diagnostics", style = MaterialTheme.typography.headlineSmall)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            rows.forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                    Text(label, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text(value, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             Button(
                 onClick = {
                     val report = diagnosticsReport(rows, DiagLog.lines())
                     context.getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("HomeDeck diagnostics", report))
                 },
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = 56.dp),
             ) { Text("Copy report") }
-            Button(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
         }
     }
 }

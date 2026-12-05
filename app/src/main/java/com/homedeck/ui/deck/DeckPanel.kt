@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.deck.DeckButton
+import com.homedeck.ui.LocalPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -74,6 +76,9 @@ private sealed interface Slot {
 private val SuccessColor = Color(0xFF2E7D32)
 private val FailureColor = Color(0xFFC62828)
 private val OfflineColor = Color(0xFFEF6C00)
+private val TileCorner = 20.dp
+/** Shown when a button has no icon chosen. */
+private val DefaultTileIcon = Icons.Filled.PlayArrow
 
 /**
  * Stream Deck-style grid with pages, edit mode and a confirm prompt for [DeckButton.confirm].
@@ -270,10 +275,12 @@ private fun DeckTile(
 
     // A chosen colour replaces the state colour; the status text still shows on/off.
     val custom = colorArgb(button.color)?.let { Color(it) }
+    // Default tints come from the active palette, so night mode stays red. Off and unknown are faint cards on black.
+    val palette = LocalPalette.current
     val stateBg = custom ?: when (state) {
-        TileState.On -> MaterialTheme.colorScheme.primaryContainer
-        TileState.Off -> MaterialTheme.colorScheme.surfaceVariant
-        TileState.Unknown, TileState.Unavailable -> MaterialTheme.colorScheme.surface
+        TileState.On -> palette.ok.copy(alpha = 0.5f)
+        TileState.Off -> palette.text.copy(alpha = 0.14f)
+        TileState.Unknown, TileState.Unavailable -> palette.text.copy(alpha = 0.07f)
     }
     val flashBg = when (feedback) {
         PressFeedback.OK -> SuccessColor
@@ -288,6 +295,7 @@ private fun DeckTile(
         else -> MaterialTheme.colorScheme.onSurface
     }
 
+    // "—" rather than "Unknown": with no state (no Home Assistant, or not polled yet) there is nothing to report.
     val status = when (feedback) {
         PressFeedback.WORKING -> "Running"
         PressFeedback.OK -> "Done"
@@ -296,7 +304,7 @@ private fun DeckTile(
         null -> when (state) {
             TileState.On -> "On"
             TileState.Off -> "Off"
-            TileState.Unknown -> "Unknown"
+            TileState.Unknown -> "—"
             TileState.Unavailable -> "Unavailable"
         }
     }
@@ -305,9 +313,9 @@ private fun DeckTile(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(TileCorner))
             .background(bg)
-            .then(if (editMode) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)) else Modifier)
+            .then(if (editMode) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(TileCorner)) else Modifier)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -322,20 +330,37 @@ private fun DeckTile(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (feedback == PressFeedback.WORKING) {
-                CircularProgressIndicator(modifier = Modifier.size(40.dp), strokeWidth = 4.dp, color = ink)
+                CircularProgressIndicator(modifier = Modifier.size(56.dp), strokeWidth = 5.dp, color = ink)
             } else {
-                iconFor(button.icon)?.let { Icon(it, contentDescription = null, modifier = Modifier.size(40.dp), tint = ink) }
+                Icon(
+                    iconFor(button.icon) ?: DefaultTileIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(56.dp),
+                    tint = ink,
+                )
             }
+            Spacer(Modifier.height(6.dp))
             Text(
                 button.label.ifBlank { button.entityId },
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = if (state == TileState.Unavailable && feedback == null) ink.copy(alpha = 0.5f) else ink,
                 textAlign = TextAlign.Center,
+                lineHeight = 24.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(status, style = MaterialTheme.typography.bodyMedium, color = ink)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                status,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = ink,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(ink.copy(alpha = 0.16f))
+                    .padding(horizontal = 14.dp, vertical = 3.dp),
+            )
         }
         if (feedback == PressFeedback.OFFLINE) {
             Text(
