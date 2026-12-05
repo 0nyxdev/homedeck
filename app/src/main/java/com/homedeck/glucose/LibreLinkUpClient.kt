@@ -1,0 +1,198 @@
+package com.homedeck.glucose
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// Unofficial LibreLinkUp endpoints; they may change without notice.
+const val LLU_PRODUCT = "llu.android"
+const val LLU_VERSION = "4.16.0"
+private const val DEFAULT_BASE_URL = "https://api.libreview.io"
+
+data class LibreLinkUpCredentials(val email: String, val password: String) {
+    override fun toString() = "LibreLinkUpCredentials(redacted)"
+}
+
+/** Session token + account id. toString is redacted so it cannot leak into logs. */
+data class LibreLinkUpSession(
+    val baseUrl: String,
+    val token: String,
+    val accountId: String,
+    val expiresAtMillis: Long,
+    val patientId: String? = null,
+) {
+    override fun toString() = "LibreLinkUpSession(baseUrl=$baseUrl, redacted)"
+}
+
+sealed class LibreLinkUpException(message: String) : Exception(message) {
+    class NotConfigured : LibreLinkUpException("LibreLinkUp is not configured")
+    class InvalidCredentials : LibreLinkUpException("LibreLinkUp rejected the email or password")
+    class SessionExpired : LibreLinkUpException("LibreLinkUp session expired")
+    class NoConnections : LibreLinkUpException("No glucose sharing connections on this account")
+    class RateLimited(val retryAfterSeconds: Long?) : LibreLinkUpException("LibreLinkUp rate limit reached")
+    class Api(val code: Int) : LibreLinkUpException("LibreLinkUp request failed ($code)")
+    class UnexpectedResponse : LibreLinkUpException("Unexpected LibreLinkUp response")
+}
+
+/**
+ * LibreLinkUp follower API client. [regionBaseUrl] maps a region code from a
+ * login redirect (e.g. "eu") to its base URL; overridable for tests.
+ */
+class LibreLinkUpClient(
+    private val http: OkHttpClient = OkHttpClient(),
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val regionBaseUrl: (String) -> String = { "https://api-$it.libreview.io" },
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun login(credentials: LibreLinkUpCredentials): LibreLinkUpSession =
+        loginAt(baseUrl, credentials, redirected = false)
+
+    private suspend fun loginAt(
+        base: String,
+        credentials: LibreLinkUpCredentials,
+        redirected: Boolean,
+    ): LibreLinkUpSession {
+        val body = json.encodeToString(LoginRequest(credentials.email, credentials.password))
+            .toRequestBody("application/json".toMediaType())
+        val request = Request.Builder()
+            .url("$base/llu/auth/login")
+            .header("product", LLU_PRODUCT)
+            .header("version", LLU_VERSION)
+            .post(body)
+            .build()
+        val data = send(request) { LibreLinkUpException.InvalidCredentials() }
+        val login = json.decodeFromJsonElement<LoginData>(data)
+
+        if (login.redirect) {
+            val region = login.region ?: throw LibreLinkUpException.UnexpectedResponse()
+            if (redirected) throw LibreLinkUpException.UnexpectedResponse()
+            return loginAt(regionBaseUrl(region), credentials, redirected = true)
+        }
+        val user = login.user ?: throw LibreLinkUpException.UnexpectedResponse()
+        val ticket = login.authTicket ?: throw LibreLinkUpException.UnexpectedResponse()
+        return LibreLinkUpSession(
+            baseUrl = base,
+            token = ticket.token,
+            accountId = accountIdFor(user.id),
+            expiresAtMillis = ticket.expires * 1000,
+        )
+    }
+
+    suspend fun patientIds(session: LibreLinkUpSession): List<String> {
+        val data = send(session.authorized("/llu/connections")) { LibreLinkUpException.SessionExpired() }
+        return json.decodeFromJsonElement<List<Connection>>(data).map { it.patientId }
+    }
+
+    suspend fun graph(session: LibreLinkUpSession, patientId: String): List<GlucoseReading> {
+        val data = send(session.authorized("/llu/connections/$patientId/graph")) {
+            LibreLinkUpException.SessionExpired()
+        }
+        val graph = json.decodeFromJsonElement<GraphData>(data)
+        return (graph.graphData + listOfNotNull(graph.connection?.glucoseMeasurement))
+            .map { it.toReading() }
+    }
+
+    private fun LibreLinkUpSession.authorized(path: String): Request = Request.Builder()
+        .url(baseUrl + path)
+        .header("product", LLU_PRODUCT)
+        .header("version", LLU_VERSION)
+        .header("Authorization", "Bearer $token")
+        .header("Account-Id", accountId)
+        .build()
+
+    /** Runs the request; maps 401 / status 2 to [onAuthFailure], 429 to RateLimited. */
+    private suspend fun send(
+        request: Request,
+        onAuthFailure: () -> LibreLinkUpException,
+    ): JsonElement = withContext(Dispatchers.IO) {
+        http.newCall(request).execute().use { response ->
+            when {
+                response.code == 401 -> throw onAuthFailure()
+                response.code == 429 -> throw LibreLinkUpException.RateLimited(
+                    response.header("Retry-After")?.toLongOrNull()
+                )
+                !response.isSuccessful -> throw LibreLinkUpException.Api(response.code)
+            }
+            val text = response.body?.string() ?: throw LibreLinkUpException.UnexpectedResponse()
+            val envelope = json.decodeFromString<Envelope>(text)
+            when (envelope.status) {
+                0 -> envelope.data ?: throw LibreLinkUpException.UnexpectedResponse()
+                2 -> throw onAuthFailure()
+                else -> throw LibreLinkUpException.Api(envelope.status)
+            }
+        }
+    }
+}
+
+/** Parses LibreLinkUp FactoryTimestamp ("M/d/yyyy h:mm:ss a", UTC) to epoch millis. */
+internal fun parseFactoryTimestamp(value: String): Long =
+    LocalDateTime.parse(value.trim(), FACTORY_TIMESTAMP)
+        .toInstant(ZoneOffset.UTC)
+        .toEpochMilli()
+
+private val FACTORY_TIMESTAMP = DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", Locale.US)
+
+internal fun accountIdFor(userId: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(userId.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+@Serializable
+private data class LoginRequest(val email: String, val password: String)
+
+@Serializable
+private data class Envelope(val status: Int = 0, val data: JsonElement? = null)
+
+@Serializable
+private data class LoginData(
+    val redirect: Boolean = false,
+    val region: String? = null,
+    val user: User? = null,
+    val authTicket: AuthTicket? = null,
+)
+
+@Serializable
+private data class User(val id: String)
+
+@Serializable
+private data class AuthTicket(val token: String, val expires: Long)
+
+@Serializable
+private data class Connection(
+    val patientId: String,
+    val glucoseMeasurement: Measurement? = null,
+)
+
+@Serializable
+private data class GraphData(
+    val connection: Connection? = null,
+    val graphData: List<Measurement> = emptyList(),
+)
+
+@Serializable
+private data class Measurement(
+    @SerialName("FactoryTimestamp") val factoryTimestamp: String,
+    @SerialName("ValueInMgPerDl") val valueInMgPerDl: Double,
+    @SerialName("TrendArrow") val trendArrow: Int? = null,
+) {
+    fun toReading() = GlucoseReading(
+        timestampMillis = parseFactoryTimestamp(factoryTimestamp),
+        mgdl = valueInMgPerDl,
+        trend = Trend.fromArrow(trendArrow),
+    )
+}

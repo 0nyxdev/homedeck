@@ -1,0 +1,130 @@
+package com.homedeck.alarm
+
+import kotlin.math.roundToInt
+
+/** Supplementary glucose alarms. Not a certified medical device. */
+
+const val MGDL_PER_MMOL = 18.0182
+
+/** Declaration order is priority order: earlier = higher priority. */
+enum class AlarmType { URGENT_LOW, LOW, STALE, HIGH }
+
+object GlucoseUnits {
+    fun mmolToMgdl(mmol: Double): Int = (mmol * MGDL_PER_MMOL).roundToInt()
+    fun mgdlToMmol(mgdl: Int): Double = mgdl / MGDL_PER_MMOL
+}
+
+data class GlucoseReading(val timestampMillis: Long, val mgdl: Int)
+
+data class AlarmSettings(
+    val enabled: Boolean = true,
+    val urgentLowMgdl: Int = 55,
+    val lowMgdl: Int = 70,
+    val highMgdl: Int = 250,
+    val hysteresisMgdl: Int = 5,
+    val staleMinutes: Int = 20,
+    /** Snooze length per type. Urgent low is capped at [URGENT_LOW_SNOOZE_CAP_MINUTES] regardless. */
+    val snoozeMinutes: Map<AlarmType, Int> = mapOf(
+        AlarmType.URGENT_LOW to 15,
+        AlarmType.LOW to 10,
+        AlarmType.HIGH to 30,
+        AlarmType.STALE to 15,
+    ),
+) {
+    /** Ordering and non-negative hysteresis; caller should reject the settings otherwise. */
+    fun thresholdsConsistent(): Boolean =
+        urgentLowMgdl < lowMgdl && lowMgdl < highMgdl && hysteresisMgdl >= 0 && staleMinutes > 0
+
+    fun snoozeMillis(type: AlarmType): Long {
+        val minutes = snoozeMinutes[type] ?: 0
+        val capped = if (type == AlarmType.URGENT_LOW) minOf(minutes, URGENT_LOW_SNOOZE_CAP_MINUTES) else minutes
+        return capped * MINUTE_MILLIS
+    }
+
+    companion object {
+        const val URGENT_LOW_SNOOZE_CAP_MINUTES = 15
+    }
+}
+
+/** Raised conditions, user acknowledgements and snooze expiries. Immutable. */
+data class AlarmState(
+    val active: Set<AlarmType> = emptySet(),
+    val acknowledged: Set<AlarmType> = emptySet(),
+    val snoozedUntil: Map<AlarmType, Long> = emptyMap(),
+) {
+    /** Silences the type while its condition persists. Clears any pending snooze. */
+    fun acknowledge(type: AlarmType): AlarmState =
+        copy(acknowledged = acknowledged + type, snoozedUntil = snoozedUntil - type)
+
+    fun snooze(type: AlarmType, nowMillis: Long, settings: AlarmSettings): AlarmState =
+        copy(
+            acknowledged = acknowledged + type,
+            snoozedUntil = snoozedUntil + (type to nowMillis + settings.snoozeMillis(type)),
+        )
+}
+
+data class AlarmEvaluation(
+    val state: AlarmState,
+    /** Alarm that should be sounding now, or null for silence. */
+    val sound: AlarmType?,
+)
+
+object AlarmEvaluator {
+
+    /**
+     * Evaluates the latest reading at [nowMillis]. Null or stale readings never raise threshold alarms;
+     * they raise [AlarmType.STALE] instead. Hysteresis keeps a condition raised until the value
+     * moves [AlarmSettings.hysteresisMgdl] back into range.
+     */
+    fun evaluate(
+        reading: GlucoseReading?,
+        nowMillis: Long,
+        settings: AlarmSettings,
+        state: AlarmState,
+    ): AlarmEvaluation {
+        // Expired snoozes drop their acknowledgement so the alarm re-fires if still active.
+        val expired = state.snoozedUntil.filterValues { it <= nowMillis }.keys
+        val acknowledged = state.acknowledged - expired
+        val snoozes = state.snoozedUntil - expired
+
+        val h = settings.hysteresisMgdl
+        val wasActive = state.active
+        val raised = mutableSetOf<AlarmType>()
+
+        val fresh = reading != null && nowMillis - reading.timestampMillis <= settings.staleMinutes * MINUTE_MILLIS
+        if (reading == null || !fresh) {
+            if (settings.enabled) raised += AlarmType.STALE
+        } else {
+            val v = reading.mgdl
+            // Urgent low cannot be disabled.
+            if (v <= settings.urgentLowMgdl || (AlarmType.URGENT_LOW in wasActive && v < settings.urgentLowMgdl + h)) {
+                raised += AlarmType.URGENT_LOW
+            }
+            if (settings.enabled &&
+                (v <= settings.lowMgdl || (AlarmType.LOW in wasActive && v < settings.lowMgdl + h))
+            ) {
+                raised += AlarmType.LOW
+            }
+            if (settings.enabled &&
+                (v >= settings.highMgdl || (AlarmType.HIGH in wasActive && v > settings.highMgdl - h))
+            ) {
+                raised += AlarmType.HIGH
+            }
+        }
+
+        // Resolved conditions forget acknowledgements and snoozes.
+        val next = AlarmState(
+            active = raised,
+            acknowledged = acknowledged.intersect(raised),
+            snoozedUntil = snoozes.filterKeys { it in raised },
+        )
+
+        // Urgent low pre-empts low: low is subsumed while urgent low is active.
+        val candidates = AlarmType.entries.filter { it in raised && !(it == AlarmType.LOW && AlarmType.URGENT_LOW in raised) }
+        val sound = candidates.firstOrNull { it !in next.acknowledged }
+
+        return AlarmEvaluation(next, sound)
+    }
+}
+
+internal const val MINUTE_MILLIS = 60_000L

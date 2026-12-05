@@ -1,0 +1,18 @@
+{
+  "status": 0,
+  "data": {
+    "connection": {
+      "patientId": "fixture-patient-1",
+      "glucoseMeasurement": {
+        "FactoryTimestamp": "12/5/2026 9:30:00 AM",
+        "ValueInMgPerDl": 104.0,
+        "TrendArrow": 4
+      }
+    },
+    "graphData": [
+      { "FactoryTimestamp": "12/5/2026 9:00:00 AM", "ValueInMgPerDl": 98.0 },
+      { "FactoryTimestamp": "12/5/2026 9:15:00 AM", "ValueInMgPerDl": 101.0, "TrendArrow": 3 },
+      { "FactoryTimestamp": "12/5/2026 9:30:00 AM", "ValueInMgPerDl": 104.0, "TrendArrow": 4 }
+    ]
+  }
+}

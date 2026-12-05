@@ -1,0 +1,14 @@
+{
+  "status": 0,
+  "data": [
+    {
+      "patientId": "fixture-patient-1",
+      "firstName": "Fixture",
+      "glucoseMeasurement": {
+        "FactoryTimestamp": "12/5/2026 9:30:00 AM",
+        "ValueInMgPerDl": 104.0,
+        "TrendArrow": 3
+      }
+    }
+  ]
+}
