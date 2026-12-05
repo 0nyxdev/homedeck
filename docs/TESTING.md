@@ -20,13 +20,14 @@ Results of local runs are not recorded in this document. Re-run before claiming 
 | `glucose/GlucoseStateTest.kt` | stale threshold, future timestamps in repository state | 5 |
 | `deck/DeckButtonTest.kt` | JSON round-trip, unknown fields, service split | 4 |
 | `deck/HomeAssistantClientTest.kt` | service request shape, trailing slash, invalid URL | 4 |
+| `ui/NightModeTest.kt` | night window wrap-around past midnight | 3 |
 | `ExampleUnitTest.kt` | template placeholder | 1 |
 
 Fixtures: `app/src/test/resources/librelinkup/*.json` are synthetic. Do not add real account responses or real readings.
 
 ## Not unit-tested
 
-Repository poll and session logic, poll-service backoff, `SecretStore` (Keystore), DataStore settings, Room DAO, `AlarmController`, HA execution path, all Compose UI. These need instrumented or JVM tests with fakes, or physical checks.
+Repository poll and session logic, poll-service backoff, `SecretStore` (Keystore), DataStore settings, Room DAO, `AlarmController`, HA execution path, `HomeDeckApp` wiring, all Compose UI (including the chart). These need instrumented or JVM tests with fakes, or physical checks.
 
 ## Not done
 

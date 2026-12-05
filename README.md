@@ -6,14 +6,9 @@ Personal project. Private repository. Not a medical device.
 
 ## Status
 
-Early. The codebase has the glucose data layer, alarm evaluation, Home Assistant client and settings storage, with unit tests for most of the pure logic. Several pieces are not yet wired together and the UI is largely placeholder. See [docs/ROADMAP.md](docs/ROADMAP.md) for the honest checklist.
+Early. The app is wired end to end in code: `HomeDeckApp` starts glucose polling when credentials exist, feeds `AlarmController` from glucose state and settings, and the UI shows a glucose chart, a clock with a glucose indicator, a Home Assistant deck, and night dimming. Unit tests cover the pure logic.
 
-Known integration gaps at this commit:
-
-- Nothing starts `GlucosePollService` except `BootReceiver`, and `GlucosePollService.credentialsProvider` is never set, so monitoring cannot start.
-- `AlarmController.update()` has no callers, so glucose alarms are not driven by readings yet.
-- `GlucosePanel` is a text placeholder; there is no chart.
-- Physical-device validation has not been done.
+Not yet verified: physical-device behaviour and live LibreLinkUp login (both OUTSTANDING). See [docs/ROADMAP.md](docs/ROADMAP.md) for the honest checklist.
 
 ## Documentation
 

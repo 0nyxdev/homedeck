@@ -1,8 +1,8 @@
 # Roadmap
 
-Definition: **done** = code exists and is unit-tested. Anything that needs the physical device, live credentials, or a hardware path is **OUTSTANDING/UNVERIFIED** until actually run.
+Definition: **done** = code exists and is unit-tested, or is wired into the running app. Anything that needs the physical device, live credentials, or a hardware path is **OUTSTANDING/UNVERIFIED** until actually run.
 
-Last reviewed at commit `5c57613`. Test status is from reading the test sources, not from a run recorded here.
+Last reviewed at commit `0c1d9dd` (app wiring). Test status is from reading the test sources, not from a run recorded here.
 
 ## Done (code exists and unit-tested)
 
@@ -18,6 +18,17 @@ Last reviewed at commit `5c57613`. Test status is from reading the test sources,
 - [x] LibreLinkUp login, regional redirect (and rejection of repeated redirect), graph parsing, connections, UTC timestamp parsing, trend arrow mapping - `LibreLinkUpClientTest` (MockWebServer, synthetic JSON fixtures)
 - [x] Home Assistant service request building, base URL validation - `HomeAssistantClientTest`
 - [x] Deck button JSON round-trip, `domain.service` split - `DeckButtonTest`
+- [x] Night window wrap-around past midnight - `NightModeTest`
+
+## Wired into the app (code exists; device run still OUTSTANDING)
+
+- [x] Start `GlucosePollService` from `HomeDeckApp.onCreate` when credentials exist, and from `BootReceiver`; `credentialsProvider` set in `HomeDeckApp`
+- [x] Drive `AlarmController.update()` from glucose state and settings changes, plus a 30 s tick for staleness (`HomeDeckApp.bridgeGlucoseToAlarms`)
+- [x] Glucose chart (Compose Canvas) with high/low lines - `ui/glucose/GlucosePanel.kt`
+- [x] Clock panel with corner glucose indicator, tap opens glucose page - `ui/clock/ClockPanel.kt`
+- [x] Night dimming: palette swap and window brightness from settings - `MainActivity`, `ui/Theme.kt`
+- [x] Deck grid UI (`DeckPanel`) with HA service calls and state reads - `MainActivity`, `DeckPanel.kt`
+- [x] Settings screen with night dimming and alarm thresholds - `settings/SettingsScreen.kt`
 
 ## Code exists, not unit-tested
 
@@ -28,28 +39,40 @@ Last reviewed at commit `5c57613`. Test status is from reading the test sources,
 - [ ] Room DAO / database
 - [ ] `AlarmController` (MediaPlayer, wake lock, notifications)
 - [ ] `HomeAssistantClient.callService` / `isOn` execution path
+- [ ] Compose UI (no `androidTest` or Robolectric tests)
+
+## Remaining
+
+- [ ] Alarm state persistence across process restart (acknowledge/snooze currently in memory only)
+- [ ] Multi-connection selection (first `patientId` is used today)
+- [ ] Room DAO tests (JVM or instrumented, with fakes)
+- [ ] Chart long-press (inspect a point)
+- [ ] Glucose delta (change since previous reading)
+- [ ] Quick controls overlay, app drawer, system settings access
+- [ ] Signed APK release workflow and release signing (CI runs debug build only; no signed APK exists)
+- [ ] On-device validation (see OUTSTANDING below)
+
+## Known inconsistencies
+
+- [ ] `SettingsRepository` reads a missing high threshold as 180 mg/dL and a missing stale limit as 15 min, while the `Settings` and `AlarmSettings` defaults are 250 mg/dL and 20 min. Reconcile the fallbacks.
+- [ ] Alarm evaluator does not reject future-dated readings as stale (see `docs/ALARM_BEHAVIOUR.md`).
+- [ ] Android backup not disabled (see `docs/SECURITY.md`).
 
 ## Not implemented
 
-- [ ] Glucose chart (Compose Canvas) - `GlucosePanel` is text only
-- [ ] Clock panel beyond the basic layout; glucose indicator on clock
-- [ ] Wiring: start `GlucosePollService` (UI or Application), set `credentialsProvider`, drive `AlarmController.update()`
-- [ ] Reconcile threshold defaults (180 vs 250 mg/dL; 15 vs 20 min stale)
-- [ ] Launcher resources: icon and strings (no `res/` directory)
-- [ ] Quick controls overlay, app drawer, system settings access
-- [ ] Deck grid UI, button editor, HA WebSocket state, HTTP actions, Wake-on-LAN, Android app launch, open URL
 - [ ] Demo glucose source and simulated Stream Deck states
+- [ ] Deck WebSocket state, Wake-on-LAN, Android app launch, open URL
 - [ ] Config import/export, diagnostics screen, sanitised export
-- [ ] Brightness control, night mode, inactivity behaviour
+- [ ] Brightness control via sysfs and automatic brightness (see UNVERIFIED)
 - [ ] Bundled alarm sounds (currently system alarm ringtone)
 - [ ] Backup exclusion for glucose DB and DataStore
-- [ ] CI release workflow, release signing (no signed APK exists)
+- [ ] Launcher icon and strings (no `res/` directory)
 
 ## OUTSTANDING / UNVERIFIED (physical or live)
 
 - [ ] OUTSTANDING: physical-device validation (install, launcher selection, touch, landscape, boot start, Wi-Fi reconnect)
 - [ ] OUTSTANDING: live LibreLinkUp authentication against a real follower account (including terms-acceptance handling)
-- [ ] UNVERIFIED: backlight sysfs path and permissions on LineageOS (not guessed; TWRP tree does not give it)
+- [ ] UNVERIFIED: backlight sysfs path and permissions on LineageOS (not guessed; TWRP tree does not give it). Night dimming uses window brightness only.
 - [ ] UNVERIFIED: ambient light sensor presence
 - [ ] UNVERIFIED: real speaker alarm volume and audibility
 - [ ] UNVERIFIED: 32-bit ARM runtime of the built APK on device

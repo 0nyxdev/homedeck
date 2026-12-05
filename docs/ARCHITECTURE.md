@@ -6,27 +6,28 @@ Single Android module `app`, package `com.homedeck`. Kotlin, Jetpack Compose, Ro
 
 | Package | Contents | State |
 |---|---|---|
-| `com.homedeck` | `MainActivity`: landscape, immersive, `HorizontalPager` with 3 pages (Clock, Glucose, Deck) | Partial |
-| `glucose` | `LibreLinkUpClient` (HTTP), `GlucoseRepository` (poll, session cache, Room writes), `GlucosePollService` (foreground service, 60 s loop with backoff), `BootReceiver`, Room `HomeDeckDatabase` / `GlucoseDao` / `GlucoseEntity`, `GlucoseReading` + `Trend` | Logic present; not started by the app |
-| `alarm` | `AlarmEvaluator` (pure function), `AlarmController` (sound, wake lock, full-screen notification), `AlarmActivity` | Evaluator tested; controller not driven |
-| `deck` | `DeckButton` (model), `HomeAssistantClient` (REST: service call, state read) | Model and REST client tested; no UI wiring |
-| `settings` | `SettingsRepository` (DataStore `homedeck`), `SecretStore` (Android Keystore AES-GCM), `SettingsScreen` | Storage present; UI not reviewed for wiring |
-| `ui/clock`, `ui/deck`, `ui/glucose` | Compose panels | `GlucosePanel` is a placeholder; others partial |
+| `com.homedeck` | `HomeDeckApp` (wiring, no DI container), `MainActivity`: landscape, immersive, `HorizontalPager` with 3 pages (Clock, Glucose, Deck), night palette and window brightness | Wired; device run OUTSTANDING |
+| `glucose` | `LibreLinkUpClient` (HTTP), `GlucoseRepository` (poll, session cache, Room writes), `GlucosePollService` (foreground service, 60 s loop with backoff), `BootReceiver`, Room `HomeDeckDatabase` / `GlucoseDao` / `GlucoseEntity`, `GlucoseReading` + `Trend` | Started by `HomeDeckApp` (when credentials exist) and by `BootReceiver` |
+| `alarm` | `AlarmEvaluator` (pure function), `AlarmController` (sound, wake lock, full-screen notification), `AlarmActivity` | Evaluator tested; controller driven by `HomeDeckApp` |
+| `deck` | `DeckButton` (model), `DeckRepository`, `HomeAssistantClient` (REST: service call, state read) | Model and REST client tested; `DeckPanel` calls them from `MainActivity` |
+| `settings` | `SettingsRepository` (DataStore `homedeck`), `SecretStore` (Android Keystore AES-GCM), `SettingsScreen` | Wired; DataStore not unit-tested |
+| `ui` | `Theme` (day/night palettes, `isNightAt`), `ui/clock` (`ClockPanel`), `ui/glucose` (`GlucosePanel` with Canvas chart), `ui/deck` (`DeckPanel`) | Wired |
 
-Not present yet: `HomeDeckApplication`, chart, quick controls, app drawer, demo source, Wake-on-LAN, WebSocket, config import/export, diagnostics, launcher resources (no `res/` directory, so no icon or strings).
+Not present yet: quick controls, app drawer, demo source, Wake-on-LAN, WebSocket, config import/export, diagnostics, launcher resources (no `res/` directory, so no icon or strings), Room DAO tests.
 
-## Data flow (intended)
+## Data flow
 
 ```
 LibreLinkUp API --HTTPS--> LibreLinkUpClient --> GlucoseRepository.poll()
                                                    |-- Room (glucose history)
-                                                   |-- StateFlow<GlucoseState> (UI)
+                                                   |-- StateFlow<GlucoseState> (UI, alarms)
 GlucosePollService loop (60 s) --calls--> GlucoseRepository.poll()
-UI/Service --> AlarmController.update(latest reading, AlarmSettings)
+HomeDeckApp: glucose.state + settings + 30 s tick
+                 --> AlarmController.update(latest reading, AlarmSettings)
                  --> AlarmEvaluator.evaluate (pure) --> sound / notification
 ```
 
-The middle arrow for alarms is missing: nothing calls `AlarmController.update()` yet.
+`HomeDeckApp.applyAlarms` falls back to default thresholds (keeping the enabled flag) when the stored thresholds are inconsistent, so a bad combination does not silence alarms.
 
 ## Threading
 
@@ -34,6 +35,7 @@ The middle arrow for alarms is missing: nothing calls `AlarmController.update()`
 - `GlucoseRepository` serialises polls with a `Mutex` and caches the LibreLinkUp session in memory.
 - `AlarmController` is a Kotlin `object` with `@Synchronized` methods and a `StateFlow` status. Simple, with one global lock (see the `ponytail:` note in the source).
 - Poll loop is one coroutine in a `SupervisorJob` scope; repeated `onStartCommand` calls do not start a second loop.
+- Alarm bridge runs on `Dispatchers.Default` in `HomeDeckApp`.
 
 ## Settings and secrets
 
@@ -42,6 +44,6 @@ The middle arrow for alarms is missing: nothing calls `AlarmController.update()`
 
 ## Known inconsistencies
 
-- Default high threshold: `SettingsRepository` uses 180 mg/dL and stale 15 min; `AlarmSettings` defaults are 250 mg/dL and 20 min. These must be reconciled before alarms are wired.
+- Default thresholds: `Settings` and `AlarmSettings` default to 250 mg/dL high and 20 min stale, but `SettingsRepository` reads a missing stored value as 180 mg/dL and 15 min. The fallbacks in `SettingsRepository` still need reconciling.
 - Glucose database and DataStore are not excluded from Android backup (`allowBackup` not set in the manifest; default is true at targetSdk 30).
 - Evaluator does not reject future-dated readings as stale (see `docs/ALARM_BEHAVIOUR.md`).

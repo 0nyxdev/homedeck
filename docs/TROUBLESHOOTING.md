@@ -4,7 +4,7 @@ Commands are PowerShell-compatible.
 
 ## Glucose shows nothing / monitoring never starts
 
-- As of this commit nothing starts `GlucosePollService` except `BootReceiver` (boot), and `credentialsProvider` is never set, so the service stops with "not configured". This is a code gap, not a device fault. See `ROADMAP.md`.
+- `HomeDeckApp` starts `GlucosePollService` at launch when LibreLinkUp credentials are stored, and `BootReceiver` starts it after boot. If credentials are missing, the service stops with "not configured" and does not retry.
 - Check the service: `adb shell dumpsys activity services com.homedeck`.
 
 ## Login fails with "rejected the email or password"
@@ -27,7 +27,7 @@ Unofficial API. Endpoints may have changed. Compare with the reference projects 
 
 ## Alarms do not sound
 
-- Alarms are not yet driven by readings (see `ALARM_BEHAVIOUR.md`).
+- Alarms are driven by glucose state and settings, but alarm state is lost on process restart (see `ALARM_BEHAVIOUR.md`).
 - Check the alarm volume is not zero and the device is not in Do Not Disturb.
 - Check the status for `playbackFailed`.
 

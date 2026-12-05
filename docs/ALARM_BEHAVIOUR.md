@@ -15,7 +15,7 @@ Source of truth: `app/src/main/java/com/homedeck/alarm/AlarmEvaluator.kt`. Pure 
 | Stale after | 20 min |
 | Snooze: urgent low / low / high / stale | 15 / 10 / 30 / 15 min |
 
-These are code defaults. **`SettingsRepository` currently defaults high to 180 mg/dL and stale to 15 min.** That conflict must be resolved before alarms are wired. Users must set medical thresholds explicitly during onboarding; the app should not silently impose them.
+`Settings` and `AlarmSettings` agree on these defaults. **Known gap:** `SettingsRepository` still reads a missing stored high threshold as 180 mg/dL and a missing stale limit as 15 min. Reconcile those fallbacks. Users must set medical thresholds explicitly; the app should not silently impose them.
 
 Validation: `thresholdsConsistent()` requires urgent low < low < high, hysteresis >= 0, stale > 0.
 
@@ -59,9 +59,10 @@ A condition raised stays raised until the value moves back past the threshold by
 - Full-screen notification (`AlarmActivity`) when a sound starts. Playback failure is reported in status (`playbackFailed`).
 - Do Not Disturb and muted-audio bypass are **not** verified. Do not assume alarms sound through DND.
 
-## Not yet working
+## Driving and state
 
-- `AlarmController.update()` has no callers. Glucose readings do not currently drive alarms.
-- Snooze and acknowledge from the overlay depend on `AlarmActivity` wiring (not reviewed here).
+- `HomeDeckApp` calls `AlarmController.update()` on every glucose state or settings change and every 30 s, so staleness fires without a new reading.
+- Alarm state (acknowledge, snooze) is in memory only. A process restart clears it. Persistence is on the roadmap.
+- Snooze and acknowledge from `AlarmActivity` are wired through `AlarmController`; the activity is not yet verified on device.
 - No demo-mode alarm labelling.
-- Speaker audibility, screen wake, screen-off behaviour and reboot recovery are OUTSTANDING physical tests.
+- UNVERIFIED on device: speaker audibility, screen wake, screen-off behaviour, reboot recovery, and Do Not Disturb interaction (OUTSTANDING).

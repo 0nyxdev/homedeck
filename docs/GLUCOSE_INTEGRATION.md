@@ -43,6 +43,7 @@ Envelope: JSON `{status, data}`. `status 0` is success. `status 2` is treated as
 
 ## Polling
 
+- Started by `HomeDeckApp` at launch (when credentials are stored) and by `BootReceiver` after boot.
 - Interval: 60 s (`GlucosePollService.POLL_INTERVAL_MS`).
 - Failures: exponential backoff from 15 s, capped at 5 min, with +/-20% jitter. `Retry-After` overrides backoff.
 - Invalid credentials or missing credentials stop the service; they are not retried.
