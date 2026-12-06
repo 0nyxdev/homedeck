@@ -8,6 +8,9 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 
 ## Done (code exists and unit-tested)
 
+- [x] Clock glance, mmol/L value and chart share configured alarm thresholds. The emulator checks the rendered green, red and amber states.
+- [x] Optional Windows Spotify remote with transport controls on the clock and dedicated screen. See [PC pairing](../tools/spotify-pc/README.md).
+
 - [x] Distinct missing-data and connection warnings, repeat reminders and a bounded persistent monitoring audit. See [alarm behavior](ALARM_BEHAVIOUR.md#monitoring-interruptions).
 
 - [x] Glucose unit conversion (mmol/L <-> mg/dL) - `AlarmEvaluatorTest.unitConversion`

@@ -60,6 +60,10 @@ import com.homedeck.deck.EntityState
 import android.net.Uri
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
+import com.homedeck.media.ClockPcMedia
+import com.homedeck.media.PcSpotifyScreen
+import com.homedeck.media.PcSpotifySettings
+import com.homedeck.media.rememberPcMedia
 import com.homedeck.settings.OnboardingScreen
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
@@ -234,6 +238,10 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     )
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var spotifyOpen by rememberSaveable { mutableStateOf(false) }
+    val pcPairing by app.settingsRepo.pcSpotifyPairing.collectAsState(initial = null)
+    val pcMedia = rememberPcMedia(pcPairing, spotifyOpen ||
+        (!settingsOpen && pagerState.currentPage == PAGE_CLOCK))
 
     fun goTo(page: Int) {
         scope.launch { pagerState.animateScrollToPage(page) }
@@ -244,6 +252,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.
     LaunchedEffect(Unit) {
         MainActivity.homeEvents.collect {
+            spotifyOpen = false
             settingsOpen = false
             pagerState.animateScrollToPage(PAGE_CLOCK)
         }
@@ -260,9 +269,15 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // Back closes settings, then returns to the clock page. It never exits the launcher.
     BackHandler {
         when {
+            spotifyOpen -> spotifyOpen = false
             settingsOpen -> settingsOpen = false
             pagerState.currentPage != PAGE_CLOCK -> goTo(PAGE_CLOCK)
         }
+    }
+
+    if (spotifyOpen && pcMedia != null) {
+        PcSpotifyScreen(pcMedia, onBack = { spotifyOpen = false })
+        return
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -275,6 +290,9 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onGlucoseTap = { goTo(PAGE_GLUCOSE) },
                         onLongPress = { settingsOpen = true },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
+                        mediaControls = pcMedia?.let { state ->
+                            { ClockPcMedia(state, onOpen = { spotifyOpen = true }) }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                     PAGE_GLUCOSE -> GlucosePanel(
@@ -354,6 +372,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onBack = { settingsOpen = false },
                         onOpenDiagnostics = { diagnosticsOpen = true },
                         configuration = {
+                            PcSpotifySettings(pcPairing, app.settingsRepo::setPcSpotifyPairing)
                             ConfigIOSection(
                                 settings = settings,
                                 deckButtons = deckButtons,

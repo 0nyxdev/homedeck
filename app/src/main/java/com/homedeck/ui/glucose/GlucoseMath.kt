@@ -50,17 +50,14 @@ fun nearestReading(sorted: List<GlucoseEntity>, timeMs: Long): GlucoseEntity? {
     return if (before != null && abs(before.timestamp - timeMs) <= abs(candidate.timestamp - timeMs)) before else candidate
 }
 
-/** Where a value sits against the target range. Declared most urgent first, so [worstBand] is `minOf`. */
+/** Where the reading sits against the configured alarm thresholds. */
 enum class GlucoseBand { Low, High, InRange }
 
 fun bandOf(mgdl: Double, lowMgdl: Int, highMgdl: Int): GlucoseBand = when {
-    mgdl < lowMgdl -> GlucoseBand.Low
-    mgdl > highMgdl -> GlucoseBand.High
+    mgdl.roundToInt() <= lowMgdl -> GlucoseBand.Low
+    mgdl.roundToInt() >= highMgdl -> GlucoseBand.High
     else -> GlucoseBand.InRange
 }
-
-/** The more urgent of two bands (Low beats High beats InRange). */
-fun worstBand(a: GlucoseBand, b: GlucoseBand): GlucoseBand = minOf(a, b)
 
 /** Value axis: padded bounds that always include the target band and every value, and a tick step. */
 data class ChartScale(val yMin: Double, val yMax: Double, val step: Double)
@@ -129,10 +126,12 @@ fun axisLabel(mgdl: Double, units: GlucoseUnit): String =
 /** Short word under the value. No current reading reads as "Stale" (history exists) or "No reading". */
 fun statusWord(mgdl: Double?, hasReading: Boolean, lowMgdl: Int, highMgdl: Int, urgentLowMgdl: Int): String = when {
     mgdl == null -> if (hasReading) "Stale" else "No reading"
-    mgdl <= urgentLowMgdl -> "Urgent low"
-    mgdl < lowMgdl -> "Low"
-    mgdl > highMgdl -> "High"
-    else -> "In range"
+    mgdl.roundToInt() <= urgentLowMgdl -> "Urgent low"
+    else -> when (bandOf(mgdl, lowMgdl, highMgdl)) {
+        GlucoseBand.Low -> "Low"
+        GlucoseBand.High -> "High"
+        GlucoseBand.InRange -> "In range"
+    }
 }
 
 /**
@@ -167,19 +166,6 @@ fun monotoneTangents(xs: FloatArray, ys: FloatArray): FloatArray {
         }
     }
     return m
-}
-
-/** Consecutive equal items as (item, index range). Empty input gives an empty list. */
-fun <T> groupRuns(items: List<T>): List<Pair<T, IntRange>> {
-    val out = mutableListOf<Pair<T, IntRange>>()
-    var start = 0
-    for (i in 1..items.size) {
-        if (i == items.size || items[i] != items[start]) {
-            out.add(items[start] to (start until i))
-            start = i
-        }
-    }
-    return out
 }
 
 /** Maps time and mg/dL onto pixels inside the plot rectangle. */

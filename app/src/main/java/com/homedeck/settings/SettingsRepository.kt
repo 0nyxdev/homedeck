@@ -9,7 +9,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.homedeck.alarm.MGDL_PER_MMOL
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -210,6 +213,19 @@ class SettingsRepository(context: Context) {
         return runCatching { SecretStore.decrypt(email) to SecretStore.decrypt(password) }.getOrNull()
     }
 
+    internal val pcSpotifyPairing: Flow<String?> = store.data
+        .map { it[PC_SPOTIFY] }
+        .distinctUntilChanged()
+        .map { encrypted -> encrypted?.let { runCatching { SecretStore.decrypt(it) }.getOrNull() } }
+        .flowOn(Dispatchers.IO)
+
+    internal suspend fun setPcSpotifyPairing(pairing: String?) {
+        store.edit {
+            if (pairing == null) it.remove(PC_SPOTIFY)
+            else it[PC_SPOTIFY] = SecretStore.encrypt(pairing)
+        }
+    }
+
     suspend fun setHaToken(token: String) {
         store.edit { it[HA_TOKEN] = SecretStore.encrypt(token.trim()) }
     }
@@ -225,6 +241,7 @@ class SettingsRepository(context: Context) {
             it.remove(LLU_EMAIL)
             it.remove(LLU_PASSWORD)
             it.remove(HA_TOKEN)
+            it.remove(PC_SPOTIFY)
         }
     }
 
@@ -294,6 +311,7 @@ class SettingsRepository(context: Context) {
         val CLOCK_FONT = stringPreferencesKey("clock_font")
         val CLOCK_BOLD = booleanPreferencesKey("clock_bold")
         val CLOCK_COLOR = intPreferencesKey("clock_color_rgb")
+        val PC_SPOTIFY = stringPreferencesKey("pc_spotify_pairing")
         val CLOCK_GLUCOSE = booleanPreferencesKey("clock_show_glucose")
         val PAGE_INDICATORS = booleanPreferencesKey("show_page_indicators")
         val ANIMATIONS = booleanPreferencesKey("animations_enabled")

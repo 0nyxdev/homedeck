@@ -124,21 +124,15 @@ class GlucoseMathTest {
     }
 
     @Test
-    fun groupRunsSplitsOnChangesOnly() {
-        assertEquals(
-            listOf(GlucoseBand.InRange to (0 until 2), GlucoseBand.High to (2 until 3)),
-            groupRuns(listOf(GlucoseBand.InRange, GlucoseBand.InRange, GlucoseBand.High)),
-        )
-        assertEquals(emptyList<Pair<GlucoseBand, IntRange>>(), groupRuns(emptyList<GlucoseBand>()))
-    }
-
-    @Test
-    fun bandsClassifyAndUrgentWins() {
+    fun bandsIncludeTheExactAlarmThresholds() {
         assertEquals(GlucoseBand.Low, bandOf(60.0, 70, 180))
+        assertEquals(GlucoseBand.Low, bandOf(70.0, 70, 180))
+        assertEquals(GlucoseBand.High, bandOf(180.0, 70, 180))
+        assertEquals(GlucoseBand.InRange, bandOf(179.0, 70, 180))
+        assertEquals("Low", statusWord(70.0, true, 70, 180, 55))
+        assertEquals("High", statusWord(180.0, true, 70, 180, 55))
         assertEquals(GlucoseBand.High, bandOf(200.0, 70, 180))
         assertEquals(GlucoseBand.InRange, bandOf(100.0, 70, 180))
-        assertEquals(GlucoseBand.Low, worstBand(GlucoseBand.High, GlucoseBand.Low))
-        assertEquals(GlucoseBand.High, worstBand(GlucoseBand.InRange, GlucoseBand.High))
     }
 
     @Test

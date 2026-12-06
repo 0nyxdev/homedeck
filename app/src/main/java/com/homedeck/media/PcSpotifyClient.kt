@@ -1,0 +1,96 @@
+package com.homedeck.media
+
+import java.io.IOException
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+internal class PcSpotifyPairing(val url: HttpUrl, val token: String, val fingerprint: String) {
+    override fun toString() = "PcSpotifyPairing(redacted)"
+
+    companion object {
+        private val hex = Regex("[0-9a-fA-F]{64}")
+
+        fun parse(code: String): PcSpotifyPairing? {
+            val parts = code.trim().split('|')
+            if (parts.size != 3 || !hex.matches(parts[1]) || !hex.matches(parts[2])) return null
+            val url = parts[0].toHttpUrlOrNull()?.takeIf {
+                it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
+                    it.encodedPath == "/" && it.query == null && it.fragment == null
+            } ?: return null
+            return PcSpotifyPairing(url, parts[2], parts[1].lowercase())
+        }
+    }
+}
+
+@Serializable
+internal data class PcPlayback(
+    val available: Boolean = false,
+    val title: String = "",
+    val artist: String = "",
+    val playing: Boolean = false,
+    val canToggle: Boolean = false,
+    val canPrevious: Boolean = false,
+    val canNext: Boolean = false,
+)
+
+internal enum class PcMediaAction(val path: String) {
+    Previous("previous"), Toggle("toggle"), Next("next"),
+}
+
+internal class PcSpotifyClient(private val pairing: PcSpotifyPairing) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val trust = object : X509TrustManager {
+        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
+            throw CertificateException("Client certificates are not supported")
+        }
+
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+            val certificate = chain.firstOrNull() ?: throw CertificateException("Missing PC certificate")
+            certificate.checkValidity()
+            val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+                .joinToString("") { "%02x".format(it) }
+            if (fingerprint != pairing.fingerprint) throw CertificateException("PC certificate changed")
+        }
+    }
+    private val http = OkHttpClient.Builder()
+        .sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
+        .followRedirects(false)
+        .retryOnConnectionFailure(false)
+        .callTimeout(4, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun playback(): PcPlayback = withContext(Dispatchers.IO) {
+        http.newCall(request().get().build()).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("PC did not accept the request")
+            val body = response.peekBody(16_385).string()
+            if (body.length > 16_384) throw IOException("PC response is too large")
+            json.decodeFromString<PcPlayback>(body)
+        }
+    }
+
+    suspend fun send(action: PcMediaAction) = withContext(Dispatchers.IO) {
+        http.newCall(request(action).post(ByteArray(0).toRequestBody()).build()).execute().use {
+            if (!it.isSuccessful) throw IOException("Spotify did not accept the command")
+        }
+    }
+
+    private fun request(action: PcMediaAction? = null): Request.Builder {
+        val url = pairing.url.newBuilder().addPathSegments("v1/spotify")
+        action?.let { url.addPathSegment(it.path) }
+        return Request.Builder().url(url.build()).header("Authorization", "Bearer ${pairing.token}")
+    }
+}

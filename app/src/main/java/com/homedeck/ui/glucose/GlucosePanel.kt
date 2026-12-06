@@ -377,9 +377,6 @@ private fun bandColor(band: GlucoseBand, p: Palette): Color = when (band) {
     GlucoseBand.InRange -> p.chartInRange
 }
 
-/** One smooth line piece in a single band colour. */
-private class ChartLayer(val color: Color, val line: Path)
-
 /** A text layout placed at a pixel position, measured once when the geometry is built. */
 private class PlacedText(val layout: TextLayoutResult, val x: Float, val y: Float)
 
@@ -389,7 +386,8 @@ private class CurrentDot(val center: Offset, val color: Color, val hollow: Boole
 private class ChartGeometry(
     val map: ChartMap,
     val inWindow: List<GlucoseEntity>,
-    val layers: List<ChartLayer>,
+    val line: Path,
+    val traceColours: Brush,
     val lineStroke: Stroke,
     val ringStroke: Stroke,
     val yLabels: List<PlacedText>,
@@ -413,10 +411,9 @@ private fun buildGeometry(
     palette: Palette,
     measurer: TextMeasurer,
 ): ChartGeometry {
-    // Chart shows the consensus target range (3.9–10 mmol/L), not the alarm threshold, like CGM apps.
-    val bandHigh = minOf(highMgdl, TARGET_HIGH_MGDL)
+    // The trace and current dot use the same configured thresholds as the reading.
     val inWindow = points.filter { it.timestamp in fromMs..toMs }
-    val scale = chartScale(inWindow.map { it.mgdl }, lowMgdl.toDouble(), bandHigh.toDouble(), units)
+    val scale = chartScale(inWindow.map { it.mgdl }, lowMgdl.toDouble(), highMgdl.toDouble(), units)
     val padLeft = with(density) { 40.dp.toPx() }
     val padTop = with(density) { 10.dp.toPx() }
     val padRight = with(density) { 12.dp.toPx() }
@@ -435,7 +432,7 @@ private fun buildGeometry(
         Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round) to Stroke(width = 1.5.dp.toPx())
     }
 
-    val layers = mutableListOf<ChartLayer>()
+    val line = Path()
     val maxPoints = ((map.right - map.left) / with(density) { 5.dp.toPx() }).toInt()
     for (raw in splitAtGaps(inWindow)) {
         val run = downsample(raw, maxPoints)
@@ -443,22 +440,25 @@ private fun buildGeometry(
         val xs = FloatArray(run.size) { map.x(run[it].timestamp) }
         val ys = FloatArray(run.size) { map.y(run[it].mgdl) }
         val tangents = monotoneTangents(xs, ys)
-        val bands = run.map { bandOf(it.mgdl, lowMgdl, bandHigh) }
-        val segmentBands = List(run.size - 1) { worstBand(bands[it], bands[it + 1]) }
-        for ((band, range) in groupRuns(segmentBands)) {
-            val line = Path()
-            line.moveTo(xs[range.first], ys[range.first])
-            for (i in range) {
-                val dx = (xs[i + 1] - xs[i]) / 3f
-                line.cubicTo(
-                    xs[i] + dx, ys[i] + tangents[i] * dx,
-                    xs[i + 1] - dx, ys[i + 1] - tangents[i + 1] * dx,
-                    xs[i + 1], ys[i + 1],
-                )
-            }
-            layers.add(ChartLayer(bandColor(band, palette), line))
+        line.moveTo(xs.first(), ys.first())
+        for (i in 0 until run.lastIndex) {
+            val dx = (xs[i + 1] - xs[i]) / 3f
+            line.cubicTo(
+                xs[i] + dx, ys[i] + tangents[i] * dx,
+                xs[i + 1] - dx, ys[i + 1] - tangents[i + 1] * dx,
+                xs[i + 1], ys[i + 1],
+            )
         }
     }
+    // Duplicate stops mark the exact colour break on the rounded mg/dL threshold.
+    val highStop = (map.y(highMgdl - 0.5) / size.height).coerceIn(0f, 1f)
+    val lowStop = (map.y(lowMgdl + 0.5) / size.height).coerceIn(0f, 1f)
+    val traceColours = Brush.verticalGradient(
+        0f to palette.chartHigh, highStop to palette.chartHigh,
+        highStop to palette.chartInRange, lowStop to palette.chartInRange,
+        lowStop to palette.chartLow, 1f to palette.chartLow,
+        endY = size.height.toFloat(),
+    )
 
     val axis = AxisStyle.copy(color = palette.muted.copy(alpha = 0.85f))
     val gap = with(density) { 8.dp.toPx() }
@@ -493,7 +493,7 @@ private fun buildGeometry(
     val current = latest?.takeIf { it.timestampMillis in fromMs..toMs }?.let {
         CurrentDot(
             center = Offset(map.x(it.timestampMillis), map.y(it.mgdl)),
-            color = bandColor(bandOf(it.mgdl, lowMgdl, bandHigh), palette),
+            color = bandColor(bandOf(it.mgdl, lowMgdl, highMgdl), palette),
             hollow = !isCurrent,
         )
     }
@@ -501,7 +501,8 @@ private fun buildGeometry(
     return ChartGeometry(
         map = map,
         inWindow = inWindow,
-        layers = layers,
+        line = line,
+        traceColours = traceColours,
         lineStroke = lineStroke,
         ringStroke = ringStroke,
         yLabels = yLabels,
@@ -599,8 +600,8 @@ private fun GlucoseChart(
 
         val glow = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         clipRect(right = map.left + (map.right - map.left) * reveal.value + 12.dp.toPx()) {
-            for (layer in g.layers) drawPath(layer.line, color = layer.color.copy(alpha = 0.12f), style = glow)
-            for (layer in g.layers) drawPath(layer.line, color = layer.color, style = g.lineStroke)
+            drawPath(g.line, brush = g.traceColours, alpha = 0.12f, style = glow)
+            drawPath(g.line, brush = g.traceColours, style = g.lineStroke)
         }
 
         for (label in g.yLabels) drawText(label.layout, topLeft = Offset(label.x, label.y))
@@ -648,5 +649,3 @@ private fun GlucoseChart(
         }
     }
 }
-
-private const val TARGET_HIGH_MGDL = 180

@@ -23,6 +23,8 @@ import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.settings.Settings
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.glucose.GlucoseBand
+import com.homedeck.ui.glucose.bandOf
 import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.trendArrow
@@ -43,6 +45,7 @@ fun ClockPanel(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
     monitoringIssue: MonitoringIssue? = null,
+    mediaControls: (@Composable () -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val nowMs by rememberNowMillis(if (settings.clockShowSeconds) 1_000L else 60_000L)
@@ -85,6 +88,11 @@ fun ClockPanel(
             Text(text = date, color = p.muted, fontSize = 30.sp)
         }
 
+        if (mediaControls != null) {
+            Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
+                mediaControls()
+            }
+        }
         if (monitoringIssue != null) {
             Text(
                 text = monitoringIssue.title,
@@ -109,11 +117,11 @@ private fun GlucoseIndicator(
     val p = LocalPalette.current
     val latest = glucose.latest
     val stale = latest == null || glucose.isStale(nowMs, settings.staleMinutes.toLong())
-    val valueColor = when {
-        latest == null || stale -> p.muted
-        latest.mgdl < settings.lowMgDl -> p.alarm
-        latest.mgdl > settings.highMgDl -> p.warn
-        else -> p.ok
+    val valueColor = when (latest?.takeUnless { stale }?.let { bandOf(it.mgdl, settings.lowMgDl, settings.highMgDl) }) {
+        GlucoseBand.Low -> p.chartLow
+        GlucoseBand.High -> p.chartHigh
+        GlucoseBand.InRange -> p.chartInRange
+        null -> p.muted
     }
     Row(
         modifier = placement
