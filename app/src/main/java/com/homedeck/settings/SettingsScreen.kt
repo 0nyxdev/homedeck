@@ -164,6 +164,7 @@ fun SettingsScreen(
     /** "Seen 2 min ago" / "Away" for the saved phone address, or null. */
     phoneStatus: String? = null,
 ) {
+    val context = LocalContext.current
     var units by remember(settings) { mutableStateOf(settings.units) }
     var urgentLow by remember(settings) { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
     var low by remember(settings) { mutableStateOf(mgdlToDisplay(settings.lowMgDl, settings.units)) }
@@ -205,7 +206,7 @@ fun SettingsScreen(
     var poll by remember(settings) { mutableStateOf(settings.pollIntervalSeconds.toString()) }
     var history by remember(settings) { mutableStateOf(settings.historyRetentionDays.toString()) }
     var haUrl by remember(settings) { mutableStateOf(settings.haBaseUrl) }
-    var phoneAddress by remember(settings) { mutableStateOf(settings.alarmPhoneAddress) }
+    var phoneBluetooth by remember(settings) { mutableStateOf(settings.alarmPhoneBluetooth) }
     var lluPatient by remember(settings) { mutableStateOf(settings.lluPatientId) }
     var error by remember { mutableStateOf<String?>(null) }
     var connResult by remember { mutableStateOf<String?>(null) }
@@ -232,7 +233,7 @@ fun SettingsScreen(
             historyRetentionDays = history.toIntOrNull() ?: -1,
             lluPatientId = lluPatient.trim(),
             haBaseUrl = haUrl.trim(),
-            alarmPhoneAddress = phoneAddress.trim(),
+            alarmPhoneBluetooth = phoneBluetooth.trim(),
             clock24h = clock24,
             clockShowSeconds = clockSeconds,
             clockLeadingZero = clockLeadingZero,
@@ -438,12 +439,18 @@ fun SettingsScreen(
                                 ToggleRow("Notify when data stops", dataLossNotify) { dataLossNotify = it }
                             }
                             Group(
-                                "Only when my phone is home",
-                                footer = "Low, high and no-data alarms pause after the phone hasn't answered on Wi-Fi for 20 minutes. " +
-                                    "Urgent low always sounds. Give the phone a fixed IP in your router.",
+                                "Only when my phone is in the room",
+                                footer = "Low, high and no-data alarms pause after the phone has been out of Bluetooth range " +
+                                    "(about 10 m) for 20 minutes. Urgent low always sounds. Pair the phone in Android settings first.",
                             ) {
-                                TextRow("Phone IP", phoneAddress, placeholder = "192.168.1.50 (blank = always)", keyboard = KeyboardType.Uri) { phoneAddress = it }
-                                if (phoneStatus != null && settings.alarmPhoneAddress.isNotBlank()) InfoRow("Status", phoneStatus)
+                                val paired = remember { com.homedeck.alarm.pairedDevices(context) }
+                                ChoiceRow(
+                                    "Phone",
+                                    phoneBluetooth,
+                                    listOf("") + paired.keys.filter { it != phoneBluetooth } + listOfNotNull(phoneBluetooth.takeIf { it.isNotEmpty() }),
+                                    { mac -> if (mac.isEmpty()) "Off (always alarm)" else paired[mac] ?: mac },
+                                ) { phoneBluetooth = it }
+                                if (phoneStatus != null && settings.alarmPhoneBluetooth.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
                             Group("Sound and screen", footer = "Repeat 0 keeps the alarm looping until dismissed.") {
                                 NumberRow("Volume", alarmVolume, "%") { alarmVolume = it }

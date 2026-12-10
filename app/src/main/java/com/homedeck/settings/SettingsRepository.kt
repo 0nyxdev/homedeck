@@ -57,8 +57,8 @@ data class Settings(
     val lluEmailPresent: Boolean = false,
     val lluPatientId: String = "",
     val haBaseUrl: String = "",
-    /** Phone IP/hostname on the LAN; when set, only urgent low sounds while the phone has not answered for a while. */
-    val alarmPhoneAddress: String = "",
+    /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
+    val alarmPhoneBluetooth: String = "",
     val clock24h: Boolean = true,
     val clockShowSeconds: Boolean = false,
     val clockLeadingZero: Boolean = true,
@@ -124,8 +124,8 @@ fun thresholdsError(urgentLowMgDl: Int, lowMgDl: Int, highMgDl: Int): String? = 
 
 /** First problem with these settings, or null when they can be saved. */
 fun Settings.validationError(): String? = when {
-    alarmPhoneAddress.isNotBlank() && !Regex("""[A-Za-z0-9.\-]{1,253}""").matches(alarmPhoneAddress.trim()) ->
-        "Phone address must be an IP address or hostname, like 192.168.1.50"
+    alarmPhoneBluetooth.isNotBlank() && !Regex("""([0-9A-F]{2}:){5}[0-9A-F]{2}""").matches(alarmPhoneBluetooth.trim()) ->
+        "Choose the phone from the paired Bluetooth devices"
     haBaseUrl.isNotBlank() && !haBaseUrl.startsWith("http://", true) && !haBaseUrl.startsWith("https://", true) ->
         "HA URL must start with http:// or https://"
     thresholdsError(urgentLowMgDl, lowMgDl, highMgDl) != null -> thresholdsError(urgentLowMgDl, lowMgDl, highMgDl)
@@ -163,7 +163,7 @@ class SettingsRepository(context: Context) {
             it[UNITS] = s.units.name
             it[LLU_PATIENT] = s.lluPatientId.trim()
             it[HA_BASE_URL] = s.haBaseUrl.trim()
-            it[ALARM_PHONE_ADDRESS] = s.alarmPhoneAddress.trim()
+            it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
             it[CLOCK_24H] = s.clock24h
             it[CLOCK_SECONDS] = s.clockShowSeconds
             it[CLOCK_LEADING_ZERO] = s.clockLeadingZero
@@ -261,7 +261,7 @@ class SettingsRepository(context: Context) {
             lluEmailPresent = this[LLU_EMAIL] != null,
             lluPatientId = this[LLU_PATIENT] ?: d.lluPatientId,
             haBaseUrl = this[HA_BASE_URL] ?: d.haBaseUrl,
-            alarmPhoneAddress = this[ALARM_PHONE_ADDRESS] ?: d.alarmPhoneAddress,
+            alarmPhoneBluetooth = this[ALARM_PHONE_BLUETOOTH] ?: d.alarmPhoneBluetooth,
             clock24h = this[CLOCK_24H] ?: d.clock24h,
             clockShowSeconds = this[CLOCK_SECONDS] ?: d.clockShowSeconds,
             clockLeadingZero = this[CLOCK_LEADING_ZERO] ?: d.clockLeadingZero,
@@ -313,7 +313,7 @@ class SettingsRepository(context: Context) {
         val LLU_PASSWORD = stringPreferencesKey("llu_password_enc")
         val LLU_PATIENT = stringPreferencesKey("llu_patient_id")
         val HA_BASE_URL = stringPreferencesKey("ha_base_url")
-        val ALARM_PHONE_ADDRESS = stringPreferencesKey("alarm_phone_address")
+        val ALARM_PHONE_BLUETOOTH = stringPreferencesKey("alarm_phone_bluetooth")
         val HA_TOKEN = stringPreferencesKey("ha_token_enc")
         val CLOCK_24H = booleanPreferencesKey("clock_24h")
         val CLOCK_SECONDS = booleanPreferencesKey("clock_seconds")

@@ -1,0 +1,71 @@
+package com.homedeck.alarm
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+
+// API 30 (the Echo Show) grants BLUETOOTH at install; API 31+ needs BLUETOOTH_CONNECT granted in app settings.
+private fun allowed(context: Context) = Build.VERSION.SDK_INT < 31 ||
+    context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+/** Paired (bonded) Bluetooth devices as MAC -> name, for the Settings picker. Empty when Bluetooth is off or missing. */
+@SuppressLint("MissingPermission")
+fun pairedDevices(context: Context): Map<String, String> = if (!allowed(context)) emptyMap() else runCatching {
+    context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
+        .associate { it.address to (it.name ?: it.address) }
+}.getOrDefault(emptyMap())
+
+private val SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+/**
+ * True when the paired phone is within Bluetooth range. Android has no "is this device near" call, so this
+ * pages the phone with a connection attempt: the radio link (ACL) comes up if the phone is in range, even
+ * when the phone then refuses the service. That link event is the signal; the socket result is ignored.
+ * Bluetooth off or missing counts as in range, so a radio problem never silences alarms.
+ */
+@SuppressLint("MissingPermission")
+suspend fun phoneInRange(context: Context, mac: String): Boolean {
+    if (!allowed(context)) return true
+    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return true
+    if (!adapter.isEnabled) return true
+    val device = runCatching { adapter.getRemoteDevice(mac) }.getOrNull() ?: return true
+    // Already linked (e.g. connected for audio): present.
+    if (runCatching { device.javaClass.getMethod("isConnected").invoke(device) as Boolean }.getOrDefault(false)) return true
+
+    val linked = CompletableDeferred<Unit>()
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+            if (d?.address == mac) linked.complete(Unit)
+        }
+    }
+    context.registerReceiver(receiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
+    return try {
+        coroutineScope {
+            val page = launch(Dispatchers.IO) {
+                runCatching {
+                    runCatching { adapter.cancelDiscovery() }
+                    device.createInsecureRfcommSocketToServiceRecord(SPP).use { it.connect() }
+                }
+            }
+            val ok = withTimeoutOrNull(15_000L) { linked.await() } != null
+            page.cancel()
+            ok
+        }
+    } finally {
+        runCatching { context.unregisterReceiver(receiver) }
+    }
+}

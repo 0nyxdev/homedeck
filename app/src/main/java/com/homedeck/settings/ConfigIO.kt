@@ -47,7 +47,7 @@ private data class ConfigFile(
 private data class SettingsDto(
     val units: String = Settings().units.name,
     val haBaseUrl: String = Settings().haBaseUrl,
-    val alarmPhoneAddress: String = Settings().alarmPhoneAddress,
+    val alarmPhoneBluetooth: String = Settings().alarmPhoneBluetooth,
     val clock24h: Boolean = Settings().clock24h,
     val clockShowSeconds: Boolean = Settings().clockShowSeconds,
     val clockLeadingZero: Boolean = Settings().clockLeadingZero,
@@ -87,7 +87,7 @@ fun exportJson(settings: Settings, buttons: List<DeckButton>): String {
         settings = SettingsDto(
             units = settings.units.name,
             haBaseUrl = settings.haBaseUrl,
-            alarmPhoneAddress = settings.alarmPhoneAddress,
+            alarmPhoneBluetooth = settings.alarmPhoneBluetooth,
             clock24h = settings.clock24h,
             clockShowSeconds = settings.clockShowSeconds,
             clockLeadingZero = settings.clockLeadingZero,
@@ -146,7 +146,7 @@ fun importJson(text: String, current: Settings = Settings()): Result<ImportedCon
         val merged = current.copy(
             units = parseEnum(s.units, "units"),
             haBaseUrl = s.haBaseUrl.trim(),
-            alarmPhoneAddress = s.alarmPhoneAddress.trim(),
+            alarmPhoneBluetooth = s.alarmPhoneBluetooth.trim(),
             clock24h = s.clock24h,
             clockShowSeconds = s.clockShowSeconds,
             clockLeadingZero = s.clockLeadingZero,

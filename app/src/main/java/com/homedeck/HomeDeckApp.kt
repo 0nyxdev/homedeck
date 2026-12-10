@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.homedeck.alarm.PHONE_AWAY_AFTER_MILLIS
 import com.homedeck.alarm.phoneAway
+import com.homedeck.alarm.phoneInRange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -166,46 +167,25 @@ open class HomeDeckApp : Application() {
 
     private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val startRefused: Boolean, val away: Boolean)
 
-    /** True while the configured phone has not answered on Wi-Fi for [PHONE_AWAY_AFTER_MILLIS]. */
+    /** True while the paired phone has been out of Bluetooth range for [PHONE_AWAY_AFTER_MILLIS]. */
     val phoneAway = MutableStateFlow(false)
 
-    /** Wall-clock time the phone last answered (or monitoring start); shown in Settings. */
+    /** Wall-clock time the phone was last in range (or monitoring start); shown in Settings. */
     val phoneLastSeen = MutableStateFlow(System.currentTimeMillis())
 
     private fun watchPhonePresence() {
-        scope.launch(Dispatchers.IO) {
-            var lastAddress = ""
+        scope.launch {
+            var lastPhone = ""
             while (true) {
-                val address = settingsRepo.settings.first().alarmPhoneAddress.trim()
+                val phone = settingsRepo.settings.first().alarmPhoneBluetooth.trim()
                 val now = System.currentTimeMillis()
-                if (address != lastAddress) { phoneLastSeen.value = now; lastAddress = address }
-                val online = getSystemService(ConnectivityManager::class.java).activeNetwork != null
-                // Our own network down proves nothing about the phone: keep it "seen" so alarms stay on.
-                if (address.isNotEmpty() && (!online || phoneAnswers(address))) phoneLastSeen.value = now
-                phoneAway.value = phoneAway(address.isNotEmpty(), phoneLastSeen.value, now)
+                if (phone != lastPhone) { phoneLastSeen.value = now; lastPhone = phone }
+                if (phone.isNotEmpty() && phoneInRange(this@HomeDeckApp, phone)) phoneLastSeen.value = now
+                phoneAway.value = phoneAway(phone.isNotEmpty(), phoneLastSeen.value, now)
                 delay(60_000L)
             }
         }
     }
-
-    /**
-     * Reachability: a TCP connect that is refused still proves the phone is there (it sent a reset),
-     * so probe a couple of ports and the platform echo check. ponytail: no ARP access on Android 11+.
-     */
-    private fun phoneAnswers(address: String): Boolean = runCatching {
-        val ip = java.net.InetAddress.getByName(address)
-        if (ip.isReachable(3_000)) return@runCatching true
-        listOf(62078, 5353, 80).any { port ->
-            try {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, port), 1_500) }
-                true
-            } catch (e: java.net.ConnectException) {
-                true // refused: host is up
-            } catch (e: java.io.IOException) {
-                false // timeout / unreachable
-            }
-        }
-    }.getOrDefault(false)
 
     private suspend fun applyAlarms(state: GlucoseState, settings: Settings, startRefused: Boolean, away: Boolean) {
         val now = System.currentTimeMillis()

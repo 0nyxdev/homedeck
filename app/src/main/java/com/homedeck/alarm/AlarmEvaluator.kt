@@ -156,7 +156,7 @@ object AlarmEvaluator {
 
 internal const val MINUTE_MILLIS = 60_000L
 
-/** How long the phone may stay silent on Wi-Fi before it counts as away (sleeping phones skip some checks). */
+/** How long the phone may stay out of Bluetooth range before it counts as away (rides out missed pages). */
 const val PHONE_AWAY_AFTER_MILLIS = 20 * 60_000L
 
 /**
