@@ -104,3 +104,44 @@ Captured by `scripts/capture-media.sh` with headless Edge through `adb forward t
 | Glucose | Deck | Settings |
 |---|---|---|
 | ![](media/web-glucose.png) | ![](media/web-deck.png) | ![](media/web-settings.png) |
+
+## Demo videos
+
+- [Post-setup walkthrough](media/videos/HomeDeck-post-setup-demo.mp4): every screen and option after setup (2:46).
+- [Home screens and alarms](media/videos/HomeDeck-homescreens-and-alarms.mp4): clock, glucose and deck, then night colours and alarm screens (0:53).
+- [mmol/L colours and alarms](media/videos/HomeDeck-mmol-colours-and-alarms.mp4): reading and chart moving through in range, low and high (0:54).
+
+## Echo Show 5 hardware screenshots
+
+Captured over adb from the real device (LineageOS 18.1) with demo glucose data. Alarms were not tested on hardware.
+
+| | |
+|---|---|
+| ![01-onboarding.png](media/echo-show/01-onboarding.png) | ![02-follower-login.png](media/echo-show/02-follower-login.png) |
+| ![03-thresholds.png](media/echo-show/03-thresholds.png) | ![04-clock-demo.png](media/echo-show/04-clock-demo.png) |
+| ![05-graph-1h.png](media/echo-show/05-graph-1h.png) | ![06-graph-3h.png](media/echo-show/06-graph-3h.png) |
+| ![07-graph-6h.png](media/echo-show/07-graph-6h.png) | ![08-graph-12h.png](media/echo-show/08-graph-12h.png) |
+| ![09-graph-24h.png](media/echo-show/09-graph-24h.png) | ![10-deck.png](media/echo-show/10-deck.png) |
+| ![11-settings.png](media/echo-show/11-settings.png) | ![12-clock-night.png](media/echo-show/12-clock-night.png) |
+| ![13-default-home.png](media/echo-show/13-default-home.png) | ![14-settings-android-button.png](media/echo-show/14-settings-android-button.png) |
+| ![15-android-menu.png](media/echo-show/15-android-menu.png) | ![16-system-settings.png](media/echo-show/16-system-settings.png) |
+| ![17-default-home-picker.png](media/echo-show/17-default-home-picker.png) | ![18-fullscreen-home.png](media/echo-show/18-fullscreen-home.png) |
+| ![19-settings-display.png](media/echo-show/19-settings-display.png) | ![20-settings-connections.png](media/echo-show/20-settings-connections.png) |
+| ![21-settings-android-menu.png](media/echo-show/21-settings-android-menu.png) | ![22-current-home.png](media/echo-show/22-current-home.png) |
+| ![30-settings-display.png](media/echo-show/30-settings-display.png) | ![31-settings-glucose.png](media/echo-show/31-settings-glucose.png) |
+| ![32-settings-alarms.png](media/echo-show/32-settings-alarms.png) | ![33-settings-screens.png](media/echo-show/33-settings-screens.png) |
+| ![34-settings-connections.png](media/echo-show/34-settings-connections.png) | ![35-android-home-widget.png](media/echo-show/35-android-home-widget.png) |
+| ![echo-standby-wake.png](media/echo-show/echo-standby-wake.png) | ![echo-standby.png](media/echo-show/echo-standby.png) |
+| ![hardware-swipe-check.png](media/echo-show/hardware-swipe-check.png) |  |
+
+## Design iterations
+
+Clock media controls and polish passes, newest last.
+
+| | |
+|---|---|
+| ![clock-playback-centred.png](media/design/clock-playback-centred.png) | ![clock-playback-compact.png](media/design/clock-playback-compact.png) |
+| ![clock-playback-squircle.png](media/design/clock-playback-squircle.png) | ![clock-playback-standard.png](media/design/clock-playback-standard.png) |
+| ![clock-playback-strip.png](media/design/clock-playback-strip.png) | ![clock-playback-wide.png](media/design/clock-playback-wide.png) |
+| ![polished-clock.png](media/design/polished-clock.png) | ![polished-glucose.png](media/design/polished-glucose.png) |
+| ![polished-spotify.png](media/design/polished-spotify.png) |  |
