@@ -34,6 +34,8 @@ object SettingsLimits {
     val STALE_MINUTES = 1..240
     val HYSTERESIS_MGDL = 0..30
     val SNOOZE_MINUTES = 1..120
+    /** Capped at 10 so the 20-minute away grace always spans at least two missed checks. */
+    val PHONE_CHECK_MINUTES = 1..10
     val REPEAT_MINUTES = 0..60
     val PERCENT = 0..100
     val BRIGHTNESS = 1..100
@@ -59,6 +61,8 @@ data class Settings(
     val haBaseUrl: String = "",
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
     val alarmPhoneBluetooth: String = "",
+    /** How often to page the phone; longer saves phone battery. */
+    val alarmPhoneCheckMinutes: Int = 5,
     val clock24h: Boolean = true,
     val clockShowSeconds: Boolean = false,
     val clockLeadingZero: Boolean = true,
@@ -138,6 +142,7 @@ fun Settings.validationError(): String? = when {
         "Brightness must be 1-100"
     alarmVolumePercent !in SettingsLimits.PERCENT -> "Alarm volume must be 0-100"
     alarmSnoozeMinutes !in SettingsLimits.SNOOZE_MINUTES -> "Snooze must be 1-120 minutes"
+    alarmPhoneCheckMinutes !in SettingsLimits.PHONE_CHECK_MINUTES -> "Phone check must be every 1-10 minutes"
     alarmRepeatMinutes !in SettingsLimits.REPEAT_MINUTES -> "Repeat must be 0-60 minutes (0 = loop only)"
     pollIntervalSeconds !in SettingsLimits.POLL_SECONDS -> "Polling interval must be 30-300 seconds"
     historyRetentionDays !in SettingsLimits.HISTORY_DAYS -> "History retention must be 1-365 days"
@@ -164,6 +169,7 @@ class SettingsRepository(context: Context) {
             it[LLU_PATIENT] = s.lluPatientId.trim()
             it[HA_BASE_URL] = s.haBaseUrl.trim()
             it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
+            it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckMinutes
             it[CLOCK_24H] = s.clock24h
             it[CLOCK_SECONDS] = s.clockShowSeconds
             it[CLOCK_LEADING_ZERO] = s.clockLeadingZero
@@ -262,6 +268,7 @@ class SettingsRepository(context: Context) {
             lluPatientId = this[LLU_PATIENT] ?: d.lluPatientId,
             haBaseUrl = this[HA_BASE_URL] ?: d.haBaseUrl,
             alarmPhoneBluetooth = this[ALARM_PHONE_BLUETOOTH] ?: d.alarmPhoneBluetooth,
+            alarmPhoneCheckMinutes = this[ALARM_PHONE_CHECK]?.coerceIn(L.PHONE_CHECK_MINUTES) ?: d.alarmPhoneCheckMinutes,
             clock24h = this[CLOCK_24H] ?: d.clock24h,
             clockShowSeconds = this[CLOCK_SECONDS] ?: d.clockShowSeconds,
             clockLeadingZero = this[CLOCK_LEADING_ZERO] ?: d.clockLeadingZero,
@@ -314,6 +321,7 @@ class SettingsRepository(context: Context) {
         val LLU_PATIENT = stringPreferencesKey("llu_patient_id")
         val HA_BASE_URL = stringPreferencesKey("ha_base_url")
         val ALARM_PHONE_BLUETOOTH = stringPreferencesKey("alarm_phone_bluetooth")
+        val ALARM_PHONE_CHECK = intPreferencesKey("alarm_phone_check_minutes")
         val HA_TOKEN = stringPreferencesKey("ha_token_enc")
         val CLOCK_24H = booleanPreferencesKey("clock_24h")
         val CLOCK_SECONDS = booleanPreferencesKey("clock_seconds")

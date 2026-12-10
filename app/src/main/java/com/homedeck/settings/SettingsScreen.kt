@@ -207,6 +207,7 @@ fun SettingsScreen(
     var history by remember(settings) { mutableStateOf(settings.historyRetentionDays.toString()) }
     var haUrl by remember(settings) { mutableStateOf(settings.haBaseUrl) }
     var phoneBluetooth by remember(settings) { mutableStateOf(settings.alarmPhoneBluetooth) }
+    var phoneCheck by remember(settings) { mutableStateOf(settings.alarmPhoneCheckMinutes.toString()) }
     var lluPatient by remember(settings) { mutableStateOf(settings.lluPatientId) }
     var error by remember { mutableStateOf<String?>(null) }
     var connResult by remember { mutableStateOf<String?>(null) }
@@ -234,6 +235,7 @@ fun SettingsScreen(
             lluPatientId = lluPatient.trim(),
             haBaseUrl = haUrl.trim(),
             alarmPhoneBluetooth = phoneBluetooth.trim(),
+            alarmPhoneCheckMinutes = phoneCheck.toIntOrNull() ?: -1,
             clock24h = clock24,
             clockShowSeconds = clockSeconds,
             clockLeadingZero = clockLeadingZero,
@@ -441,7 +443,7 @@ fun SettingsScreen(
                             Group(
                                 "Only when my phone is in the room",
                                 footer = "Low, high and no-data alarms pause after the phone has been out of Bluetooth range " +
-                                    "(about 10 m) for 20 minutes. Urgent low always sounds. Pair the phone in Android settings first.",
+                                    "(about 10 m) for 20 minutes. Checking less often saves phone battery. Urgent low always sounds. Pair the phone in Android settings first.",
                             ) {
                                 val paired = remember { com.homedeck.alarm.pairedDevices(context) }
                                 ChoiceRow(
@@ -450,6 +452,7 @@ fun SettingsScreen(
                                     listOf("") + paired.keys.filter { it != phoneBluetooth } + listOfNotNull(phoneBluetooth.takeIf { it.isNotEmpty() }),
                                     { mac -> if (mac.isEmpty()) "Off (always alarm)" else paired[mac] ?: mac },
                                 ) { phoneBluetooth = it }
+                                if (phoneBluetooth.isNotEmpty()) NumberRow("Check every", phoneCheck, "min") { phoneCheck = it }
                                 if (phoneStatus != null && settings.alarmPhoneBluetooth.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
                             Group("Sound and screen", footer = "Repeat 0 keeps the alarm looping until dismissed.") {

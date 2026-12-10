@@ -176,11 +176,17 @@ open class HomeDeckApp : Application() {
     private fun watchPhonePresence() {
         scope.launch {
             var lastPhone = ""
+            var lastCheck = 0L
             while (true) {
-                val phone = settingsRepo.settings.first().alarmPhoneBluetooth.trim()
+                val settings = settingsRepo.settings.first()
+                val phone = settings.alarmPhoneBluetooth.trim()
                 val now = System.currentTimeMillis()
-                if (phone != lastPhone) { phoneLastSeen.value = now; lastPhone = phone }
-                if (phone.isNotEmpty() && phoneInRange(this@HomeDeckApp, phone)) phoneLastSeen.value = now
+                if (phone != lastPhone) { phoneLastSeen.value = now; lastPhone = phone; lastCheck = 0L }
+                // Wake every minute so setting changes apply quickly, but only page the phone on its interval.
+                if (phone.isNotEmpty() && now - lastCheck >= settings.alarmPhoneCheckMinutes * 60_000L - 5_000L) {
+                    lastCheck = now
+                    if (phoneInRange(this@HomeDeckApp, phone)) phoneLastSeen.value = now
+                }
                 phoneAway.value = phoneAway(phone.isNotEmpty(), phoneLastSeen.value, now)
                 delay(60_000L)
             }
