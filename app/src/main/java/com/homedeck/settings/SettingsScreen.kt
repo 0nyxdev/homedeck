@@ -176,6 +176,7 @@ fun SettingsScreen(
     var clockFont by remember(settings) { mutableStateOf(settings.clockFont) }
     var clockColorHex by remember(settings) { mutableStateOf(settings.clockColorRgb?.let { "%06X".format(it) } ?: "") }
     var clockGlucose by remember(settings) { mutableStateOf(settings.clockShowGlucose) }
+    var clockMedia by remember(settings) { mutableStateOf(settings.clockMediaControls) }
     var pageIndicators by remember(settings) { mutableStateOf(settings.showPageIndicators) }
     var animations by remember(settings) { mutableStateOf(settings.animationsEnabled) }
     var themeMode by remember(settings) { mutableStateOf(settings.themeMode) }
@@ -244,6 +245,7 @@ fun SettingsScreen(
             clockColorRgb = clockColorHex.trim().takeIf { it.isNotEmpty() }
                 ?.let { it.removePrefix("#").toIntOrNull(16) ?: -1 },
             clockShowGlucose = clockGlucose,
+            clockMediaControls = clockMedia,
             showPageIndicators = pageIndicators,
             animationsEnabled = animations,
             themeMode = themeMode,
@@ -512,7 +514,10 @@ fun SettingsScreen(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
-                            Group("Spotify on PC") { Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSpotify() } } }
+                            Group("PC companion", footer = "Controls whatever is playing on the PC: Spotify, browsers, VLC and more.") {
+                                ToggleRow("Media controls on clock", clockMedia) { clockMedia = it }
+                                Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSpotify() } }
+                            }
                         }
                         SettingsPage.TOOLS -> {
                             Group("Configuration", footer = "Export or import settings and deck buttons as JSON. Logins are never exported.") {

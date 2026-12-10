@@ -72,6 +72,8 @@ data class Settings(
     /** 0xRRGGBB, or null for the theme colour. */
     val clockColorRgb: Int? = null,
     val clockShowGlucose: Boolean = true,
+    /** PC media controls on the clock, shown while the companion is paired. */
+    val clockMediaControls: Boolean = true,
     val showPageIndicators: Boolean = true,
     val animationsEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.AUTO,
@@ -185,6 +187,7 @@ class SettingsRepository(context: Context) {
             it[CLOCK_BOLD] = s.clockBold
             if (s.clockColorRgb == null) it.remove(CLOCK_COLOR) else it[CLOCK_COLOR] = s.clockColorRgb
             it[CLOCK_GLUCOSE] = s.clockShowGlucose
+            it[CLOCK_MEDIA] = s.clockMediaControls
             it[PAGE_INDICATORS] = s.showPageIndicators
             it[ANIMATIONS] = s.animationsEnabled
             it[THEME] = s.themeMode.name
@@ -284,6 +287,7 @@ class SettingsRepository(context: Context) {
             clockBold = this[CLOCK_BOLD] ?: d.clockBold,
             clockColorRgb = this[CLOCK_COLOR],
             clockShowGlucose = this[CLOCK_GLUCOSE] ?: d.clockShowGlucose,
+            clockMediaControls = this[CLOCK_MEDIA] ?: d.clockMediaControls,
             showPageIndicators = this[PAGE_INDICATORS] ?: d.showPageIndicators,
             animationsEnabled = this[ANIMATIONS] ?: d.animationsEnabled,
             themeMode = enumOr(this[THEME], d.themeMode),
@@ -340,6 +344,7 @@ class SettingsRepository(context: Context) {
         val CLOCK_COLOR = intPreferencesKey("clock_color_rgb")
         val PC_SPOTIFY = stringPreferencesKey("pc_spotify_pairing")
         val CLOCK_GLUCOSE = booleanPreferencesKey("clock_show_glucose")
+        val CLOCK_MEDIA = booleanPreferencesKey("clock_media_controls")
         val PAGE_INDICATORS = booleanPreferencesKey("show_page_indicators")
         val ANIMATIONS = booleanPreferencesKey("animations_enabled")
         val THEME = stringPreferencesKey("theme_mode")

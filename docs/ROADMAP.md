@@ -9,7 +9,7 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 ## Done (code exists and unit-tested)
 
 - [x] Clock glance, mmol/L value and chart share configured alarm thresholds. The emulator checks the rendered green, red and amber states.
-- [x] Optional Windows Spotify remote with transport controls on the clock and dedicated screen. See [PC pairing](../tools/spotify-pc/README.md).
+- [x] Windows companion (Rust, Slint): media controls for any player on the clock and a dedicated screen. See [companion](../companion/README.md).
 
 - [x] Distinct missing-data and connection warnings, repeat reminders and a bounded persistent monitoring audit. See [alarm behavior](ALARM_BEHAVIOUR.md#monitoring-interruptions).
 

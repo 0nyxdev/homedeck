@@ -2,6 +2,11 @@ package com.homedeck.media
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +62,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** Decodes artwork downsampled to about 512 px, so a large cover never costs much memory. */
+private fun decodeArt(bytes: ByteArray): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 512) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?.asImageBitmap()
+}
+
 internal class PcMediaState(private val client: PcSpotifyClient) {
     private val requests = Mutex()
     var playback by mutableStateOf<PcPlayback?>(null)
@@ -67,13 +82,21 @@ internal class PcMediaState(private val client: PcSpotifyClient) {
         private set
     var busy by mutableStateOf(false)
         private set
+    var art by mutableStateOf<ImageBitmap?>(null)
+        private set
+    private var artId = ""
 
     suspend fun refresh() = requests.withLock { refreshPlayback() }
 
     private suspend fun refreshPlayback() {
         try {
             playback = client.playback()
-            message = if (playback?.available == true) "" else "Start playback in Spotify on your PC."
+            message = if (playback?.available == true) "" else "Nothing is playing on your PC."
+            val id = playback?.artId.orEmpty()
+            if (id != artId) {
+                artId = id
+                art = if (id.isEmpty()) null else runCatching { client.art()?.let(::decodeArt) }.getOrNull()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -141,7 +164,7 @@ internal fun PcSpotifySettings(code: String?, onSave: suspend (String?) -> Unit)
     }
     Text(
         if (code == null) "Run the HomeDeck companion on your Windows PC and paste its pairing code."
-        else "Paired. Spotify controls appear on the clock.",
+        else "Paired. Media controls appear on the clock.",
         fontSize = 13.sp,
         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .6f),
     )
@@ -189,7 +212,7 @@ internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
     val p = LocalPalette.current
     val playback = state.playback?.takeIf { it.available }
     if (playback == null) {
-        TextButton(onClick = onOpen) { Text("Spotify", color = p.muted) }
+        TextButton(onClick = onOpen) { Text("PC media", color = p.muted) }
         return
     }
 
@@ -202,15 +225,19 @@ internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Row(
             Modifier.weight(1f)
                 .clip(ClockMediaShape)
-                .clickable(role = Role.Button, onClickLabel = "Open Spotify", onClick = onOpen)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 8.dp),
-            verticalArrangement = Arrangement.Center,
+                .clickable(role = Role.Button, onClickLabel = "Open media", onClick = onOpen)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(playback.title.ifBlank { "Spotify on PC" }, color = p.text,
+          state.art?.let {
+            Image(it, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)))
+          }
+          Column(Modifier.padding(horizontal = 8.dp)) {
+            Text(playback.title.ifBlank { "${playback.source.ifBlank { "PC" }} media" }, color = p.text,
                 fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             val subtitle = if (state.commandFailed) "Command failed" else playback.artist
@@ -218,6 +245,7 @@ internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
                 Text(subtitle, color = if (state.commandFailed) p.chartHigh else p.muted,
                     fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+          }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious && !state.busy) {
@@ -295,7 +323,8 @@ internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: 
             OutlinedButton(onClick = onBack, border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text),
                 modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
-            Text("Spotify on PC", Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            Text(playback?.source?.takeIf { it.isNotBlank() }?.let { "$it on PC" } ?: "PC media",
+                Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             if (playback != null) {
                 Text(if (playback.playing) "Playing" else "Paused",
                     color = if (playback.playing) p.chartInRange else p.muted, fontSize = 16.sp)
@@ -309,6 +338,11 @@ internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: 
                 .padding(horizontal = 32.dp, vertical = 22.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
+          Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (playback != null) state.art?.let {
+                Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(220.dp).clip(RoundedCornerShape(18.dp)))
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (playback == null) {
                     Text(state.message, color = p.text, fontSize = 21.sp)
@@ -322,10 +356,11 @@ internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: 
                     }
                     TransportRow(state, playback)
                     if (state.commandFailed) {
-                        Text("Spotify did not accept the command.", color = p.chartHigh, fontSize = 16.sp)
+                        Text("The player did not accept the command.", color = p.chartHigh, fontSize = 16.sp)
                     }
                 }
             }
+          }
         }
     }
 }

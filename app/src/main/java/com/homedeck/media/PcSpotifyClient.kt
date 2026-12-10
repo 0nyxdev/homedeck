@@ -38,12 +38,16 @@ internal class PcSpotifyPairing(val url: HttpUrl, val token: String, val fingerp
 @Serializable
 internal data class PcPlayback(
     val available: Boolean = false,
+    /** Player name from the companion, e.g. "Spotify" or "Chrome". */
+    val source: String = "",
     val title: String = "",
     val artist: String = "",
     val playing: Boolean = false,
     val canToggle: Boolean = false,
     val canPrevious: Boolean = false,
     val canNext: Boolean = false,
+    /** Changes with the track; artwork is refetched only when it does. Blank means no artwork. */
+    val artId: String = "",
 )
 
 internal enum class PcMediaAction(val path: String) {
@@ -82,15 +86,30 @@ internal class PcSpotifyClient(private val pairing: PcSpotifyPairing) {
         }
     }
 
-    suspend fun send(action: PcMediaAction) = withContext(Dispatchers.IO) {
-        http.newCall(request(action).post(ByteArray(0).toRequestBody()).build()).execute().use {
-            if (!it.isSuccessful) throw IOException("Spotify did not accept the command")
+    /** Album art bytes, or null when the player has none. Capped at 4 MB. */
+    suspend fun art(): ByteArray? = withContext(Dispatchers.IO) {
+        http.newCall(request(art = true).get().build()).execute().use { response ->
+            if (response.code == 404) return@use null
+            if (!response.isSuccessful) throw IOException("PC did not accept the request")
+            val body = response.body ?: return@use null
+            if (body.contentLength() > 4_000_000) throw IOException("Artwork is too large")
+            val source = body.source()
+            source.request(4_000_001)
+            if (source.buffer.size > 4_000_000) throw IOException("Artwork is too large")
+            source.buffer.readByteArray()
         }
     }
 
-    private fun request(action: PcMediaAction? = null): Request.Builder {
-        val url = pairing.url.newBuilder().addPathSegments("v1/spotify")
+    suspend fun send(action: PcMediaAction) = withContext(Dispatchers.IO) {
+        http.newCall(request(action).post(ByteArray(0).toRequestBody()).build()).execute().use {
+            if (!it.isSuccessful) throw IOException("The player did not accept the command")
+        }
+    }
+
+    private fun request(action: PcMediaAction? = null, art: Boolean = false): Request.Builder {
+        val url = pairing.url.newBuilder().addPathSegments("v1/media")
         action?.let { url.addPathSegment(it.path) }
+        if (art) url.addPathSegment("art")
         return Request.Builder().url(url.build()).header("Authorization", "Bearer ${pairing.token}")
     }
 }

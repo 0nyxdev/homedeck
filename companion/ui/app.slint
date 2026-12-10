@@ -1,0 +1,293 @@
+import { Switch } from "std-widgets.slint";
+
+global Theme {
+    out property <color> bg: #0b0b0c;
+    out property <color> card: #18181b;
+    out property <color> hairline: #ffffff14;
+    out property <color> text: #f4f4f5;
+    out property <color> muted: #8e8e93;
+    out property <color> ok: #34c759;
+    out property <color> warn: #ff9f0a;
+    out property <string> icons: "Segoe Fluent Icons";
+}
+
+component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: Theme.hairline;
+}
+
+component Caption inherits Text {
+    color: Theme.muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+}
+
+component RoundButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: root.primary ? 52px : 40px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.primary ? (ta.pressed ? #d4d4d8 : Theme.text) : (ta.has-hover ? #ffffff1f : #ffffff0f);
+    opacity: root.enabled ? 1 : 0.3;
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.glyph;
+        font-family: Theme.icons;
+        font-size: root.primary ? 20px : 16px;
+        color: root.primary ? #111113 : Theme.text;
+    }
+}
+
+component PillButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> destructive;
+    callback clicked;
+    height: 32px;
+    width: t.preferred-width + 28px;
+    border-radius: 16px;
+    background: ta.has-hover ? #ffffff1f : #ffffff0f;
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    t := Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: 600;
+        color: root.destructive ? #ff6961 : Theme.text;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "HomeDeck Companion";
+    width: 460px;
+    height: 600px;
+    background: Theme.bg;
+    default-font-family: "Segoe UI";
+
+    in property <string> address;
+    in property <string> pairing-code;
+    in property <bool> serving: true;
+    in property <string> server-error;
+    in property <bool> available;
+    in property <string> source;
+    in property <string> track-title;
+    in property <string> artist;
+    in property <bool> playing;
+    in property <bool> can-toggle;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+    in property <image> art;
+    in property <bool> has-art;
+    in property <string> toast;
+    in-out property <bool> autostart;
+    property <bool> code-visible: false;
+
+    callback media(string);
+    callback copy-code();
+    callback reset-pairing();
+    callback autostart-toggled(bool);
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        // Header: name and server status.
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+            VerticalLayout {
+                alignment: center;
+                Text { text: "HomeDeck"; font-size: 22px; font-weight: 700; color: Theme.text; }
+                Text { text: "Companion for your Echo Show"; font-size: 13px; color: Theme.muted; }
+            }
+            Rectangle {
+                y: 6px;
+                height: 28px;
+                width: status.preferred-width + 34px;
+                border-radius: 14px;
+                background: #ffffff0f;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    alignment: center;
+                    Rectangle {
+                        y: (parent.height - 8px) / 2;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.serving ? Theme.ok : Theme.warn;
+                    }
+                    status := Text {
+                        vertical-alignment: center;
+                        text: root.serving ? root.address : "Not listening";
+                        font-size: 12px;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+
+        // Now playing, from any app Windows reports.
+        Card {
+            height: 148px;
+            HorizontalLayout {
+                padding: 18px;
+                spacing: 18px;
+                Rectangle {
+                    width: 112px;
+                    height: 112px;
+                    border-radius: 12px;
+                    clip: true;
+                    background: #26262b;
+                    if root.has-art: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.art;
+                        image-fit: cover;
+                    }
+                    if !root.has-art: Text {
+                        text: "\u{E8D6}";
+                        font-family: Theme.icons;
+                        font-size: 34px;
+                        color: #ffffff40;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    Caption { text: root.available ? ("NOW PLAYING · " + root.source.to-uppercase()) : "NOTHING PLAYING"; }
+                    Text {
+                        text: root.available && root.track-title != "" ? root.track-title : "Start music on this PC";
+                        font-size: 17px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.artist;
+                        font-size: 13px;
+                        color: Theme.muted;
+                        overflow: elide;
+                    }
+                    Rectangle { }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        RoundButton {
+                            y: 6px;
+                            glyph: "\u{E892}";
+                            enabled: root.can-previous;
+                            clicked => { root.media("previous"); }
+                        }
+                        RoundButton {
+                            glyph: root.playing ? "\u{E769}" : "\u{E768}";
+                            primary: true;
+                            enabled: root.can-toggle;
+                            clicked => { root.media("toggle"); }
+                        }
+                        RoundButton {
+                            y: 6px;
+                            glyph: "\u{E893}";
+                            enabled: root.can-next;
+                            clicked => { root.media("next"); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pairing.
+        Card {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Caption { text: "PAIR YOUR ECHO SHOW"; }
+                Text {
+                    text: "On the Echo Show, open Settings → Connections and paste this code.";
+                    font-size: 13px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 40px;
+                    border-radius: 10px;
+                    background: #0b0b0c;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: root.code-visible ? root.pairing-code : "••••••••••••••••••••••••••••••••";
+                        font-family: "Cascadia Mono";
+                        font-size: 12px;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    PillButton {
+                        label: "Copy code";
+                        clicked => { root.copy-code(); }
+                    }
+                    PillButton {
+                        label: root.code-visible ? "Hide" : "Show";
+                        clicked => { root.code-visible = !root.code-visible; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    PillButton {
+                        label: "Reset";
+                        destructive: true;
+                        clicked => { root.reset-pairing(); }
+                    }
+                }
+                if root.server-error != "": Text {
+                    text: root.server-error;
+                    font-size: 12px;
+                    color: Theme.warn;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Card {
+            height: 60px;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                Text {
+                    vertical-alignment: center;
+                    text: "Start with Windows";
+                    font-size: 14px;
+                    color: Theme.text;
+                }
+                Rectangle { }
+                Switch {
+                    checked <=> root.autostart;
+                    toggled => { root.autostart-toggled(self.checked); }
+                }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        Text {
+            horizontal-alignment: center;
+            text: root.toast != "" ? root.toast : "Closing this window keeps the companion running in the tray.";
+            font-size: 12px;
+            color: Theme.muted;
+        }
+    }
+}

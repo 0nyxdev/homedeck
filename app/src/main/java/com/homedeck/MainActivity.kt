@@ -279,7 +279,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     var spotifyOpen by rememberSaveable { mutableStateOf(false) }
     val pcPairing by app.settingsRepo.pcSpotifyPairing.collectAsState(initial = null)
     val pcMedia = rememberPcMedia(pcPairing, spotifyOpen ||
-        (!settingsOpen && pagerState.currentPage == PAGE_CLOCK))
+        (settings.clockMediaControls && !settingsOpen && pagerState.currentPage == PAGE_CLOCK))
 
     fun goTo(page: Int) {
         scope.launch { pagerState.animateScrollToPage(page) }
@@ -328,7 +328,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onGlucoseTap = { goTo(PAGE_GLUCOSE) },
                         onLongPress = { settingsOpen = true },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
-                        mediaControls = pcMedia?.let { state ->
+                        mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
                             { ClockPcMedia(state, onOpen = { spotifyOpen = true }) }
                         },
                         modifier = Modifier.fillMaxSize(),
