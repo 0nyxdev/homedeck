@@ -418,6 +418,16 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onTestAlarm = { AlarmController.test(AlarmType.LOW) },
                         onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
                         onClearHistory = { scope.launch { app.glucose.deleteAll() } },
+                        phoneStatus = run {
+                            val away by app.phoneAway.collectAsState()
+                            val seen by app.phoneLastSeen.collectAsState()
+                            val mins = ((System.currentTimeMillis() - seen) / 60_000).coerceAtLeast(0)
+                            when {
+                                away -> "Away · alarms paused except urgent low"
+                                mins == 0L -> "Seen just now"
+                                else -> "Seen $mins min ago"
+                            }
+                        },
                         onBack = { settingsOpen = false },
                         onOpenDiagnostics = { diagnosticsOpen = true },
                         pcSpotify = { PcSpotifySettings(pcPairing, app.settingsRepo::setPcSpotifyPairing) },

@@ -31,6 +31,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.homedeck.alarm.PHONE_AWAY_AFTER_MILLIS
+import com.homedeck.alarm.phoneAway
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -72,6 +75,7 @@ open class HomeDeckApp : Application() {
         scope.launch {
             if (settingsRepo.settings.first().lluEmailPresent) GlucosePollService.start(this@HomeDeckApp)
         }
+        watchPhonePresence()
         bridgeGlucoseToAlarms()
         runWebDashboard()
     }
@@ -149,18 +153,61 @@ open class HomeDeckApp : Application() {
                 delay(30_000L)
             }
         }
-        combine(glucose.state, settingsRepo.settings, GlucosePollService.health, ticks) { state, settings, poll, _ ->
-            Triple(state, settings, poll.startRefused)
+        combine(glucose.state, settingsRepo.settings, GlucosePollService.health, phoneAway, ticks) { state, settings, poll, away, _ ->
+            AlarmInputs(state, settings, poll.startRefused, away)
         }
-            .onEach { (state, settings, startRefused) ->
+            .onEach { (state, settings, startRefused, away) ->
                 GlucosePollService.setPollIntervalMs(settings.pollIntervalSeconds * 1000L)
                 glucose.historyRetentionDays = settings.historyRetentionDays
-                applyAlarms(state, settings, startRefused)
+                applyAlarms(state, settings, startRefused, away)
             }
             .launchIn(scope)
     }
 
-    private suspend fun applyAlarms(state: GlucoseState, settings: Settings, startRefused: Boolean) {
+    private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val startRefused: Boolean, val away: Boolean)
+
+    /** True while the configured phone has not answered on Wi-Fi for [PHONE_AWAY_AFTER_MILLIS]. */
+    val phoneAway = MutableStateFlow(false)
+
+    /** Wall-clock time the phone last answered (or monitoring start); shown in Settings. */
+    val phoneLastSeen = MutableStateFlow(System.currentTimeMillis())
+
+    private fun watchPhonePresence() {
+        scope.launch(Dispatchers.IO) {
+            var lastAddress = ""
+            while (true) {
+                val address = settingsRepo.settings.first().alarmPhoneAddress.trim()
+                val now = System.currentTimeMillis()
+                if (address != lastAddress) { phoneLastSeen.value = now; lastAddress = address }
+                val online = getSystemService(ConnectivityManager::class.java).activeNetwork != null
+                // Our own network down proves nothing about the phone: keep it "seen" so alarms stay on.
+                if (address.isNotEmpty() && (!online || phoneAnswers(address))) phoneLastSeen.value = now
+                phoneAway.value = phoneAway(address.isNotEmpty(), phoneLastSeen.value, now)
+                delay(60_000L)
+            }
+        }
+    }
+
+    /**
+     * Reachability: a TCP connect that is refused still proves the phone is there (it sent a reset),
+     * so probe a couple of ports and the platform echo check. ponytail: no ARP access on Android 11+.
+     */
+    private fun phoneAnswers(address: String): Boolean = runCatching {
+        val ip = java.net.InetAddress.getByName(address)
+        if (ip.isReachable(3_000)) return@runCatching true
+        listOf(62078, 5353, 80).any { port ->
+            try {
+                java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, port), 1_500) }
+                true
+            } catch (e: java.net.ConnectException) {
+                true // refused: host is up
+            } catch (e: java.io.IOException) {
+                false // timeout / unreachable
+            }
+        }
+    }.getOrDefault(false)
+
+    private suspend fun applyAlarms(state: GlucoseState, settings: Settings, startRefused: Boolean, away: Boolean) {
         val now = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtime()
         val selected = settings.lluPatientId
@@ -195,7 +242,8 @@ open class HomeDeckApp : Application() {
         val sourceChanged = alarmSource != null && alarmSource != source
         alarmSource = source
         val thresholds = AlarmSettings(
-            enabled = settings.alarmEnabled,
+            // Phone away: only urgent low (which ignores this flag) can sound.
+            enabled = settings.alarmEnabled && !away,
             urgentLowMgdl = settings.urgentLowMgDl,
             lowMgdl = settings.lowMgDl,
             highMgdl = settings.highMgDl,
@@ -215,6 +263,7 @@ open class HomeDeckApp : Application() {
             trend = trendLabel(latest?.trend),
             trendDirection = latest?.trend,
             monitoringIssue = issue,
+            snoozeMinutes = settings.alarmSnoozeMinutes,
         )
         AlarmController.update(
             reading,

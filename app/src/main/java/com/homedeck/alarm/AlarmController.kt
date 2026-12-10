@@ -40,6 +40,7 @@ object AlarmController {
         val trend: String? = null,
         val trendDirection: com.homedeck.glucose.Trend? = null,
         val monitoringIssue: MonitoringIssue? = null,
+        val snoozeMinutes: Int = 10,
     )
 
     data class Status(

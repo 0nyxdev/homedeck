@@ -155,3 +155,13 @@ object AlarmEvaluator {
 }
 
 internal const val MINUTE_MILLIS = 60_000L
+
+/** How long the phone may stay silent on Wi-Fi before it counts as away (sleeping phones skip some checks). */
+const val PHONE_AWAY_AFTER_MILLIS = 20 * 60_000L
+
+/**
+ * Away only after the phone has not answered for [PHONE_AWAY_AFTER_MILLIS]. [lastSeenMillis] starts at
+ * monitoring start, so a restart never begins "away"; with no phone configured nothing is ever away.
+ */
+fun phoneAway(configured: Boolean, lastSeenMillis: Long, nowMillis: Long): Boolean =
+    configured && nowMillis - lastSeenMillis > PHONE_AWAY_AFTER_MILLIS

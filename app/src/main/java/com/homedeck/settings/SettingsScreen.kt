@@ -161,6 +161,8 @@ fun SettingsScreen(
     /** Reports a connection-test result message. The caller performs the fetch. */
     onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
     onClearHistory: (() -> Unit)? = null,
+    /** "Seen 2 min ago" / "Away" for the saved phone address, or null. */
+    phoneStatus: String? = null,
 ) {
     var units by remember(settings) { mutableStateOf(settings.units) }
     var urgentLow by remember(settings) { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
@@ -203,6 +205,7 @@ fun SettingsScreen(
     var poll by remember(settings) { mutableStateOf(settings.pollIntervalSeconds.toString()) }
     var history by remember(settings) { mutableStateOf(settings.historyRetentionDays.toString()) }
     var haUrl by remember(settings) { mutableStateOf(settings.haBaseUrl) }
+    var phoneAddress by remember(settings) { mutableStateOf(settings.alarmPhoneAddress) }
     var lluPatient by remember(settings) { mutableStateOf(settings.lluPatientId) }
     var error by remember { mutableStateOf<String?>(null) }
     var connResult by remember { mutableStateOf<String?>(null) }
@@ -229,6 +232,7 @@ fun SettingsScreen(
             historyRetentionDays = history.toIntOrNull() ?: -1,
             lluPatientId = lluPatient.trim(),
             haBaseUrl = haUrl.trim(),
+            alarmPhoneAddress = phoneAddress.trim(),
             clock24h = clock24,
             clockShowSeconds = clockSeconds,
             clockLeadingZero = clockLeadingZero,
@@ -432,6 +436,14 @@ fun SettingsScreen(
                                     if (on) alarmOn = true else confirm = Confirm.DISABLE_ALARMS
                                 }
                                 ToggleRow("Notify when data stops", dataLossNotify) { dataLossNotify = it }
+                            }
+                            Group(
+                                "Only when my phone is home",
+                                footer = "Low, high and no-data alarms pause after the phone hasn't answered on Wi-Fi for 20 minutes. " +
+                                    "Urgent low always sounds. Give the phone a fixed IP in your router.",
+                            ) {
+                                TextRow("Phone IP", phoneAddress, placeholder = "192.168.1.50 (blank = always)", keyboard = KeyboardType.Uri) { phoneAddress = it }
+                                if (phoneStatus != null && settings.alarmPhoneAddress.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
                             Group("Sound and screen", footer = "Repeat 0 keeps the alarm looping until dismissed.") {
                                 NumberRow("Volume", alarmVolume, "%") { alarmVolume = it }

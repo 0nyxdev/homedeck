@@ -37,6 +37,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -131,112 +145,183 @@ private fun AlarmScreen(
     val display = status.display
     val reading = status.reading
     val showReading = type != AlarmType.STALE
+    val muted = Color(0xFF9A9A9A)
+    val amber = Color(0xFFFFB020)
 
-    // Landscape 960x480: the reading sits beside the buttons so everything fits without scrolling.
-    Column(
-        modifier = Modifier.fillMaxSize().background(Color.Black),
+    // Slow breathing glow behind the reading: unmistakably an alarm, without a full-screen flash in a dark room.
+    val pulse by rememberInfiniteTransition(label = "alarm").animateFloat(
+        initialValue = .10f, targetValue = .26f,
+        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
+        label = "glow",
+    )
+
+    Row(
+        modifier = Modifier.fillMaxSize()
+            .background(Color.Black)
+            .drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        listOf(accent.copy(alpha = pulse), Color.Transparent),
+                        center = Offset(size.width * .30f, size.height * .52f),
+                        radius = size.height * 1.05f,
+                    ),
+                )
+            }
+            .padding(start = 40.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
     ) {
-        Text(
-            text = if (test) "TEST - ${AlarmController.titleFor(type)}"
-                else AlarmController.titleFor(type, display.monitoringIssue),
-            color = if (test || type == AlarmType.STALE) Color.Black else Color.White,
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (test) Color(0xFFFFEB3B) else accent)
-                .padding(vertical = 6.dp),
-            textAlign = TextAlign.Center,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (reading != null && showReading) {
-                    val mmol = display.mmol
-                    val big = if (mmol) "%.1f".format(GlucoseUnits.mgdlToMmol(reading.mgdl)) else reading.mgdl.toString()
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = big,
-                            color = accent,
-                            fontSize = if (mmol) 96.sp else 120.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (mmol) "mmol/L" else "mg/dL",
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 20.dp),
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (display.trendDirection != null) {
-                            com.homedeck.ui.glucose.TrendBadge(display.trendDirection, accent, visible = true, badgeSize = 64.dp)
-                            Spacer(Modifier.width(14.dp))
-                        }
-                        display.trend?.let {
-                            Text(text = it, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(16.dp))
-                        }
-                        Text(
-                            text = ageText(now - reading.timestampMillis),
-                            color = Color(0xFFBDBDBD),
-                            fontSize = 22.sp,
-                        )
-                    }
-                } else {
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            // Status line: what is wrong, in words, before any number.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).clip(CircleShape).background(accent.copy(alpha = .55f + pulse * 1.7f)))
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    AlarmController.titleFor(type, if (test) null else display.monitoringIssue),
+                    color = accent,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                if (test) {
+                    Spacer(Modifier.width(14.dp))
                     Text(
-                        text = if (reading == null) "No glucose reading received"
-                        else "Last reading ${ageText(now - reading.timestampMillis)}",
-                        color = Color.White,
-                        fontSize = 28.sp,
+                        "TEST",
+                        color = Color.Black,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                if (!test && type == AlarmType.STALE) {
-                    display.monitoringIssue?.let {
-                        Text(it.detail, color = Color.White, fontSize = 22.sp, textAlign = TextAlign.Center)
-                    }
-                }
-
-                if (status.playbackFailed || status.audioMuted) {
-                    Text(
-                        text = if (status.audioMuted) "Alarm audio is muted. Check volume and Do Not Disturb."
-                        else "Alarm sound could not play. Check device sound settings.",
-                        color = Color.Yellow,
-                        fontSize = 18.sp,
-                        textAlign = TextAlign.Center,
+                        letterSpacing = 1.5.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(amber)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
 
-            Column(
-                modifier = Modifier.width(200.dp).fillMaxHeight().padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { onSnooze(type) },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(3.dp, Color.White),
-                ) { Text("Snooze", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White) }
-                Button(
-                    onClick = { onDismiss(type) },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                ) { Text("Dismiss", fontSize = 28.sp, fontWeight = FontWeight.Black) }
+            Spacer(Modifier.weight(1f))
+
+            if (reading != null && showReading) {
+                val mmol = display.mmol
+                val big = if (mmol) "%.1f".format(GlucoseUnits.mgdlToMmol(reading.mgdl)) else reading.mgdl.toString()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        big,
+                        color = accent,
+                        fontSize = 150.sp,
+                        lineHeight = 150.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-4).sp,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(20.dp))
+                    if (display.trendDirection != null) {
+                        com.homedeck.ui.glucose.TrendBadge(display.trendDirection, accent, visible = true, badgeSize = 76.dp)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                // Separate texts (not one string) so the trend word stays findable for accessibility and tests.
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val parts = listOfNotNull(if (mmol) "mmol/L" else "mg/dL", display.trend, ageText(now - reading.timestampMillis))
+                    parts.forEachIndexed { i, part ->
+                        if (i > 0) Text("·", color = muted, fontSize = 24.sp)
+                        Text(part, color = muted, fontSize = 24.sp)
+                    }
+                }
+            } else {
+                // Big short headline, explanation underneath: never wraps at 960x480.
+                val (headline, caption) = when {
+                    test -> "Test alarm" to "This is how an alarm looks and sounds."
+                    reading == null -> "No data" to "No glucose reading has arrived yet."
+                    else -> minutesText(now - reading.timestampMillis) to "since the last glucose reading"
+                }
+                Text(
+                    headline,
+                    color = Color.White,
+                    fontSize = 96.sp,
+                    lineHeight = 100.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-2).sp,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(caption, color = muted, fontSize = 24.sp)
+                if (!test) {
+                    display.monitoringIssue?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it.detail, color = muted, fontSize = 20.sp, lineHeight = 26.sp)
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            if (status.playbackFailed || status.audioMuted) {
+                Text(
+                    if (status.audioMuted) "Alarm audio is muted. Check volume and Do Not Disturb."
+                    else "Alarm sound could not play. Check device sound settings.",
+                    color = amber,
+                    fontSize = 18.sp,
+                )
             }
         }
+
+        // Actions: each says what it will do. Dismiss is the filled primary and the larger target.
+        val snoozeFor = if (type == AlarmType.URGENT_LOW) minOf(display.snoozeMinutes, AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES)
+        else display.snoozeMinutes
+        Column(
+            modifier = Modifier.width(250.dp).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AlarmButton(
+                label = "Snooze",
+                detail = "for $snoozeFor min",
+                container = Color.White.copy(alpha = .09f),
+                content = Color.White,
+                border = Color.White.copy(alpha = .16f),
+                modifier = Modifier.weight(1f),
+            ) { onSnooze(type) }
+            AlarmButton(
+                label = "Dismiss",
+                detail = when (type) {
+                    AlarmType.URGENT_LOW -> "returns in ${AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES} min if still low"
+                    AlarmType.STALE -> "checks again in ${display.snoozeMinutes} min"
+                    else -> "until back in range"
+                },
+                container = Color.White,
+                content = Color.Black,
+                border = null,
+                modifier = Modifier.weight(1.3f),
+            ) { onDismiss(type) }
+        }
     }
+}
+
+@Composable
+private fun AlarmButton(
+    label: String,
+    detail: String,
+    container: Color,
+    content: Color,
+    border: Color?,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(30.dp),
+        border = border?.let { BorderStroke(1.dp, it) },
+        colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, fontSize = 16.sp, color = content.copy(alpha = .6f), textAlign = TextAlign.Center, lineHeight = 20.sp)
+        }
+    }
+}
+
+private fun minutesText(ageMillis: Long): String {
+    val minutes = (ageMillis / 60_000).coerceAtLeast(0)
+    return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 }
 
 private fun ageText(ageMillis: Long): String {
