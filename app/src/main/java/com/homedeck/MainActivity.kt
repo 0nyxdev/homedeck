@@ -1,7 +1,6 @@
 package com.homedeck
 
 import android.content.Intent
-import android.media.AudioManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -26,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,18 +49,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.Toast
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.diagnostics.DiagnosticsScreen
 import com.homedeck.settings.ConfigIOSection
-import com.homedeck.ui.deck.DeckPanel
-import com.homedeck.deck.ActionRunner
-import com.homedeck.deck.DeckAction
-import com.homedeck.deck.EntityState
-import android.net.Uri
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.media.ClockPcMedia
@@ -90,13 +80,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 private const val PAGE_CLOCK = 0
 private const val PAGE_GLUCOSE = 1
 private const val PAGE_QUICK = 2
-private const val PAGE_DECK = 3
-private const val PAGE_COUNT = 4
+private const val PAGE_COUNT = 3
 private const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
@@ -352,8 +340,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    PAGE_QUICK -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
-                    else -> DeckPage(app, onNavigate = { goTo(it) })
+                    else -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
                 }
             }
         }
@@ -458,14 +445,14 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 internal fun pageTag(page: Int): String = when (page) {
     PAGE_CLOCK -> "panel-clock"
     PAGE_GLUCOSE -> "panel-glucose"
-    PAGE_QUICK -> "panel-quick"
-    else -> "panel-deck"
+    else -> "panel-quick"
 }
 
 private fun pageOf(panel: Panel): Int = when (panel) {
     Panel.CLOCK -> PAGE_CLOCK
     Panel.GLUCOSE -> PAGE_GLUCOSE
-    Panel.DECK -> PAGE_DECK
+    // Deck page is hidden for now (no Home Assistant); its buttons stay editable from the web dashboard.
+    Panel.DECK -> PAGE_CLOCK
 }
 
 /** Quick actions: alarm pause, toggles, screen off and brightness. Brightness edits the night or day level, whichever is showing. */
@@ -499,82 +486,5 @@ private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> U
         },
         onBrightness = { pct -> update { if (night) it.copy(nightBrightness = pct) else it.copy(dayBrightnessPercent = pct) } },
         modifier = Modifier.fillMaxSize(),
-    )
-}
-
-/** Deck page: HA states refreshed every 15 s; presses and edits go through [app]. */
-@Composable
-private fun DeckPage(app: HomeDeckApp, onNavigate: (Int) -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val buttons by app.deckRepo.buttons.collectAsState(emptyList())
-    val states = remember { mutableStateMapOf<String, Boolean>() }
-    var unavailable by remember { mutableStateOf(emptySet<String>()) }
-
-    LaunchedEffect(buttons) {
-        while (true) {
-            app.haConfig()?.let { (base, token) ->
-                val down = mutableSetOf<String>()
-                buttons.map { it.entityId }.filter { it.isNotBlank() }.distinct().forEach { entity ->
-                    app.ha.entityState(base, token, entity).onSuccess { st ->
-                        when (st) {
-                            EntityState.On -> states[entity] = true
-                            EntityState.Off -> states[entity] = false
-                            EntityState.Unavailable -> { states.remove(entity); down += entity }
-                            EntityState.Unknown -> states.remove(entity)
-                        }
-                    }
-                }
-                unavailable = down
-            }
-            delay(15_000L)
-        }
-    }
-
-    val runner = remember {
-        ActionRunner(
-            haConfig = { app.haConfig() },
-            ha = app.ha,
-            local = { action ->
-                when (action) {
-                    is DeckAction.OpenPage -> runCatching { onNavigate(action.page) }
-                    is DeckAction.OpenPanel -> Panel.entries.firstOrNull { it.name.equals(action.panel, true) }
-                        ?.let { runCatching { onNavigate(pageOf(it)) } }
-                        ?: Result.failure(IllegalArgumentException("Unknown panel ${action.panel}"))
-                    is DeckAction.OpenUrl -> runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                    is DeckAction.LaunchApp -> runCatching {
-                        val intent = context.packageManager.getLaunchIntentForPackage(action.packageName)
-                            ?: throw IllegalArgumentException("${action.packageName} is not installed")
-                        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                    is DeckAction.Brightness -> runCatching {
-                        val window = (context as ComponentActivity).window
-                        window.attributes = window.attributes.apply { screenBrightness = action.percent.coerceIn(0, 100) / 100f }
-                        (context as? MainActivity)?.hideBars()
-                    }
-                    is DeckAction.MediaVolume -> runCatching {
-                        val audio = context.getSystemService(AudioManager::class.java)
-                        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (action.percent.coerceIn(0, 100) * max / 100f).roundToInt(), 0)
-                    }
-                    is DeckAction.NightMode -> runCatching {
-                        // Saved settings are read fresh: the runner outlives recompositions.
-                        val current = app.settingsRepo.settings.first()
-                        app.settingsRepo.save(current.copy(themeMode = if (action.enabled) ThemeMode.NIGHT else ThemeMode.AUTO))
-                    }
-                    else -> Result.failure(UnsupportedOperationException("Not available on this screen"))
-                }
-            },
-        )
-    }
-
-    DeckPanel(
-        buttons = buttons,
-        states = states,
-        unavailable = unavailable,
-        onPress = { button -> runner.run(button) },
-        onButtonsChange = { updated -> scope.launch { app.deckRepo.save(updated) } },
     )
 }

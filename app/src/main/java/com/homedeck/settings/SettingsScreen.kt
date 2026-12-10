@@ -467,14 +467,14 @@ fun SettingsScreen(
                         }
                         SettingsPage.PANELS -> {
                             Group("Screens") {
-                                Panel.entries.forEach { panel ->
+                                Panel.entries.filter { it != Panel.DECK }.forEach { panel ->
                                     ToggleRow(panelLabel(panel), panel in enabledPanels) { on ->
                                         enabledPanels = if (on) enabledPanels + panel else enabledPanels - panel
                                     }
                                 }
                             }
                             Group("Navigation", footer = "0 stays on the current screen.") {
-                                ChoiceRow("Start on", defaultPanel, Panel.entries, ::panelLabel) { defaultPanel = it }
+                                ChoiceRow("Start on", defaultPanel, Panel.entries.filter { it != Panel.DECK }, ::panelLabel) { defaultPanel = it }
                                 ChoiceRow("Order", panelOrder, PANEL_ORDERS, { o -> o.joinToString(" · ", transform = ::panelLabel) }) { panelOrder = it }
                                 ToggleRow("Reopen last screen", startLast) { startLast = it }
                                 NumberRow("Return to start after", autoReturn, "min") { autoReturn = it }
