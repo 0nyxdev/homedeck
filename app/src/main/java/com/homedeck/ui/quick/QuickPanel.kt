@@ -1,0 +1,164 @@
+package com.homedeck.ui.quick
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.homedeck.ui.LocalPalette
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+
+private val Corner = RoundedCornerShape(24.dp)
+
+/**
+ * Quick actions page. Alarm pausing is time-limited on purpose: urgent low always sounds and a
+ * forgotten pause ends by itself.
+ */
+@Composable
+fun QuickPanel(
+    alarmsOn: Boolean,
+    pausedUntil: Long,
+    nowMillis: Long,
+    phoneAway: Boolean,
+    nightOn: Boolean,
+    brightness: Int,
+    onPause: (minutes: Int) -> Unit,
+    onResume: () -> Unit,
+    onAlarmsOn: (Boolean) -> Unit,
+    onNight: (Boolean) -> Unit,
+    onScreenOff: () -> Unit,
+    onSettings: () -> Unit,
+    onBrightnessPreview: (Int) -> Unit,
+    onBrightness: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    val paused = alarmsOn && pausedUntil > nowMillis
+    Column(modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Alarm card: state on the left, pause/resume on the right.
+        Row(
+            Modifier.fillMaxWidth().weight(1.25f).clip(Corner).background(p.text.copy(alpha = 0.07f)).padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val dot = when {
+                        !alarmsOn -> p.muted
+                        paused || phoneAway -> p.warn
+                        else -> p.ok
+                    }
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                    Spacer(Modifier.width(10.dp))
+                    Text("GLUCOSE ALARMS", fontSize = 13.sp, color = p.muted, letterSpacing = 1.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    when {
+                        !alarmsOn -> "Off"
+                        paused -> "Paused until ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(pausedUntil))}"
+                        phoneAway -> "Paused · phone away"
+                        else -> "On"
+                    },
+                    fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("Urgent low always sounds", fontSize = 13.sp, color = p.muted)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (paused) {
+                    Chip("Resume", filled = true, onClick = onResume)
+                } else {
+                    listOf(30 to "30 min", 60 to "1 h", 120 to "2 h").forEach { (m, label) ->
+                        Chip(label, enabled = alarmsOn) { onPause(m) }
+                    }
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile("Alarms", if (alarmsOn) "On" else "Off", active = alarmsOn) { onAlarmsOn(!alarmsOn) }
+            Tile("Night mode", if (nightOn) "On" else "Auto", active = nightOn) { onNight(!nightOn) }
+            Tile("Screen off", "Tap to wake", active = false, onClick = onScreenOff)
+            Tile("Settings", "Hold clock too", active = false, onClick = onSettings)
+        }
+
+        // Brightness: previews live while dragging, saves on release.
+        var level by remember(brightness) { mutableFloatStateOf(brightness.toFloat()) }
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).clip(Corner).background(p.text.copy(alpha = 0.07f)).padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Brightness", fontSize = 16.sp, color = p.text, modifier = Modifier.width(120.dp))
+            Slider(
+                value = level,
+                onValueChange = { level = it; onBrightnessPreview(it.roundToInt()) },
+                onValueChangeFinished = { onBrightness(level.roundToInt()) },
+                valueRange = 1f..100f,
+                colors = SliderDefaults.colors(thumbColor = p.text, activeTrackColor = p.text, inactiveTrackColor = p.text.copy(alpha = 0.2f)),
+                modifier = Modifier.weight(1f),
+            )
+            Text("${level.roundToInt()}%", fontSize = 16.sp, color = p.muted, modifier = Modifier.width(72.dp).padding(start = 16.dp), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun Chip(label: String, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.height(56.dp).width(if (filled) 140.dp else 92.dp).clip(RoundedCornerShape(28.dp))
+            .background(if (filled) p.text else p.text.copy(alpha = if (enabled) 0.12f else 0.05f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+            color = when { filled -> p.background; enabled -> p.text; else -> p.muted.copy(alpha = 0.5f) },
+        )
+    }
+}
+
+@Composable
+private fun RowScope.Tile(label: String, status: String, active: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.weight(1f).fillMaxHeight().clip(Corner)
+            .background(if (active) p.text else p.text.copy(alpha = 0.07f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.background else p.text, maxLines = 1)
+        Text(status, fontSize = 14.sp, color = if (active) p.background.copy(alpha = 0.65f) else p.muted, maxLines = 1)
+    }
+}

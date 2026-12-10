@@ -23,4 +23,12 @@ class PresenceTest {
         val low = AlarmEvaluator.evaluate(GlucoseReading(now, 65), now, away, AlarmState())
         assertTrue(low.state.active.isEmpty())
     }
+
+    @Test fun pauseSilencesUntilItEnds() {
+        assertTrue(alarmsActive(enabled = true, phoneAway = false, pausedUntilMillis = 0L, nowMillis = 1_000L))
+        assertFalse(alarmsActive(enabled = true, phoneAway = false, pausedUntilMillis = 2_000L, nowMillis = 1_000L))
+        assertTrue(alarmsActive(enabled = true, phoneAway = false, pausedUntilMillis = 2_000L, nowMillis = 2_000L))
+        assertFalse(alarmsActive(enabled = false, phoneAway = false, pausedUntilMillis = 0L, nowMillis = 1_000L))
+        assertFalse(alarmsActive(enabled = true, phoneAway = true, pausedUntilMillis = 0L, nowMillis = 1_000L))
+    }
 }

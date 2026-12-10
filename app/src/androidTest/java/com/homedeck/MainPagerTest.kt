@@ -20,8 +20,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Launches MainActivity and swipes through the three pages. Each page is found by its test tag
- * (panel-clock, panel-glucose, panel-deck) and must be displayed after each swipe.
+ * Launches MainActivity and swipes through the four pages. Each page is found by its test tag
+ * (panel-clock, panel-glucose, panel-quick, panel-deck) and must be displayed after each swipe.
  * Onboarding is marked complete first; a fresh install would otherwise show the setup wizard.
  */
 @RunWith(AndroidJUnit4::class)
@@ -46,7 +46,7 @@ class MainPagerTest {
         runCatching { rule.onNodeWithTag(tag).assertIsDisplayed() }.isSuccess
 
     @Test
-    fun launchesAndSwipesAcrossThreePages() {
+    fun launchesAndSwipesAcrossAllPages() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-clock") }
 
@@ -54,10 +54,13 @@ class MainPagerTest {
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-glucose") }
 
         rule.onRoot().performTouchInput { swipeLeft() }
+        rule.waitUntil(timeoutMillis = 5_000) { shown("panel-quick") }
+
+        rule.onRoot().performTouchInput { swipeLeft() }
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-deck") }
 
         rule.onRoot().performTouchInput { swipeRight() }
-        rule.waitUntil(timeoutMillis = 5_000) { shown("panel-glucose") }
-        rule.onNodeWithTag("panel-glucose").assertIsDisplayed()
+        rule.waitUntil(timeoutMillis = 5_000) { shown("panel-quick") }
+        rule.onNodeWithTag("panel-quick").assertIsDisplayed()
     }
 }

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.homedeck.alarm.MGDL_PER_MMOL
@@ -160,6 +161,13 @@ class SettingsRepository(context: Context) {
     private val store: DataStore<Preferences> = context.applicationContext.homeDeckStore
 
     val settings: Flow<Settings> = store.data.map { it.toSettings() }
+
+    /** Wall-clock end of a quick-action alarm pause; 0 or past means not paused. Kept out of [Settings] so saving settings never clobbers it. */
+    val alarmsPausedUntil: Flow<Long> = store.data.map { it[ALARMS_PAUSED_UNTIL] ?: 0L }.distinctUntilChanged()
+
+    suspend fun pauseAlarmsUntil(millis: Long) {
+        store.edit { it[ALARMS_PAUSED_UNTIL] = millis }
+    }
 
     /** Saves all non-secret settings. Callers validate with [Settings.validationError] first. */
     suspend fun save(s: Settings) {
@@ -322,6 +330,7 @@ class SettingsRepository(context: Context) {
         val HA_BASE_URL = stringPreferencesKey("ha_base_url")
         val ALARM_PHONE_BLUETOOTH = stringPreferencesKey("alarm_phone_bluetooth")
         val ALARM_PHONE_CHECK = intPreferencesKey("alarm_phone_check_minutes")
+        val ALARMS_PAUSED_UNTIL = longPreferencesKey("alarms_paused_until")
         val HA_TOKEN = stringPreferencesKey("ha_token_enc")
         val CLOCK_24H = booleanPreferencesKey("clock_24h")
         val CLOCK_SECONDS = booleanPreferencesKey("clock_seconds")

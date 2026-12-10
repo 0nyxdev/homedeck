@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import com.homedeck.ui.quick.QuickPanel
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -93,8 +94,9 @@ import kotlin.math.roundToInt
 
 private const val PAGE_CLOCK = 0
 private const val PAGE_GLUCOSE = 1
-private const val PAGE_DECK = 2
-private const val PAGE_COUNT = 3
+private const val PAGE_QUICK = 2
+private const val PAGE_DECK = 3
+private const val PAGE_COUNT = 4
 private const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
@@ -168,10 +170,9 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     LaunchedEffect(scheduledStandby) {
         blanked = scheduledStandby
     }
+    // No timeout: leave blanked alone, so the touch that pressed "Screen off" doesn't undo it; tapping the black screen wakes.
     LaunchedEffect(touches, standbyMinutes, scheduledStandby) {
-        if (standbyMinutes == 0) {
-            blanked = false
-        } else {
+        if (standbyMinutes > 0) {
             delay(standbyMinutes * MINUTE_MS)
             blanked = true
         }
@@ -233,7 +234,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().then(if (blanked) Modifier.clearAndSetSemantics {} else Modifier)) {
                         if (settings.onboardingComplete) {
-                            HomePager(app, settings, glucose, touches)
+                            HomePager(app, settings, glucose, touches, onScreenOff = { blanked = true })
                         } else {
                             Onboarding(app, settings)
                         }
@@ -277,7 +278,7 @@ private fun Onboarding(app: HomeDeckApp, settings: Settings) {
 }
 
 @Composable
-private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseState, touches: Int) {
+private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseState, touches: Int, onScreenOff: () -> Unit) {
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
@@ -351,6 +352,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    PAGE_QUICK -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
                     else -> DeckPage(app, onNavigate = { goTo(it) })
                 }
             }
@@ -456,6 +458,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 internal fun pageTag(page: Int): String = when (page) {
     PAGE_CLOCK -> "panel-clock"
     PAGE_GLUCOSE -> "panel-glucose"
+    PAGE_QUICK -> "panel-quick"
     else -> "panel-deck"
 }
 
@@ -463,6 +466,40 @@ private fun pageOf(panel: Panel): Int = when (panel) {
     Panel.CLOCK -> PAGE_CLOCK
     Panel.GLUCOSE -> PAGE_GLUCOSE
     Panel.DECK -> PAGE_DECK
+}
+
+/** Quick actions: alarm pause, toggles, screen off and brightness. Brightness edits the night or day level, whichever is showing. */
+@Composable
+private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> Unit, onSettings: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val now by rememberNowMillis(15_000L)
+    val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
+    val away by app.phoneAway.collectAsState()
+    val night = resolveNight(settings.themeMode, localHour(now), settings.nightDimStartHour, settings.nightDimEndHour)
+    // Settings are read fresh before each save so a toggle never writes back a stale copy.
+    fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
+    QuickPanel(
+        alarmsOn = settings.alarmEnabled,
+        pausedUntil = pausedUntil,
+        nowMillis = now,
+        phoneAway = away,
+        nightOn = settings.themeMode == ThemeMode.NIGHT,
+        brightness = if (night) max(settings.nightBrightness, 1) else settings.dayBrightnessPercent,
+        onPause = { m -> scope.launch { app.settingsRepo.pauseAlarmsUntil(System.currentTimeMillis() + m * MINUTE_MS) } },
+        onResume = { scope.launch { app.settingsRepo.pauseAlarmsUntil(0L) } },
+        onAlarmsOn = { on -> update { it.copy(alarmEnabled = on) } },
+        onNight = { on -> update { it.copy(themeMode = if (on) ThemeMode.NIGHT else ThemeMode.AUTO) } },
+        onScreenOff = onScreenOff,
+        onSettings = onSettings,
+        onBrightnessPreview = { pct ->
+            val window = (context as ComponentActivity).window
+            window.attributes = window.attributes.apply { screenBrightness = pct / 100f }
+            (context as? MainActivity)?.hideBars()
+        },
+        onBrightness = { pct -> update { if (night) it.copy(nightBrightness = pct) else it.copy(dayBrightnessPercent = pct) } },
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 /** Deck page: HA states refreshed every 15 s; presses and edits go through [app]. */

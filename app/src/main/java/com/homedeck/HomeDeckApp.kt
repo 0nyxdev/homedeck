@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.homedeck.alarm.PHONE_AWAY_AFTER_MILLIS
+import com.homedeck.alarm.alarmsActive
 import com.homedeck.alarm.phoneAway
 import com.homedeck.alarm.phoneInRange
 import kotlinx.coroutines.flow.Flow
@@ -154,18 +155,19 @@ open class HomeDeckApp : Application() {
                 delay(30_000L)
             }
         }
-        combine(glucose.state, settingsRepo.settings, GlucosePollService.health, phoneAway, ticks) { state, settings, poll, away, _ ->
-            AlarmInputs(state, settings, poll.startRefused, away)
+        val settingsAndPause = combine(settingsRepo.settings, settingsRepo.alarmsPausedUntil, ::Pair)
+        combine(glucose.state, settingsAndPause, GlucosePollService.health, phoneAway, ticks) { state, (settings, pausedUntil), poll, away, _ ->
+            AlarmInputs(state, settings, poll.startRefused, alarmsActive(settings.alarmEnabled, away, pausedUntil, System.currentTimeMillis()))
         }
-            .onEach { (state, settings, startRefused, away) ->
+            .onEach { (state, settings, startRefused, active) ->
                 GlucosePollService.setPollIntervalMs(settings.pollIntervalSeconds * 1000L)
                 glucose.historyRetentionDays = settings.historyRetentionDays
-                applyAlarms(state, settings, startRefused, away)
+                applyAlarms(state, settings, startRefused, active)
             }
             .launchIn(scope)
     }
 
-    private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val startRefused: Boolean, val away: Boolean)
+    private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val startRefused: Boolean, val active: Boolean)
 
     /** True while the paired phone has been out of Bluetooth range for [PHONE_AWAY_AFTER_MILLIS]. */
     val phoneAway = MutableStateFlow(false)
@@ -193,7 +195,7 @@ open class HomeDeckApp : Application() {
         }
     }
 
-    private suspend fun applyAlarms(state: GlucoseState, settings: Settings, startRefused: Boolean, away: Boolean) {
+    private suspend fun applyAlarms(state: GlucoseState, settings: Settings, startRefused: Boolean, active: Boolean) {
         val now = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtime()
         val selected = settings.lluPatientId
@@ -228,8 +230,8 @@ open class HomeDeckApp : Application() {
         val sourceChanged = alarmSource != null && alarmSource != source
         alarmSource = source
         val thresholds = AlarmSettings(
-            // Phone away: only urgent low (which ignores this flag) can sound.
-            enabled = settings.alarmEnabled && !away,
+            // Off, paused or phone away: only urgent low (which ignores this flag) can sound.
+            enabled = active,
             urgentLowMgdl = settings.urgentLowMgDl,
             lowMgdl = settings.lowMgDl,
             highMgdl = settings.highMgDl,
