@@ -132,6 +132,8 @@ class MediaTourTest {
         swipeRight()
         SystemClock.sleep(500)
         longPress(480, 240)
+        device.wait(Until.hasObject(By.text("Tools")), 5_000)
+        device.findObject(By.text("Tools")).click()
         device.wait(Until.hasObject(By.text("Open diagnostics")), 5_000)
         shot("settings", 800)
         tapAfterScroll("Open diagnostics") // it sits at the bottom of the scrolling settings

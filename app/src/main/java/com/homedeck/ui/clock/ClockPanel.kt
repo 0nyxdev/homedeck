@@ -4,10 +4,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -56,41 +59,56 @@ fun ClockPanel(
     val date = now.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK))
     val timeColor = settings.clockColorRgb?.let { Color(it or 0xFF000000.toInt()) } ?: p.text
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(p.background)
             .combinedClickable(onClick = {}, onLongClick = onLongPress),
     ) {
+        val mediaHeight = 64.dp
+        val mediaGap = 24.dp
+        val footerSpace = 48.dp
+        val clockSize = if (mediaControls == null) 170f else {
+            val heightForClock = (maxHeight - mediaHeight - mediaGap - footerSpace).coerceAtLeast(48.dp)
+            minOf(170f, heightForClock.value * .67f, maxWidth.value / 5f)
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
-                .offset(x = shiftX.dp, y = shiftY.dp),
+                .padding(bottom = if (mediaControls == null) 0.dp else footerSpace),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(mediaGap),
         ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    text = time,
-                    color = timeColor,
-                    fontFamily = clockFontFamily(settings.clockFont),
-                    fontWeight = if (settings.clockBold) FontWeight.Bold else FontWeight.Light,
-                    fontSize = 170.sp,
-                )
-                if (!settings.clock24h) {
+            Column(
+                modifier = Modifier.offset(x = shiftX.dp, y = shiftY.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
                     Text(
-                        text = if (now.hour < 12) "AM" else "PM",
-                        color = p.muted,
-                        fontSize = 36.sp,
-                        modifier = Modifier.padding(top = 24.dp, start = 8.dp),
+                        text = time,
+                        color = timeColor,
+                        fontFamily = clockFontFamily(settings.clockFont),
+                        fontWeight = if (settings.clockBold) FontWeight.Bold else FontWeight.Light,
+                        fontSize = clockSize.sp,
                     )
+                    if (!settings.clock24h) {
+                        Text(
+                            text = if (now.hour < 12) "AM" else "PM",
+                            color = p.muted,
+                            fontSize = minOf(36f, clockSize * .22f).sp,
+                            modifier = Modifier.padding(top = 24.dp, start = 8.dp),
+                        )
+                    }
                 }
+                Text(text = date, color = p.muted, fontSize = minOf(30f, clockSize * .2f).sp)
             }
-            Text(text = date, color = p.muted, fontSize = 30.sp)
-        }
-
-        if (mediaControls != null) {
-            Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
-                mediaControls()
+            if (mediaControls != null) {
+                Box(
+                    Modifier.padding(horizontal = 16.dp).heightIn(min = mediaHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    mediaControls()
+                }
             }
         }
         if (monitoringIssue != null) {

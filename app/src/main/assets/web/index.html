@@ -314,7 +314,8 @@ const ENUMS = {
 const LABELS = {
   units: ["Glucose units", ""], urgentLowMgDl: ["Urgent low", "mg/dL"], lowMgDl: ["Low", "mg/dL"], highMgDl: ["High", "mg/dL"],
   staleMinutes: ["Stale after", "minutes"], haBaseUrl: ["Home Assistant URL", ""], themeMode: ["Theme", ""],
-  nightStyle: ["Night style", "Dimmed colour keeps green / amber / red readable"], nightDimStartHour: ["Night starts", "hour 0-23"], nightDimEndHour: ["Night ends", "hour 0-23"],
+  nightStyle: ["Night style", "Dimmed colour keeps green / amber / red readable"], nightDimStartHour: ["Quiet hours start", "hour 0-23"], nightDimEndHour: ["Quiet hours end", "hour 0-23"],
+  blankDuringQuietHours: ["Blank screen during quiet hours", "Tap the display to wake"], screenTimeoutMinutes: ["Blank after inactivity", "minutes, 0 = off"],
   nightBrightness: ["Night brightness", "%"], dayBrightnessPercent: ["Day brightness", "%"], clock24h: ["24-hour clock", ""],
 };
 const human = (k) => (LABELS[k] || [k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()), ""]);

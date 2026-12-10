@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import com.homedeck.deck.DeckAction
 import com.homedeck.deck.DeckButton
@@ -67,6 +70,7 @@ private data class SettingsDto(
     val alarmBrightnessPercent: Int = Settings().alarmBrightnessPercent,
     val inactivityDimMinutes: Int = Settings().inactivityDimMinutes,
     val screenTimeoutMinutes: Int = Settings().screenTimeoutMinutes,
+    val blankDuringQuietHours: Boolean = Settings().blankDuringQuietHours,
 )
 
 private val json = Json {
@@ -105,6 +109,7 @@ fun exportJson(settings: Settings, buttons: List<DeckButton>): String {
             alarmBrightnessPercent = settings.alarmBrightnessPercent,
             inactivityDimMinutes = settings.inactivityDimMinutes,
             screenTimeoutMinutes = settings.screenTimeoutMinutes,
+            blankDuringQuietHours = settings.blankDuringQuietHours,
         ),
         // HTTP header values are often secrets (Authorization, API keys). Export keeps the URL and drops headers.
         deckButtons = buttons.map { b ->
@@ -162,6 +167,7 @@ fun importJson(text: String, current: Settings = Settings()): Result<ImportedCon
             alarmBrightnessPercent = s.alarmBrightnessPercent,
             inactivityDimMinutes = s.inactivityDimMinutes,
             screenTimeoutMinutes = s.screenTimeoutMinutes,
+            blankDuringQuietHours = s.blankDuringQuietHours,
         )
         merged.validationError()?.let { throw IllegalArgumentException(it) }
         validateButtons(file.deckButtons)
@@ -224,15 +230,15 @@ fun ConfigIOSection(
                 .onFailure { onMessage("Import rejected: ${it.message}") }
         }
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(
             onClick = { exportLauncher.launch("homedeck-config.json") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        ) { Text("Export configuration") }
-        Button(
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) { Text("Export", fontSize = 16.sp) }
+        OutlinedButton(
             onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        ) { Text("Import configuration") }
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) { Text("Import", fontSize = 16.sp) }
     }
 }
 

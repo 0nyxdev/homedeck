@@ -85,6 +85,7 @@ data class Settings(
     val alarmBrightnessPercent: Int = 100,
     val inactivityDimMinutes: Int = 0,
     val screenTimeoutMinutes: Int = 0,
+    val blankDuringQuietHours: Boolean = false,
     val urgentLowMgDl: Int = 55,
     val lowMgDl: Int = 70,
     val highMgDl: Int = 250,
@@ -184,6 +185,7 @@ class SettingsRepository(context: Context) {
             it[ALARM_BRIGHTNESS] = s.alarmBrightnessPercent
             it[INACTIVITY_DIM] = s.inactivityDimMinutes
             it[SCREEN_TIMEOUT] = s.screenTimeoutMinutes
+            it[QUIET_HOURS_BLANK] = s.blankDuringQuietHours
             it[URGENT_LOW] = s.urgentLowMgDl
             it[LOW] = s.lowMgDl
             it[HIGH] = s.highMgDl
@@ -282,6 +284,7 @@ class SettingsRepository(context: Context) {
             alarmBrightnessPercent = this[ALARM_BRIGHTNESS]?.coerceIn(L.BRIGHTNESS) ?: d.alarmBrightnessPercent,
             inactivityDimMinutes = this[INACTIVITY_DIM]?.coerceIn(L.INACTIVITY_MINUTES) ?: d.inactivityDimMinutes,
             screenTimeoutMinutes = this[SCREEN_TIMEOUT]?.coerceIn(L.SCREEN_TIMEOUT_MINUTES) ?: d.screenTimeoutMinutes,
+            blankDuringQuietHours = this[QUIET_HOURS_BLANK] ?: d.blankDuringQuietHours,
             urgentLowMgDl = this[URGENT_LOW] ?: d.urgentLowMgDl,
             lowMgDl = this[LOW] ?: d.lowMgDl,
             highMgDl = this[HIGH] ?: d.highMgDl,
@@ -332,6 +335,7 @@ class SettingsRepository(context: Context) {
         val ALARM_BRIGHTNESS = intPreferencesKey("alarm_brightness")
         val INACTIVITY_DIM = intPreferencesKey("inactivity_dim_minutes")
         val SCREEN_TIMEOUT = intPreferencesKey("screen_timeout_minutes")
+        val QUIET_HOURS_BLANK = booleanPreferencesKey("blank_during_quiet_hours")
         val URGENT_LOW = intPreferencesKey("urgent_low_mgdl")
         val LOW = intPreferencesKey("low_mgdl")
         val HIGH = intPreferencesKey("high_mgdl")

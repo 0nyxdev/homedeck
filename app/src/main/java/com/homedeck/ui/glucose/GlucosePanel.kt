@@ -202,7 +202,9 @@ fun GlucosePanel(
         }
         Spacer(Modifier.width(24.dp))
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("History", color = p.muted, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 WindowTabs(selected = windowIndex, onSelect = { windowIndex = it })
             }
             Spacer(Modifier.height(8.dp))
@@ -231,7 +233,7 @@ private fun TimeInRangeBar(tir: TimeInRange?, hours: Int) {
     Column {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(tir?.let { "${(it.inRange * 100).roundToInt()}%" } ?: "––", style = SecondaryStyle.copy(color = p.text, fontWeight = FontWeight.SemiBold))
-            Text("  in range · ${hours}h", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
+            Text("  in target · ${hours}h", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
         }
         Spacer(Modifier.height(10.dp))
         Canvas(Modifier.fillMaxWidth().height(8.dp)) {
@@ -335,7 +337,7 @@ private fun WindowTabs(selected: Int, onSelect: (Int) -> Unit) {
         Box(
             Modifier
                 .offset(x = offset)
-                .size(segment, 42.dp)
+                .size(segment, 48.dp)
                 .clip(RoundedCornerShape(50))
                 .background(p.text.copy(alpha = 0.14f)),
         )
@@ -345,7 +347,7 @@ private fun WindowTabs(selected: Int, onSelect: (Int) -> Unit) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(segment, 42.dp)
+                        .size(segment, 48.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable { onSelect(i) },
                 ) {

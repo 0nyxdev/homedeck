@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +42,9 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -77,6 +81,7 @@ import com.homedeck.ui.clock.ClockPanel
 import com.homedeck.ui.glucose.GlucosePanel
 import com.homedeck.ui.rememberAnimatedPalette
 import com.homedeck.ui.resolveNight
+import com.homedeck.ui.isNightAt
 import com.homedeck.ui.localHour
 import com.homedeck.ui.rememberNowMillis
 import kotlinx.coroutines.delay
@@ -109,13 +114,20 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) hideBars()
     }
 
+    // Hiding from onCreate can be dropped before the decor view is attached; repeat once it is.
+    override fun onResume() {
+        super.onResume()
+        window.decorView.post { hideBars() }
+    }
+
     // singleTask: a Home press while running arrives here and resets to the clock page.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         homeEvents.tryEmit(Unit)
     }
 
-    private fun hideBars() {
+    /** Android 11 drops the hidden-bars request whenever window attributes change, so callers re-hide after. */
+    internal fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -144,6 +156,26 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     // Any touch counts as activity: it restarts the inactivity dim timer and the idle return on the pager.
     var touches by remember { mutableIntStateOf(0) }
     var dimmed by remember { mutableStateOf(false) }
+    val hour = localHour(nowMs)
+    val scheduledStandby = settings.onboardingComplete && settings.blankDuringQuietHours &&
+        isNightAt(hour, settings.nightDimStartHour, settings.nightDimEndHour)
+    val standbyMinutes = when {
+        !settings.onboardingComplete -> 0
+        scheduledStandby -> max(settings.screenTimeoutMinutes, 1)
+        else -> settings.screenTimeoutMinutes
+    }
+    var blanked by remember { mutableStateOf(scheduledStandby) }
+    LaunchedEffect(scheduledStandby) {
+        blanked = scheduledStandby
+    }
+    LaunchedEffect(touches, standbyMinutes, scheduledStandby) {
+        if (standbyMinutes == 0) {
+            blanked = false
+        } else {
+            delay(standbyMinutes * MINUTE_MS)
+            blanked = true
+        }
+    }
     LaunchedEffect(touches, settings.inactivityDimMinutes) {
         dimmed = false
         if (settings.inactivityDimMinutes > 0) {
@@ -152,8 +184,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         }
     }
 
-    // Ticker-driven: night starts/ends within 30 s of the configured hour.
-    val night = resolveNight(settings.themeMode, localHour(nowMs), settings.nightDimStartHour, settings.nightDimEndHour)
+    val night = resolveNight(settings.themeMode, hour, settings.nightDimStartHour, settings.nightDimEndHour)
     val palette: Palette = rememberAnimatedPalette(
         when {
             !night -> DayPalette
@@ -162,15 +193,17 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         },
         if (settings.animationsEnabled) 1500 else 0,
     )
-    LaunchedEffect(night, dimmed, settings.nightBrightness, settings.dayBrightnessPercent) {
+    LaunchedEffect(blanked, night, dimmed, settings.nightBrightness, settings.dayBrightnessPercent) {
         val window = (context as ComponentActivity).window
         window.attributes = window.attributes.apply {
             screenBrightness = when {
+                blanked -> 0f
                 night -> settings.nightBrightness / 100f
                 dimmed -> max(settings.nightBrightness, 1) / 100f
                 else -> settings.dayBrightnessPercent / 100f
             }
         }
+        (context as? MainActivity)?.hideBars()
     }
 
     MaterialTheme(
@@ -197,10 +230,26 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                 },
                 color = palette.background,
             ) {
-                if (settings.onboardingComplete) {
-                    HomePager(app, settings, glucose, touches)
-                } else {
-                    Onboarding(app, settings)
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().then(if (blanked) Modifier.clearAndSetSemantics {} else Modifier)) {
+                        if (settings.onboardingComplete) {
+                            HomePager(app, settings, glucose, touches)
+                        } else {
+                            Onboarding(app, settings)
+                        }
+                    }
+                    if (blanked) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(Color.Black)
+                                .semantics { contentDescription = "Display in standby" }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClickLabel = "Wake screen",
+                                ) { blanked = false },
+                        )
+                    }
                 }
             }
         }
@@ -371,8 +420,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onClearHistory = { scope.launch { app.glucose.deleteAll() } },
                         onBack = { settingsOpen = false },
                         onOpenDiagnostics = { diagnosticsOpen = true },
+                        pcSpotify = { PcSpotifySettings(pcPairing, app.settingsRepo::setPcSpotifyPairing) },
                         configuration = {
-                            PcSpotifySettings(pcPairing, app.settingsRepo::setPcSpotifyPairing)
                             ConfigIOSection(
                                 settings = settings,
                                 deckButtons = deckButtons,
@@ -456,6 +505,7 @@ private fun DeckPage(app: HomeDeckApp, onNavigate: (Int) -> Unit) {
                     is DeckAction.Brightness -> runCatching {
                         val window = (context as ComponentActivity).window
                         window.attributes = window.attributes.apply { screenBrightness = action.percent.coerceIn(0, 100) / 100f }
+                        (context as? MainActivity)?.hideBars()
                     }
                     is DeckAction.MediaVolume -> runCatching {
                         val audio = context.getSystemService(AudioManager::class.java)

@@ -1,6 +1,10 @@
 package com.homedeck.media
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -24,10 +33,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +62,8 @@ internal class PcMediaState(private val client: PcSpotifyClient) {
     var playback by mutableStateOf<PcPlayback?>(null)
         private set
     var message by mutableStateOf("Connecting to PC…")
+        private set
+    var commandFailed by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -65,6 +85,7 @@ internal class PcMediaState(private val client: PcSpotifyClient) {
     suspend fun send(action: PcMediaAction) {
         if (busy) return
         busy = true
+        commandFailed = false
         try {
             requests.withLock {
                 client.send(action)
@@ -73,7 +94,7 @@ internal class PcMediaState(private val client: PcSpotifyClient) {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            message = "Spotify did not accept the command."
+            commandFailed = true
         } finally {
             busy = false
         }
@@ -118,13 +139,17 @@ internal fun PcSpotifySettings(code: String?, onSave: suspend (String?) -> Unit)
             }
         }
     }
-    Text("Spotify on PC", fontSize = 22.sp)
-    Text(if (code == null) "Run the HomeDeck companion on your Windows PC and paste its pairing code."
-        else "PC paired. Use Spotify from the clock screen.")
+    Text(
+        if (code == null) "Run the HomeDeck companion on your Windows PC and paste its pairing code."
+        else "Paired. Spotify controls appear on the clock.",
+        fontSize = 13.sp,
+        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .6f),
+    )
     OutlinedTextField(
         value = draft,
         onValueChange = { if (it.length <= 512) draft = it },
-        label = { Text("PC pairing code") },
+        placeholder = { Text("PC pairing code", fontSize = 16.sp) },
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
         visualTransformation = PasswordVisualTransformation(),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
@@ -133,49 +158,174 @@ internal fun PcSpotifySettings(code: String?, onSave: suspend (String?) -> Unit)
         Button(enabled = draft.isNotBlank() && !saving, onClick = {
             if (PcSpotifyPairing.parse(draft) == null) error = "Paste the complete HTTPS pairing code from the PC."
             else save(draft.trim())
-        }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Pair PC") }
+        }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Pair PC", fontSize = 16.sp) }
         if (code != null) {
             OutlinedButton(enabled = !saving, onClick = { save(null) },
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove PC") }
+                modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove PC", fontSize = 16.sp) }
         }
     }
-    error?.let { Text(it, color = LocalPalette.current.chartLow) }
+    error?.let { Text(it, color = LocalPalette.current.chartLow, fontSize = 13.sp) }
+}
+
+private val ClockMediaShape = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    val corner = minOf(w, h) * .32f
+    val handle = corner * .26f
+    moveTo(corner, 0f)
+    lineTo(w - corner, 0f)
+    cubicTo(w - handle, 0f, w, handle, w, corner)
+    lineTo(w, h - corner)
+    cubicTo(w, h - handle, w - handle, h, w - corner, h)
+    lineTo(corner, h)
+    cubicTo(handle, h, 0f, h - handle, 0f, h - corner)
+    lineTo(0f, corner)
+    cubicTo(0f, handle, handle, 0f, corner, 0f)
+    close()
 }
 
 @Composable
 internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
     val p = LocalPalette.current
-    Column(
-        modifier = Modifier.widthIn(max = 395.dp),
-        horizontalAlignment = Alignment.Start,
+    val playback = state.playback?.takeIf { it.available }
+    if (playback == null) {
+        TextButton(onClick = onOpen) { Text("Spotify", color = p.muted) }
+        return
+    }
+
+    val scope = rememberCoroutineScope()
+    Row(
+        modifier = Modifier.width(344.dp)
+            .background(p.text.copy(alpha = 0.055f), ClockMediaShape)
+            .border(1.dp, p.text.copy(alpha = .12f), ClockMediaShape)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val playback = state.playback?.takeIf { it.available }
-        if (playback != null) {
-            Text(playback.title.ifBlank { "Spotify on PC" }, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TransportRow(state, playback)
+        Column(
+            Modifier.weight(1f)
+                .clip(ClockMediaShape)
+                .clickable(role = Role.Button, onClickLabel = "Open Spotify", onClick = onOpen)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 8.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(playback.title.ifBlank { "Spotify on PC" }, color = p.text,
+                fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val subtitle = if (state.commandFailed) "Command failed" else playback.artist
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = if (state.commandFailed) p.chartHigh else p.muted,
+                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) { Text("Spotify") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious && !state.busy) {
+                scope.launch { state.send(PcMediaAction.Previous) }
+            }
+            ClockTransportButton(if (playback.playing) "Pause" else "Play", PcMediaAction.Toggle,
+                playback.canToggle && !state.busy, pausedGlyph = playback.playing) {
+                scope.launch { state.send(PcMediaAction.Toggle) }
+            }
+            ClockTransportButton("Next", PcMediaAction.Next, playback.canNext && !state.busy) {
+                scope.launch { state.send(PcMediaAction.Next) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClockTransportButton(
+    label: String,
+    action: PcMediaAction,
+    enabled: Boolean,
+    pausedGlyph: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val primary = action == PcMediaAction.Toggle
+    Box(
+        modifier = Modifier.size(48.dp)
+            .clip(ClockMediaShape)
+            .background(if (primary && enabled) p.text.copy(alpha = .14f) else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(24.dp)) {
+            val color = p.text.copy(alpha = if (enabled) 1f else .32f)
+            val width = size.width
+            val height = size.height
+            if (pausedGlyph) {
+                for (left in listOf(.22f, .57f)) {
+                    drawRect(color, Offset(width * left, height * .15f), Size(width * .2f, height * .7f))
+                }
+            } else {
+                val reverse = action == PcMediaAction.Previous
+                val base = if (reverse) .78f else .22f
+                val tip = if (reverse) .25f else .75f
+                drawPath(Path().apply {
+                    moveTo(width * base, height * .14f)
+                    lineTo(width * tip, height * .5f)
+                    lineTo(width * base, height * .86f)
+                    close()
+                }, color)
+                if (!primary) {
+                    drawRect(color, Offset(width * (if (reverse) .12f else .76f), height * .16f),
+                        Size(width * .12f, height * .68f))
+                }
+            }
+        }
     }
 }
 
 @Composable
 internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Box(modifier.fillMaxSize().background(p.background).padding(20.dp)) {
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).heightIn(min = 48.dp)) { Text("Back") }
-        Column(
-            modifier = Modifier.align(Alignment.Center).widthIn(max = 580.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    val playback = state.playback?.takeIf { it.available }
+    Column(
+        modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Spotify on PC", color = p.muted, fontSize = 24.sp)
-            state.playback?.takeIf { it.available }?.let { playback ->
-                Text(playback.title.ifBlank { "Now playing" }, color = p.text,
-                    fontSize = 38.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (playback.artist.isNotBlank()) Text(playback.artist, color = p.muted, fontSize = 22.sp)
-                TransportRow(state, playback)
+            OutlinedButton(onClick = onBack, border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text),
+                modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
+            Text("Spotify on PC", Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            if (playback != null) {
+                Text(if (playback.playing) "Playing" else "Paused",
+                    color = if (playback.playing) p.chartInRange else p.muted, fontSize = 16.sp)
             }
-            if (state.message.isNotEmpty()) Text(state.message, color = p.muted, fontSize = 18.sp)
+        }
+        val panel = RoundedCornerShape(24.dp)
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .background(p.text.copy(alpha = 0.05f), panel)
+                .border(1.dp, p.text.copy(alpha = 0.12f), panel)
+                .padding(horizontal = 32.dp, vertical = 22.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (playback == null) {
+                    Text(state.message, color = p.text, fontSize = 21.sp)
+                } else {
+                    Text(playback.title.ifBlank { "Now playing" }, color = p.text,
+                        fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (playback.artist.isNotBlank()) {
+                        Text(playback.artist, color = p.muted, fontSize = 22.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TransportRow(state, playback)
+                    if (state.commandFailed) {
+                        Text("Spotify did not accept the command.", color = p.chartHigh, fontSize = 16.sp)
+                    }
+                }
+            }
         }
     }
 }
@@ -183,15 +333,22 @@ internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: 
 @Composable
 private fun TransportRow(state: PcMediaState, playback: PcPlayback) {
     val scope = rememberCoroutineScope()
+    val p = LocalPalette.current
+    val button = Modifier.heightIn(min = 60.dp)
+    val border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f))
+    val secondary = ButtonDefaults.outlinedButtonColors(contentColor = p.text)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = playback.canPrevious && !state.busy,
             onClick = { scope.launch { state.send(PcMediaAction.Previous) } },
-            modifier = Modifier.heightIn(min = 48.dp)) { Text("Previous") }
+            border = border, colors = secondary, modifier = button) { Text("Previous") }
         Button(enabled = playback.canToggle && !state.busy,
             onClick = { scope.launch { state.send(PcMediaAction.Toggle) } },
-            modifier = Modifier.heightIn(min = 48.dp)) { Text(if (playback.playing) "Pause" else "Play") }
+            colors = ButtonDefaults.buttonColors(containerColor = p.chartInRange, contentColor = p.background),
+            modifier = button.widthIn(min = 115.dp)) {
+            Text(if (playback.playing) "Pause" else "Play", fontWeight = FontWeight.Bold)
+        }
         OutlinedButton(enabled = playback.canNext && !state.busy,
             onClick = { scope.launch { state.send(PcMediaAction.Next) } },
-            modifier = Modifier.heightIn(min = 48.dp)) { Text("Next") }
+            border = border, colors = secondary, modifier = button) { Text("Next") }
     }
 }

@@ -43,6 +43,7 @@ class PcSpotifyScreenTest {
         val playing = AtomicBoolean(true)
         val next = AtomicInteger()
         val previous = AtomicInteger()
+        val rejectNext = AtomicBoolean(false)
 
         fun expect(text: String) = assertTrue("Missing screen text: $text",
             device.wait(Until.hasObject(By.text(text)), 10_000))
@@ -71,7 +72,10 @@ class PcSpotifyScreenTest {
                         if (request.method != "POST") return MockResponse().setResponseCode(404)
                         when (request.path) {
                             "/v1/spotify/toggle" -> playing.set(!playing.get())
-                            "/v1/spotify/next" -> next.incrementAndGet()
+                            "/v1/spotify/next" -> {
+                                if (rejectNext.get()) return MockResponse().setResponseCode(409)
+                                next.incrementAndGet()
+                            }
                             "/v1/spotify/previous" -> previous.incrementAndGet()
                             else -> return MockResponse().setResponseCode(404)
                         }
@@ -85,26 +89,46 @@ class PcSpotifyScreenTest {
                 }
                 ActivityScenario.launch(MainActivity::class.java).use {
                     expect("First demo track")
-                    tap("Pause")
-                    expect("Play")
-                    tap("Spotify")
+                    fun tapClockControl(label: String) {
+                        assertTrue("Missing clock control: $label", device.wait(Until.hasObject(By.desc(label)), 8_000))
+                        val control = device.findObject(By.desc(label))
+                        assertTrue("Clock control is too small: $label", control.visibleBounds.height() >= 48 *
+                            inst.targetContext.resources.displayMetrics.density)
+                        control.click()
+                    }
+
+                    tapClockControl("Next")
+                    expect("Second demo track")
+                    tapClockControl("Previous")
+                    expect("First demo track")
+                    tapClockControl("Pause")
+                    assertTrue(device.wait(Until.hasObject(By.desc("Play")), 8_000))
+                    tap("First demo track")
                     expect("Spotify on PC")
                     expect("Demo artist")
+                    expect("Paused")
+                    rejectNext.set(true)
+                    tap("Next")
+                    expect("Spotify did not accept the command.")
+                    SystemClock.sleep(2_500)
+                    expect("Spotify did not accept the command.")
+                    rejectNext.set(false)
                     tap("Next")
                     expect("Second demo track")
+                    assertTrue(device.wait(Until.gone(By.text("Spotify did not accept the command.")), 5_000))
                     tap("Previous")
                     expect("First demo track")
                     tap("Play")
                     expect("Pause")
-                    assertEquals(1, next.get())
-                    assertEquals(1, previous.get())
+                    assertEquals(2, next.get())
+                    assertEquals(2, previous.get())
                     tap("Back")
-                    expect("Spotify")
+                    expect("First demo track")
                     val requests = mock.requestCount
                     runBlocking {
                         app.settingsRepo.setPcSpotifyPairing("https://localhost:${mock.port}|${"0".repeat(64)}|$token")
                     }
-                    assertTrue(device.wait(Until.gone(By.text("Pause")), 8_000))
+                    assertTrue(device.wait(Until.gone(By.desc("Pause")), 8_000))
                     tap("Spotify")
                     expect("PC unavailable. Check that the companion is running and the pairing code is current.")
                     SystemClock.sleep(300)
