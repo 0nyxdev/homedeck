@@ -1,0 +1,162 @@
+package com.homedeck
+
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.homedeck.settings.Settings
+import com.homedeck.settings.ThemeMode
+import java.net.InetAddress
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PcScreenTest {
+    @Test
+    fun clockAndPcScreenControlThePairedPc() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(inst)
+        val app = inst.targetContext.applicationContext as HomeDeckApp
+        val original = runBlocking { app.settingsRepo.settings.first() }
+        val originalPairing = runBlocking { app.settingsRepo.pcPairing.first() }
+        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val tls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.certificate.encoded)
+            .joinToString("") { "%02x".format(it) }
+        val token = "a".repeat(64)
+        val playing = AtomicBoolean(true)
+        val next = AtomicInteger()
+        val previous = AtomicInteger()
+        val rejectNext = AtomicBoolean(false)
+        val pressed = AtomicInteger()
+
+        fun expect(text: String) = assertTrue("Missing screen text: $text",
+            device.wait(Until.hasObject(By.text(text)), 10_000))
+
+        fun tap(text: String) {
+            expect(text)
+            device.findObject(By.text(text)).click()
+        }
+
+        try {
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            MockWebServer().use { mock ->
+                mock.useHttps(tls.sslSocketFactory(), false)
+                mock.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        if (request.getHeader("Authorization") != "Bearer $token") {
+                            return MockResponse().setResponseCode(401)
+                        }
+                        if (request.method == "GET" && request.path == "/v1/media") {
+                            val track = if (next.get() > previous.get()) "Second demo track" else "First demo track"
+                            return MockResponse().setBody(
+                                """{"available":true,"source":"Media","title":"$track","artist":"Demo artist","playing":${playing.get()},"canToggle":true,"canPrevious":true,"canNext":true}""",
+                            )
+                        }
+                        if (request.method == "GET" && request.path == "/v1/buttons") {
+                            return MockResponse().setBody(
+                                """[{"id":"mute","label":"Mute","color":"#0a84ff","caption":"Mute"},{"id":"broken","label":"Broken","color":"bad","caption":"Command"}]""",
+                            )
+                        }
+                        if (request.method != "POST") return MockResponse().setResponseCode(404)
+                        when (request.path) {
+                            "/v1/media/toggle" -> playing.set(!playing.get())
+                            "/v1/media/next" -> {
+                                if (rejectNext.get()) return MockResponse().setResponseCode(409)
+                                next.incrementAndGet()
+                            }
+                            "/v1/media/previous" -> previous.incrementAndGet()
+                            "/v1/buttons/mute" -> pressed.incrementAndGet()
+                            "/v1/buttons/broken" -> return MockResponse().setResponseCode(500).setBody("""{"error":"No speakers or headphones are connected."}""")
+                            else -> return MockResponse().setResponseCode(404)
+                        }
+                        return MockResponse().setResponseCode(204)
+                    }
+                }
+                mock.start(InetAddress.getByName("127.0.0.1"), 0)
+                runBlocking {
+                    app.settingsRepo.save(Settings(onboardingComplete = true, themeMode = ThemeMode.DAY))
+                    app.settingsRepo.setPcPairing("https://localhost:${mock.port}|$fingerprint|$token")
+                }
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    expect("First demo track")
+                    fun tapClockControl(label: String) {
+                        assertTrue("Missing clock control: $label", device.wait(Until.hasObject(By.desc(label)), 8_000))
+                        val control = device.findObject(By.desc(label))
+                        assertTrue("Clock control is too small: $label", control.visibleBounds.height() >= 48 *
+                            inst.targetContext.resources.displayMetrics.density)
+                        control.click()
+                    }
+
+                    tapClockControl("Next")
+                    expect("Second demo track")
+                    tapClockControl("Previous")
+                    expect("First demo track")
+                    tapClockControl("Pause")
+                    assertTrue(device.wait(Until.hasObject(By.desc("Play")), 8_000))
+                    tap("First demo track")
+                    expect("Media on PC")
+                    expect("Demo artist")
+                    expect("Paused")
+                    rejectNext.set(true)
+                    tap("Next")
+                    expect("The player did not accept the command.")
+                    SystemClock.sleep(2_500)
+                    expect("The player did not accept the command.")
+                    rejectNext.set(false)
+                    tap("Next")
+                    expect("Second demo track")
+                    assertTrue(device.wait(Until.gone(By.text("The player did not accept the command.")), 5_000))
+                    tap("Previous")
+                    expect("First demo track")
+                    tap("Play")
+                    expect("Pause")
+                    assertEquals(2, next.get())
+                    assertEquals(2, previous.get())
+                    tap("Mute")
+                    val until = SystemClock.uptimeMillis() + 5_000
+                    while (pressed.get() < 1 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
+                    assertEquals(1, pressed.get())
+                    tap("Broken")
+                    expect("Broken did not run on the PC. No speakers or headphones are connected.")
+                    tap("Mute")
+                    assertTrue(device.wait(Until.gone(By.text("Broken did not run on the PC. No speakers or headphones are connected.")), 5_000))
+                    assertEquals(2, pressed.get())
+                    tap("Back")
+                    expect("First demo track")
+                    val requests = mock.requestCount
+                    runBlocking {
+                        app.settingsRepo.setPcPairing("https://localhost:${mock.port}|${"0".repeat(64)}|$token")
+                    }
+                    assertTrue(device.wait(Until.gone(By.desc("Pause")), 8_000))
+                    tap("PC media")
+                    expect("PC unavailable. Check that the companion is running and the pairing code is current.")
+                    SystemClock.sleep(300)
+                    assertEquals("A wrong pin must prevent requests reaching the PC", requests, mock.requestCount)
+                }
+            }
+        } finally {
+            runBlocking {
+                app.settingsRepo.setPcPairing(originalPairing)
+                app.settingsRepo.save(original)
+            }
+        }
+    }
+}

@@ -41,7 +41,8 @@ impl Pc for Windows {
         self.0.playback()
     }
     fn art(&self) -> Option<(Vec<u8>, String)> {
-        self.0.art()
+        let (bytes, mime) = self.0.art()?;
+        Some(shrink_art(&bytes).map(|jpeg| (jpeg, "image/jpeg".to_string())).unwrap_or((bytes, mime)))
     }
     fn media(&self, action: &str) -> bool {
         self.0.send(action)
@@ -49,6 +50,16 @@ impl Pc for Windows {
     fn run(&self, button: &Button) -> Result<(), String> {
         buttons::run(&button.action)
     }
+}
+
+/// Album art as a JPEG of at most 400 px: the Show draws it at about 220 px, and players often
+/// hand over large PNGs, so this cuts the transfer and the Show's decode several times over.
+fn shrink_art(bytes: &[u8]) -> Option<Vec<u8>> {
+    let art = image::load_from_memory(bytes).ok()?;
+    let art = if art.width() > 400 || art.height() > 400 { art.thumbnail(400, 400) } else { art };
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 88).encode_image(&art.to_rgb8()).ok()?;
+    (jpeg.len() < bytes.len()).then_some(jpeg)
 }
 
 pub struct Reply {
@@ -225,6 +236,20 @@ mod tests {
         let r = route(&failing, &s, &Method::Post, "/v1/buttons/b1", b"");
         assert_eq!(r.status, 500);
         assert_eq!(r.body, br#"{"error":"no"}"#);
+    }
+
+    #[test]
+    fn large_art_is_shrunk_to_a_small_jpeg() {
+        let big = image::RgbImage::from_fn(1200, 1200, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x * y) % 256) as u8]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(big).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let jpeg = shrink_art(&png).unwrap();
+        let small = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((small.width(), small.height()), (400, 400));
+        assert!(jpeg.len() * 4 < png.len());
+        // Already-small art is passed through rather than re-encoded bigger.
+        assert!(shrink_art(&jpeg).is_none_or(|again| again.len() < jpeg.len()));
+        assert!(shrink_art(b"not an image").is_none());
     }
 
     #[test]

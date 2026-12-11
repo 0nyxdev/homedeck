@@ -236,6 +236,27 @@ pub fn alarm_showing(dumpsys_activities: &str) -> bool {
 mod tests {
     use super::*;
 
+    // Live checks against the real release, run on purpose: cargo test --release -- --ignored
+    #[test]
+    #[ignore = "live: needs GitHub access"]
+    fn live_latest_release_downloads_and_verifies() {
+        let release = latest().unwrap();
+        let exe = release.exe.as_ref().expect("release has a companion exe");
+        let dest = std::env::temp_dir().join(format!("live-{}", exe.name));
+        download(exe, &dest).unwrap();
+        assert!(std::fs::metadata(&dest).unwrap().len() > 1_000_000);
+        std::fs::remove_file(dest).unwrap();
+    }
+
+    #[test]
+    #[ignore = "live: installs the latest release on the Echo Show at HOMEDECK_SHOW_IP"]
+    fn live_install_on_show() {
+        let ip: IpAddr = std::env::var("HOMEDECK_SHOW_IP").unwrap().parse().unwrap();
+        let release = latest().unwrap();
+        install_on_show(ip, &release).unwrap();
+        assert_eq!(show_version(ip).unwrap(), release.version);
+    }
+
     #[test]
     fn compares_calver() {
         assert!(newer("2026.12.1", "2026.12.0"));

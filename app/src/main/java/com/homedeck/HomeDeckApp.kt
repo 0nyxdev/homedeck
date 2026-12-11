@@ -25,8 +25,8 @@ import com.homedeck.settings.SettingsRepository
 import com.homedeck.settings.applyRemoteEdits
 import com.homedeck.settings.exportJson
 import com.homedeck.settings.remoteFields
-import com.homedeck.media.PcSpotifyClient
-import com.homedeck.media.PcSpotifyPairing
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcPairing
 import com.homedeck.media.SettingsReport
 import com.homedeck.alarm.pairedDevices
 import com.homedeck.settings.importJson
@@ -54,7 +54,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private const val SETTINGS_SYNC_MS = 5_000L
+private const val SETTINGS_SYNC_MS = 2_000L
 
 /** Application-level wiring. Plain lazy singletons, no DI container. */
 open class HomeDeckApp : Application() {
@@ -98,8 +98,8 @@ open class HomeDeckApp : Application() {
      */
     private fun syncCompanionSettings() {
         scope.launch {
-            settingsRepo.pcSpotifyPairing.distinctUntilChanged().collectLatest { code ->
-                val client = PcSpotifyClient(code?.let(PcSpotifyPairing::parse) ?: return@collectLatest)
+            settingsRepo.pcPairing.distinctUntilChanged().collectLatest { code ->
+                val client = PcClient(code?.let(PcPairing::parse) ?: return@collectLatest)
                 var applied = 0L
                 var error: String? = null
                 while (true) {

@@ -154,8 +154,8 @@ fun SettingsScreen(
     onOpenDiagnostics: () -> Unit,
     /** Export/import controls, shown under Configuration. */
     configuration: @Composable () -> Unit = {},
-    /** PC Spotify pairing controls, shown under Connections. */
-    pcSpotify: @Composable () -> Unit = {},
+    /** PC companion pairing controls, shown under Connections. */
+    pcSettings: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
     onTestAlarm: (() -> Unit)? = null,
     /** Reports a connection-test result message. The caller performs the fetch. */
@@ -516,7 +516,7 @@ fun SettingsScreen(
                             }
                             Group("PC companion", footer = "Controls whatever is playing on the PC: Spotify, browsers, VLC and more.") {
                                 ToggleRow("Media controls on clock", clockMedia) { clockMedia = it }
-                                Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSpotify() } }
+                                Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSettings() } }
                             }
                         }
                         SettingsPage.TOOLS -> {

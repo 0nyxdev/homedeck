@@ -5,7 +5,7 @@ A small tray app (Rust + Slint, about 35 MB RAM) that lets the Echo Show control
 It also:
 
 - **Buttons**: custom buttons for the Show's PC screen (open an app, file or website, run a command, send a shortcut, change the volume, lock or sleep). The Show only sees each button's label and colour; what it does stays on the PC.
-- **Echo Show**: every HomeDeck setting, editable from the PC. The Show shares its settings every 5 seconds and applies your changes with the same checks as its own settings screen. Logins and tokens are never sent; enter those on the Show.
+- **Echo Show**: every HomeDeck setting, editable from the PC. The Show shares its settings every 2 seconds and applies your changes with the same checks as its own settings screen. Logins and tokens are never sent; enter those on the Show.
 - **Companion**: start with Windows, and updates. It checks GitHub releases at start and every 6 hours, updates itself, and installs the matching HomeDeck on the Show over wireless adb (it refuses while an alarm is showing).
 
 ## Build and run

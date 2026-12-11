@@ -34,7 +34,7 @@ class CompanionSettingsSyncTest {
     fun appliesCompanionEditsAndReportsTheOutcome() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as HomeDeckApp
         val original = runBlocking { app.settingsRepo.settings.first() }
-        val originalPairing = runBlocking { app.settingsRepo.pcSpotifyPairing.first() }
+        val originalPairing = runBlocking { app.settingsRepo.pcPairing.first() }
         val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
         val tls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.certificate.encoded)
@@ -69,7 +69,7 @@ class CompanionSettingsSyncTest {
                 mock.start(InetAddress.getByName("127.0.0.1"), 0)
                 runBlocking {
                     app.settingsRepo.save(Settings(onboardingComplete = true, clock24h = true, dayBrightnessPercent = 80))
-                    app.settingsRepo.setPcSpotifyPairing("https://localhost:${mock.port}/|$fingerprint|$token")
+                    app.settingsRepo.setPcPairing("https://localhost:${mock.port}/|$fingerprint|$token")
                 }
 
                 val first = nextReport(0)
@@ -90,7 +90,7 @@ class CompanionSettingsSyncTest {
             }
         } finally {
             runBlocking {
-                app.settingsRepo.setPcSpotifyPairing(originalPairing)
+                app.settingsRepo.setPcPairing(originalPairing)
                 app.settingsRepo.save(original)
             }
         }

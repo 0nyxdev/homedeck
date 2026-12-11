@@ -237,16 +237,16 @@ class SettingsRepository(context: Context) {
         return runCatching { SecretStore.decrypt(email) to SecretStore.decrypt(password) }.getOrNull()
     }
 
-    internal val pcSpotifyPairing: Flow<String?> = store.data
-        .map { it[PC_SPOTIFY] }
+    internal val pcPairing: Flow<String?> = store.data
+        .map { it[PC_PAIRING] }
         .distinctUntilChanged()
         .map { encrypted -> encrypted?.let { runCatching { SecretStore.decrypt(it) }.getOrNull() } }
         .flowOn(Dispatchers.IO)
 
-    internal suspend fun setPcSpotifyPairing(pairing: String?) {
+    internal suspend fun setPcPairing(pairing: String?) {
         store.edit {
-            if (pairing == null) it.remove(PC_SPOTIFY)
-            else it[PC_SPOTIFY] = SecretStore.encrypt(pairing)
+            if (pairing == null) it.remove(PC_PAIRING)
+            else it[PC_PAIRING] = SecretStore.encrypt(pairing)
         }
     }
 
@@ -265,7 +265,7 @@ class SettingsRepository(context: Context) {
             it.remove(LLU_EMAIL)
             it.remove(LLU_PASSWORD)
             it.remove(HA_TOKEN)
-            it.remove(PC_SPOTIFY)
+            it.remove(PC_PAIRING)
         }
     }
 
@@ -342,7 +342,7 @@ class SettingsRepository(context: Context) {
         val CLOCK_FONT = stringPreferencesKey("clock_font")
         val CLOCK_BOLD = booleanPreferencesKey("clock_bold")
         val CLOCK_COLOR = intPreferencesKey("clock_color_rgb")
-        val PC_SPOTIFY = stringPreferencesKey("pc_spotify_pairing")
+        val PC_PAIRING = stringPreferencesKey("pc_spotify_pairing")
         val CLOCK_GLUCOSE = booleanPreferencesKey("clock_show_glucose")
         val CLOCK_MEDIA = booleanPreferencesKey("clock_media_controls")
         val PAGE_INDICATORS = booleanPreferencesKey("show_page_indicators")
