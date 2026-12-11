@@ -18,6 +18,8 @@ export struct ButtonRow {
     color: color,
     caption: string,
     value: string,
+    picture: image,
+    has-picture: bool,
 }
 
 component Card inherits Rectangle {
@@ -170,18 +172,6 @@ export component AppWindow inherits Window {
     in property <bool> show-connected;
     in property <string> address;
 
-    // Now playing
-    in property <bool> available;
-    in property <string> source;
-    in property <string> track-title;
-    in property <string> artist;
-    in property <bool> playing;
-    in property <bool> can-toggle;
-    in property <bool> can-previous;
-    in property <bool> can-next;
-    in property <image> art;
-    in property <bool> has-art;
-
     // Pairing
     in property <string> server-error;
     in property <string> show-ip;
@@ -202,6 +192,10 @@ export component AppWindow inherits Window {
     in-out property <string> edit-value;
     in-out property <int> edit-color;
     in-out property <string> edit-error;
+    in property <image> edit-picture;
+    in property <bool> edit-has-picture;
+    callback choose-picture();
+    callback clear-picture();
 
     // Settings and updates
     in-out property <bool> autostart;
@@ -225,7 +219,6 @@ export component AppWindow inherits Window {
     in property <string> toast;
     in-out property <int> tab: 0;
 
-    callback media(string);
     callback copy-code();
     callback reset-pairing();
     callback autostart-toggled(bool);
@@ -255,10 +248,9 @@ export component AppWindow inherits Window {
                 Text { text: "HomeDeck"; font-size: 20px; font-weight: 700; color: Theme.text; }
                 Text { text: "Companion"; font-size: 13px; color: Theme.muted; }
             }
-            NavItem { glyph: "\u{E8D6}"; label: "Now playing"; selected: root.tab == 0; clicked => { root.tab = 0; } }
+            NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 0; clicked => { root.tab = 0; } }
             NavItem { glyph: "\u{F0E2}"; label: "PC buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
-            NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 2; clicked => { root.tab = 2; } }
-            NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 3; clicked => { root.tab = 3; } }
+            NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 2; clicked => { root.tab = 2; } }
             Rectangle { vertical-stretch: 1; }
             // Connection status; when not connected it leads to pairing.
             Rectangle {
@@ -267,7 +259,7 @@ export component AppWindow inherits Window {
                 background: sta.has-hover && !root.show-connected ? #ffffff0f : transparent;
                 sta := TouchArea {
                     mouse-cursor: root.show-connected ? default : pointer;
-                    clicked => { if !root.show-connected { root.tab = 2; } }
+                    clicked => { if !root.show-connected { root.tab = 0; } }
                 }
                 HorizontalLayout {
                     padding-left: 12px;
@@ -302,96 +294,20 @@ export component AppWindow inherits Window {
         VerticalLayout {
             spacing: 2px;
             Text {
-                text: ["Now playing", "PC buttons", "Echo Show", "Settings"][root.tab];
+                text: ["Echo Show", "PC buttons", "Settings"][root.tab];
                 font-size: 24px;
                 font-weight: 700;
                 color: Theme.text;
             }
             Text {
                 text: [
-                    "What this PC is playing, as the Echo Show sees it.",
-                    "Buttons on the PC page of the Echo Show. They run on this PC.",
                     "Pair the Echo Show and change its settings from here.",
+                    "Buttons on the PC page of the Echo Show, left of the clock. They run on this PC.",
                     "How the companion runs on this PC, and updates.",
                 ][root.tab];
                 font-size: 13px;
                 color: Theme.muted;
                 wrap: word-wrap;
-            }
-        }
-
-        // ---- Now playing ----
-        if root.tab == 0: VerticalLayout {
-            vertical-stretch: 0;
-            spacing: 14px;
-            Card {
-                height: 148px;
-                HorizontalLayout {
-                    padding: 18px;
-                    spacing: 18px;
-                    Rectangle {
-                        width: 112px;
-                        height: 112px;
-                        border-radius: 12px;
-                        clip: true;
-                        background: #26262b;
-                        if root.has-art: Image {
-                            width: parent.width;
-                            height: parent.height;
-                            source: root.art;
-                            image-fit: cover;
-                        }
-                        if !root.has-art: Text {
-                            text: "\u{E8D6}";
-                            font-family: Theme.icons;
-                            font-size: 34px;
-                            color: #ffffff40;
-                        }
-                    }
-                    VerticalLayout {
-                        spacing: 2px;
-                        Caption { text: root.available ? ("NOW PLAYING · " + root.source.to-uppercase()) : "NOTHING PLAYING"; }
-                        Text {
-                            text: root.available && root.track-title != "" ? root.track-title : "Start music on this PC";
-                            font-size: 17px;
-                            font-weight: 600;
-                            color: Theme.text;
-                            overflow: elide;
-                        }
-                        Text { text: root.artist; font-size: 13px; color: Theme.muted; overflow: elide; }
-                        Rectangle { }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            alignment: start;
-                            RoundButton { y: 6px; glyph: "\u{E892}"; enabled: root.can-previous; clicked => { root.media("previous"); } }
-                            RoundButton {
-                                glyph: root.playing ? "\u{E769}" : "\u{E768}";
-                                primary: true;
-                                enabled: root.can-toggle;
-                                clicked => { root.media("toggle"); }
-                            }
-                            RoundButton { y: 6px; glyph: "\u{E893}"; enabled: root.can-next; clicked => { root.media("next"); } }
-                        }
-                    }
-                }
-            }
-
-            if !root.show-connected: Card {
-                height: 64px;
-                HorizontalLayout {
-                    padding-left: 18px;
-                    padding-right: 14px;
-                    spacing: 12px;
-                    Text {
-                        horizontal-stretch: 1;
-                        vertical-alignment: center;
-                        text: "The Echo Show isn't connected, so it can't show or control this yet.";
-                        font-size: 13px;
-                        color: Theme.muted;
-                        wrap: word-wrap;
-                    }
-                    PillButton { y: 16px; label: "Set up"; primary: true; clicked => { root.tab = 2; } }
-                }
             }
         }
 
@@ -416,11 +332,13 @@ export component AppWindow inherits Window {
                                 padding-right: 10px;
                                 spacing: 12px;
                                 Rectangle {
-                                    y: (parent.height - 14px) / 2;
-                                    width: 14px;
-                                    height: 14px;
-                                    border-radius: 7px;
-                                    background: b.color;
+                                    y: (parent.height - 32px) / 2;
+                                    width: 32px;
+                                    height: 32px;
+                                    border-radius: 8px;
+                                    clip: true;
+                                    background: b.has-picture ? transparent : b.color;
+                                    if b.has-picture: Image { width: parent.width; height: parent.height; source: b.picture; image-fit: contain; }
                                 }
                                 VerticalLayout {
                                     alignment: center;
@@ -496,6 +414,24 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+                Text { text: "Picture"; font-size: 12px; color: Theme.muted; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Rectangle {
+                        width: 48px;
+                        height: 48px;
+                        border-radius: 10px;
+                        clip: true;
+                        background: #0b0b0c;
+                        border-width: 1px;
+                        border-color: Theme.hairline;
+                        if root.edit-has-picture: Image { width: parent.width; height: parent.height; source: root.edit-picture; image-fit: contain; }
+                        if !root.edit-has-picture: Text { text: "\u{EB9F}"; font-family: Theme.icons; font-size: 18px; color: #ffffff40; }
+                    }
+                    PillButton { y: 8px; label: root.edit-has-picture ? "Change…" : "Choose…"; clicked => { root.choose-picture(); } }
+                    if root.edit-has-picture: PillButton { y: 8px; label: "Remove"; clicked => { root.clear-picture(); } }
+                }
                 if root.edit-error != "": Text { text: root.edit-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
                 HorizontalLayout {
                     spacing: 8px;
@@ -509,7 +445,7 @@ export component AppWindow inherits Window {
         }
 
         // ---- Echo Show settings ----
-        if root.tab == 2: VerticalLayout {
+        if root.tab == 0: VerticalLayout {
             spacing: 10px;
             vertical-stretch: 1;
             Card {
@@ -660,7 +596,7 @@ export component AppWindow inherits Window {
         }
 
         // ---- Companion settings ----
-        if root.tab == 3: VerticalLayout {
+        if root.tab == 2: VerticalLayout {
             vertical-stretch: 0;
             spacing: 14px;
             Card {
@@ -719,7 +655,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        Rectangle { vertical-stretch: root.tab == 2 ? 0 : 1; }
+        Rectangle { vertical-stretch: root.tab == 0 ? 0 : 1; }
 
         Text {
             horizontal-alignment: center;

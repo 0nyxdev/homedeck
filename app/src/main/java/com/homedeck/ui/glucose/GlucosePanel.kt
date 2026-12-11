@@ -42,6 +42,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -174,22 +177,28 @@ fun GlucosePanel(
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AnimatedContent(
-                    targetState = current?.let { formatGlucose(it.mgdl, units) } ?: "––",
+                    // A warning in place of the number when nothing current is coming through; dashes only while first connecting.
+                    targetState = current?.let { formatGlucose(it.mgdl, units) } ?: "––".takeIf { freshness == FreshnessState.Connecting },
                     transitionSpec = {
                         (slideInVertically(tween(450)) { it / 3 } + fadeIn(tween(450))) togetherWith
                             (slideOutVertically(tween(300)) { -it / 3 } + fadeOut(tween(250)))
                     },
                     label = "value",
-                ) { text -> Text(text = text, style = DisplayStyle.copy(color = valueColor)) }
+                ) { text ->
+                    if (text != null) Text(text = text, style = DisplayStyle.copy(color = valueColor))
+                    else Icon(Icons.Filled.Warning, contentDescription = "No current reading", tint = p.warn, modifier = Modifier.size(112.dp))
+                }
                 Spacer(Modifier.width(14.dp))
                 TrendBadge(current?.trend, valueColor, visible = current != null)
             }
-            Text(unitLabel(units), style = SecondaryStyle.copy(color = p.muted))
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                // Proportional figures here: a tabular minus sign leaves a visible gap before the digits.
-                Text(delta ?: "––", style = SecondaryStyle.copy(color = p.text, fontWeight = FontWeight.Medium, fontFeatureSettings = null))
-                Text("  per 5 min", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
+            if (current != null) {
+                Text(unitLabel(units), style = SecondaryStyle.copy(color = p.muted))
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    // Proportional figures here: a tabular minus sign leaves a visible gap before the digits.
+                    Text(delta ?: "––", style = SecondaryStyle.copy(color = p.text, fontWeight = FontWeight.Medium, fontFeatureSettings = null))
+                    Text("  per 5 min", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
+                }
             }
             Text(
                 text = message ?: age?.let { if (it == 0L) "Updated just now" else "Updated $it min ago" } ?: "",

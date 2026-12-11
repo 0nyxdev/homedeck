@@ -110,6 +110,9 @@ pub struct Button {
     /// `#rrggbb`.
     pub color: String,
     pub action: Action,
+    /// Content hash of the button's picture in the images folder, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 /// What the Show receives for each button.
@@ -119,6 +122,9 @@ pub struct PublicButton<'a> {
     pub label: &'a str,
     pub color: &'a str,
     pub caption: &'static str,
+    /// Changes whenever the picture does, so the Show knows when to fetch it again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<&'a str>,
 }
 
 pub const COLORS: [&str; 6] = ["#3a3a3c", "#0a84ff", "#30d158", "#ff9f0a", "#ff453a", "#bf5af2"];
@@ -129,17 +135,18 @@ pub fn defaults() -> Vec<Button> {
         label: label.into(),
         color: COLORS[0].into(),
         action: Action::Hotkey { keys: keys.into() },
+        image: None,
     };
     vec![
         b("vol-down", "Volume down", "volumedown"),
         b("mute", "Mute", "volumemute"),
         b("vol-up", "Volume up", "volumeup"),
-        Button { id: "lock".into(), label: "Lock PC".into(), color: COLORS[1].into(), action: Action::Lock },
+        Button { id: "lock".into(), label: "Lock PC".into(), color: COLORS[1].into(), action: Action::Lock, image: None },
     ]
 }
 
 pub fn public(buttons: &[Button]) -> Vec<PublicButton<'_>> {
-    buttons.iter().map(|b| PublicButton { id: &b.id, label: &b.label, color: &b.color, caption: b.action.caption() }).collect()
+    buttons.iter().map(|b| PublicButton { id: &b.id, label: &b.label, color: &b.color, caption: b.action.caption(), image: b.image.as_deref() }).collect()
 }
 
 pub fn new_id(buttons: &[Button]) -> String {
@@ -156,7 +163,39 @@ pub fn load() -> Vec<Button> {
 
 pub fn save(buttons: &[Button]) -> io::Result<()> {
     fs::create_dir_all(crate::pairing::data_dir())?;
-    fs::write(file(), serde_json::to_string_pretty(buttons)?)
+    fs::write(file(), serde_json::to_string_pretty(buttons)?)?;
+    // Pictures no button uses any more.
+    for entry in fs::read_dir(images_dir()).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !buttons.iter().any(|b| b.image.as_deref().is_some_and(|h| name == format!("{h}.png"))) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
+fn images_dir() -> PathBuf {
+    crate::pairing::data_dir().join("button-images")
+}
+
+/// The stored picture for a hash, if it exists. Only hex hashes, so a path can't escape the folder.
+pub fn image_path(hash: &str) -> Option<PathBuf> {
+    if hash.is_empty() || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(images_dir().join(format!("{hash}.png"))).filter(|p| p.exists())
+}
+
+/// Copies a picture in as a small PNG (it only needs to look sharp on a tile) and returns its hash.
+pub fn store_image(source: &std::path::Path) -> Result<String, String> {
+    let picture = image::open(source).map_err(|_| "That file isn't a picture HomeDeck can read (PNG, JPEG, BMP or ICO).".to_string())?;
+    let mut png = Vec::new();
+    picture.thumbnail(160, 160).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    use sha2::Digest;
+    let hash = hex::encode(&sha2::Sha256::digest(&png)[..8]);
+    fs::create_dir_all(images_dir()).map_err(|e| e.to_string())?;
+    fs::write(images_dir().join(format!("{hash}.png")), &png).map_err(|e| e.to_string())?;
+    Ok(hash)
 }
 
 /// Runs a button's action on this PC.
@@ -220,6 +259,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn picture_hashes_cannot_name_other_files() {
+        assert_eq!(image_path("../../pairing"), None);
+        assert_eq!(image_path(""), None);
+        assert_eq!(image_path("abc/def"), None);
+    }
+
+    #[test]
     fn editor_round_trips_every_kind() {
         for (kind, _) in Action::KINDS {
             let value = match kind {
@@ -246,7 +292,7 @@ mod tests {
 
     #[test]
     fn show_never_sees_the_action() {
-        let buttons = vec![Button { id: "b1".into(), label: "Secret".into(), color: COLORS[0].into(), action: Action::Command { command: "del important".into() } }];
+        let buttons = vec![Button { id: "b1".into(), label: "Secret".into(), color: COLORS[0].into(), action: Action::Command { command: "del important".into() }, image: None }];
         let json = serde_json::to_string(&public(&buttons)).unwrap();
         assert_eq!(json, r##"[{"id":"b1","label":"Secret","color":"#3a3a3c","caption":"Command"}]"##);
         assert!(!json.contains("del important"));

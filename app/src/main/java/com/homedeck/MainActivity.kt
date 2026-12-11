@@ -56,7 +56,7 @@ import com.homedeck.settings.ConfigIOSection
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.media.ClockPcMedia
-import com.homedeck.media.PcScreen
+import com.homedeck.media.PcPage
 import com.homedeck.media.PcSettings
 import com.homedeck.media.rememberPcMedia
 import com.homedeck.settings.OnboardingScreen
@@ -81,10 +81,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
-private const val PAGE_CLOCK = 0
-private const val PAGE_GLUCOSE = 1
-private const val PAGE_QUICK = 2
-private const val PAGE_COUNT = 3
+private const val PAGE_PC = 0
+private const val PAGE_CLOCK = 1
+private const val PAGE_GLUCOSE = 2
+private const val PAGE_QUICK = 3
+private const val PAGE_COUNT = 4
 private const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
@@ -276,10 +277,9 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     )
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
-    var pcOpen by rememberSaveable { mutableStateOf(false) }
     val pcPairing by app.settingsRepo.pcPairing.collectAsState(initial = null)
-    val pcMedia = rememberPcMedia(pcPairing, pcOpen ||
-        (settings.clockMediaControls && !settingsOpen && pagerState.currentPage == PAGE_CLOCK))
+    val pcMedia = rememberPcMedia(pcPairing, !settingsOpen && (pagerState.currentPage == PAGE_PC ||
+        (settings.clockMediaControls && pagerState.currentPage == PAGE_CLOCK)))
 
     fun goTo(page: Int) {
         scope.launch { pagerState.animateScrollToPage(page) }
@@ -290,7 +290,6 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.
     LaunchedEffect(Unit) {
         MainActivity.homeEvents.collect {
-            pcOpen = false
             settingsOpen = false
             pagerState.animateScrollToPage(PAGE_CLOCK)
         }
@@ -307,21 +306,16 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // Back closes settings, then returns to the clock page. It never exits the launcher.
     BackHandler {
         when {
-            pcOpen -> pcOpen = false
             settingsOpen -> settingsOpen = false
             pagerState.currentPage != PAGE_CLOCK -> goTo(PAGE_CLOCK)
         }
-    }
-
-    if (pcOpen && pcMedia != null) {
-        PcScreen(pcMedia, onBack = { pcOpen = false })
-        return
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             Box(modifier = Modifier.fillMaxSize().testTag(pageTag(page))) {
                 when (page) {
+                    PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing)
                     PAGE_CLOCK -> ClockPanel(
                         settings = settings,
                         glucose = glucose,
@@ -329,7 +323,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onLongPress = { settingsOpen = true },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
-                            { ClockPcMedia(state, onOpen = { pcOpen = true }) }
+                            { ClockPcMedia(state, onOpen = { goTo(PAGE_PC) }) }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -443,6 +437,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
 /** Test tag per pager page; the instrumented pager test finds pages by these. */
 internal fun pageTag(page: Int): String = when (page) {
+    PAGE_PC -> "panel-pc"
     PAGE_CLOCK -> "panel-clock"
     PAGE_GLUCOSE -> "panel-glucose"
     else -> "panel-quick"

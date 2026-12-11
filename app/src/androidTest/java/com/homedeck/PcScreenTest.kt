@@ -139,7 +139,8 @@ class PcScreenTest {
                     tap("Mute")
                     assertTrue(device.wait(Until.gone(By.text("Broken did not run on the PC. No speakers or headphones are connected.")), 5_000))
                     assertEquals(2, pressed.get())
-                    tap("Back")
+                    // The PC page sits left of the clock: swipe back to the clock.
+                    device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 20)
                     expect("First demo track")
                     val requests = mock.requestCount
                     runBlocking {

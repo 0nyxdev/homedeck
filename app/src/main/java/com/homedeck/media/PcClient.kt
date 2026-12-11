@@ -53,7 +53,14 @@ internal data class PcPlayback(
 
 /** A custom button provisioned in the companion. The Show never sees what it does, only its caption. */
 @Serializable
-internal data class PcButton(val id: String, val label: String, val color: String = "", val caption: String = "")
+internal data class PcButton(
+    val id: String,
+    val label: String,
+    val color: String = "",
+    val caption: String = "",
+    /** Hash of the button's picture; changes when the picture does. Null when it has none. */
+    val image: String? = null,
+)
 
 /** What the Show posts to the companion: its editable settings, and how the last edits went. */
 @Serializable
@@ -126,8 +133,14 @@ internal class PcClient(private val pairing: PcPairing) {
     }
 
     /** Album art bytes, or null when the player has none. Capped at 4 MB. */
-    suspend fun art(): ByteArray? = withContext(Dispatchers.IO) {
-        http.newCall(request(art = true).get().build()).execute().use { response ->
+    suspend fun art(): ByteArray? = image(request(art = true).get().build())
+
+    /** A button's picture bytes, or null when it has none. */
+    suspend fun buttonImage(id: String): ByteArray? =
+        image(authorized(pairing.url.newBuilder().addPathSegments("v1/buttons").addPathSegment(id).addPathSegment("image").build()).get().build())
+
+    private suspend fun image(request: Request): ByteArray? = withContext(Dispatchers.IO) {
+        http.newCall(request).execute().use { response ->
             if (response.code == 404) return@use null
             if (!response.isSuccessful) throw IOException("PC did not accept the request")
             val body = response.body ?: return@use null

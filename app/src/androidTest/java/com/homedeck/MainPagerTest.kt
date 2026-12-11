@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 
 /**
  * Launches MainActivity and swipes through the four pages. Each page is found by its test tag
- * (panel-clock, panel-glucose, panel-quick) and must be displayed after each swipe.
+ * (panel-pc, panel-clock, panel-glucose, panel-quick) and must be displayed after each swipe.
  * Onboarding is marked complete first; a fresh install would otherwise show the setup wizard.
  */
 @RunWith(AndroidJUnit4::class)
@@ -59,5 +59,11 @@ class MainPagerTest {
         rule.onRoot().performTouchInput { swipeRight() }
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-glucose") }
         rule.onNodeWithTag("panel-glucose").assertIsDisplayed()
+
+        // The PC page sits left of the clock.
+        rule.onRoot().performTouchInput { swipeRight() }
+        rule.waitUntil(timeoutMillis = 5_000) { shown("panel-clock") }
+        rule.onRoot().performTouchInput { swipeRight() }
+        rule.waitUntil(timeoutMillis = 5_000) { shown("panel-pc") }
     }
 }

@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -113,12 +117,13 @@ fun ClockPanel(
             }
         }
         if (monitoringIssue != null) {
-            Text(
-                text = monitoringIssue.title,
-                color = p.warn,
-                fontSize = 20.sp,
+            Row(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).clickable(onClick = onGlucoseTap),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = p.warn, modifier = Modifier.size(26.dp))
+                Text(text = " " + monitoringIssue.title, color = p.warn, fontSize = 20.sp)
+            }
         } else if (settings.clockShowGlucose) {
             GlucoseIndicator(settings, glucose, nowMs, onGlucoseTap, Modifier.align(Alignment.BottomEnd))
         }
@@ -148,17 +153,22 @@ private fun GlucoseIndicator(
             .clickable(onClick = onTap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = when {
-                latest == null -> "--"
-                stale -> "${formatGlucose(latest.mgdl, settings.units)} STALE"
-                else -> formatGlucose(latest.mgdl, settings.units)
-            },
-            color = valueColor,
-            fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-        )
-        if (latest != null && !stale) {
+        if (latest == null || stale) {
+            // No number at all rather than an old one that could be mistaken for current.
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = p.warn, modifier = Modifier.size(30.dp))
+            Text(
+                text = if (latest == null) " No data" else " No new data",
+                color = p.warn,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+            )
+        } else {
+            Text(
+                text = formatGlucose(latest.mgdl, settings.units),
+                color = valueColor,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+            )
             Text(
                 text = " " + trendArrow(latest.trend),
                 color = valueColor,

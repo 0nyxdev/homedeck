@@ -20,7 +20,8 @@ serde_json = "1"
 local-ip-address = "0.6"
 tray-icon = "0.21"
 arboard = { version = "3", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "ico"] }
+rfd = { version = "0.15", default-features = false }
 winreg = "0.55"
 
 [build-dependencies]

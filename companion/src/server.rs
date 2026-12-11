@@ -4,6 +4,7 @@
 //! GET  /v1/media/art             -> album art bytes (404 when none)
 //! POST /v1/media/{toggle|previous|next}
 //! GET  /v1/buttons               -> [{id, label, color, caption}]
+//! GET  /v1/buttons/{id}/image    -> the button's picture as PNG (404 if none)
 //! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 {error})
 //! POST /v1/settings              -> Show reports its settings; replies with edits to apply
 
@@ -94,6 +95,14 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[
             _ => Reply::empty(404),
         },
         (Method::Get, "/v1/buttons") => Reply::json(&buttons::public(&shared.buttons.read().unwrap())),
+        (Method::Get, p) if p.starts_with("/v1/buttons/") && p.ends_with("/image") => {
+            let id = &p["/v1/buttons/".len()..p.len() - "/image".len()];
+            let hash = shared.buttons.read().unwrap().iter().find(|b| b.id == id).and_then(|b| b.image.clone());
+            match hash.and_then(|h| buttons::image_path(&h)).and_then(|p| std::fs::read(p).ok()) {
+                Some(body) => Reply { status: 200, body, content_type: "image/png".into() },
+                None => Reply::empty(404),
+            }
+        }
         (Method::Post, p) if p.starts_with("/v1/buttons/") => {
             let id = &p["/v1/buttons/".len()..];
             let button = shared.buttons.read().unwrap().iter().find(|b| b.id == id).cloned();
@@ -231,7 +240,7 @@ mod tests {
         assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/nope", b"").status, 404);
         assert_eq!(route(&pc, &s, &Method::Get, "/v1/buttons/mute", b"").status, 404);
         assert_eq!(*pc.ran.borrow(), vec!["mute"]);
-        s.buttons.write().unwrap().push(Button { id: "b1".into(), label: "x".into(), color: "#000000".into(), action: Action::Lock });
+        s.buttons.write().unwrap().push(Button { id: "b1".into(), label: "x".into(), color: "#000000".into(), action: Action::Lock, image: None });
         let failing = Fake { fail: true, ..Default::default() };
         let r = route(&failing, &s, &Method::Post, "/v1/buttons/b1", b"");
         assert_eq!(r.status, 500);

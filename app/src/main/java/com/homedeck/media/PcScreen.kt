@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,6 +97,8 @@ internal class PcMediaState(private val client: PcClient) {
         private set
     var buttonError by mutableStateOf<String?>(null)
         private set
+    /** Button pictures by hash, so each is fetched once and a changed picture is fetched again. */
+    val pictures = mutableStateMapOf<String, ImageBitmap>()
 
     suspend fun refreshButtons() {
         buttons = try {
@@ -104,6 +107,11 @@ internal class PcMediaState(private val client: PcClient) {
             throw e
         } catch (_: Exception) {
             return
+        }
+        for (b in buttons) {
+            val hash = b.image ?: continue
+            if (hash in pictures) continue
+            runCatching { client.buttonImage(b.id)?.let(::decodeArt) }.getOrNull()?.let { pictures[hash] = it }
         }
     }
 
@@ -343,8 +351,27 @@ private fun ClockTransportButton(
     }
 }
 
+/** The page left of the clock: PC media and buttons once paired, otherwise how to pair. */
 @Composable
-internal fun PcScreen(state: PcMediaState, onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String?) -> Unit) {
+    if (state != null) return PcScreen(state)
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("PC", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Pair HomeDeck Companion to control your PC's media and run its buttons from here. " +
+                "In the companion, open Echo Show and select Pair, or paste its code below.",
+            color = p.muted, fontSize = 16.sp,
+        )
+        PcSettings(code, onSave)
+    }
+}
+
+@Composable
+private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val playback = state.playback?.takeIf { it.available }
     LaunchedEffect(state) { state.refreshButtons() }
@@ -358,9 +385,6 @@ internal fun PcScreen(state: PcMediaState, onBack: () -> Unit, modifier: Modifie
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            OutlinedButton(onClick = onBack, border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text),
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
             Text(playback?.source?.takeIf { it.isNotBlank() }?.let { "$it on PC" } ?: "PC media",
                 Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             if (playback != null) {
@@ -389,12 +413,12 @@ internal fun PcScreen(state: PcMediaState, onBack: () -> Unit, modifier: Modifie
                 } else {
                     if (compact) state.art?.let {
                         Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(14.dp)))
+                            modifier = Modifier.size(88.dp).clip(RoundedCornerShape(12.dp)))
                     }
                     Text(playback.title.ifBlank { "Now playing" }, color = p.text,
                         fontSize = if (compact) 26.sp else 42.sp, lineHeight = if (compact) 30.sp else 46.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     if (playback.artist.isNotBlank()) {
                         Text(playback.artist, color = p.muted, fontSize = if (compact) 17.sp else 22.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -432,10 +456,18 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(button.label, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (button.caption.isNotBlank()) {
-                        Text(button.caption, color = p.muted, fontSize = 13.sp, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        button.image?.let { state.pictures[it] }?.let {
+                            Image(it, contentDescription = null, contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
+                        }
+                        Column {
+                            Text(button.label, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (button.caption.isNotBlank()) {
+                                Text(button.caption, color = p.muted, fontSize = 13.sp, maxLines = 1)
+                            }
+                        }
                     }
                 }
             }
@@ -448,20 +480,22 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
 private fun TransportRow(state: PcMediaState, playback: PcPlayback) {
     val scope = rememberCoroutineScope()
     val p = LocalPalette.current
-    val button = Modifier.heightIn(min = 60.dp)
+    val padding = PaddingValues(horizontal = 8.dp)
     val border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f))
     val secondary = ButtonDefaults.outlinedButtonColors(contentColor = p.text)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = playback.canPrevious && !state.busy,
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Equal widths, so all three fit beside the button grid as well as on their own.
+        val button = Modifier.weight(1f).heightIn(min = 60.dp)
+        OutlinedButton(contentPadding = padding, enabled = playback.canPrevious && !state.busy,
             onClick = { scope.launch { state.send(PcMediaAction.Previous) } },
             border = border, colors = secondary, modifier = button) { Text("Previous") }
         Button(enabled = playback.canToggle && !state.busy,
             onClick = { scope.launch { state.send(PcMediaAction.Toggle) } },
             colors = ButtonDefaults.buttonColors(containerColor = p.chartInRange, contentColor = p.background),
-            modifier = button.widthIn(min = 115.dp)) {
+            contentPadding = padding, modifier = button) {
             Text(if (playback.playing) "Pause" else "Play", fontWeight = FontWeight.Bold)
         }
-        OutlinedButton(enabled = playback.canNext && !state.busy,
+        OutlinedButton(contentPadding = padding, enabled = playback.canNext && !state.busy,
             onClick = { scope.launch { state.send(PcMediaAction.Next) } },
             border = border, colors = secondary, modifier = button) { Text("Next") }
     }

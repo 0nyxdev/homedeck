@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import com.homedeck.settings.ClockBackdrop
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
@@ -18,7 +19,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private const val FRAME_MS = 80L // ~12 fps: the motion is slow, so more frames only cost power.
+private const val FRAME_MS = 125L // ~8 fps: the motion is slow, so more frames only cost power.
 
 /**
  * Screensaver behind the clock. Everything drifts, so it also spreads wear across the panel.
@@ -35,12 +36,14 @@ fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, modifier: Modifier = M
             t.floatValue += FRAME_MS / 1000f
         }
     }
+    // Its own layer: each frame redraws only the backdrop, not the clock on top.
+    val layer = modifier.graphicsLayer()
     val level = maxOf(p.text.red, p.text.green, p.text.blue)
     val red = p === NightPalette
     when (style) {
         ClockBackdrop.AURORA -> {
             val colors = if (red) List(3) { p.text } else listOf(Color(0xFF14B8A6), Color(0xFF6366F1), Color(0xFFA855F7))
-            Canvas(modifier) {
+            Canvas(layer) {
                 val s = t.floatValue
                 colors.forEachIndexed { i, c ->
                     // Each blob follows its own slow Lissajous path, one lap every few minutes.
@@ -56,7 +59,7 @@ fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, modifier: Modifier = M
         }
         ClockBackdrop.STARS -> {
             val stars = remember { Random(7).let { r -> List(90) { floatArrayOf(r.nextFloat(), r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat()) } } }
-            Canvas(modifier) {
+            Canvas(layer) {
                 val s = t.floatValue
                 stars.forEach { (x, y, phase, size) ->
                     // Drift right a full screen every ~10 minutes and wrap; twinkle on each star's own phase.

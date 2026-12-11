@@ -11,8 +11,9 @@ mod updater;
 use buttons::{Action, Button, COLORS};
 use pairing::Pairing;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
@@ -63,7 +64,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_server_error(format!("Could not listen on {ip}:{}: {e}", pairing::PORT).into());
     }
 
-    media_preview(&ui);
     pairing_controls(&ui, &shared, ip, &pairing.fingerprint);
     button_editor(&ui, &shared);
     update_controls(&ui, &shared);
@@ -147,52 +147,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Polls the Windows media session off the UI thread; the window's buttons go back over a channel.
-fn media_preview(ui: &AppWindow) {
-    let (send, actions) = mpsc::channel::<String>();
-    let weak = ui.as_weak();
-    std::thread::spawn(move || {
-        let Ok(media) = media::Media::new() else { return };
-        let mut last: Option<media::Playback> = None;
-        loop {
-            let now = media.playback();
-            if last.as_ref() != Some(&now) {
-                let art_changed = last.as_ref().is_none_or(|l| l.art_id != now.art_id);
-                let art = art_changed.then(|| art_pixels(&media)).flatten();
-                last = Some(now.clone());
-                on_ui(&weak, move |ui| {
-                    ui.set_available(now.available);
-                    ui.set_source(now.source.into());
-                    ui.set_track_title(now.title.into());
-                    ui.set_artist(now.artist.into());
-                    ui.set_playing(now.playing);
-                    ui.set_can_toggle(now.can_toggle);
-                    ui.set_can_previous(now.can_previous);
-                    ui.set_can_next(now.can_next);
-                    if art_changed {
-                        ui.set_has_art(art.is_some());
-                        if let Some(buffer) = art {
-                            ui.set_art(slint::Image::from_rgba8(buffer));
-                        }
-                    }
-                });
-            }
-            // Wake early for presses so the preview updates promptly.
-            if let Ok(action) = actions.recv_timeout(Duration::from_secs(1)) {
-                media.send(&action);
-            }
-        }
-    });
-    ui.on_media(move |action| {
-        let _ = send.send(action.to_string());
-    });
-}
-
-fn art_pixels(media: &media::Media) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
-    let (bytes, _) = media.art()?;
-    let rgba = image::load_from_memory(&bytes).ok()?.thumbnail(224, 224).to_rgba8();
-    Some(slint::SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
-}
-
 fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAddr, fingerprint: &str) {
     let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
     ui.on_copy_code(move || {
@@ -238,6 +192,12 @@ fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAdd
 
 /// The Buttons tab: list, reorder, add, edit, delete and try. Every change is saved at once
 /// and the Show picks it up on its next refresh.
+/// A stored button picture for the UI (decoded here: slint is built without image decoders).
+fn picture(hash: Option<&str>) -> Option<slint::Image> {
+    let rgba = image::open(buttons::image_path(hash?)?).ok()?.to_rgba8();
+    Some(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())))
+}
+
 fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     let rows: Rc<VecModel<ButtonRow>> = Rc::new(VecModel::default());
     ui.set_buttons(ModelRc::from(rows.clone()));
@@ -259,6 +219,8 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
                         color: hex_color(&b.color),
                         caption: b.action.caption().into(),
                         value: b.action.value().into(),
+                        picture: picture(b.image.as_deref()).unwrap_or_default(),
+                        has_picture: b.image.is_some(),
                     })
                     .collect::<Vec<_>>(),
             );
@@ -283,9 +245,37 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
         })
     };
 
-    let weak = ui.as_weak();
+    // The picture being edited, as a stored hash; it only reaches the button on Save.
+    let editing_picture: Rc<RefCell<Option<String>>> = Rc::default();
+    let show_picture = |ui: &AppWindow, hash: Option<&str>| {
+        ui.set_edit_has_picture(hash.is_some());
+        ui.set_edit_picture(picture(hash).unwrap_or_default());
+    };
+
+    let (weak, pic) = (ui.as_weak(), editing_picture.clone());
+    ui.on_choose_picture(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg", "bmp", "ico"]).pick_file() else { return };
+        match buttons::store_image(&path) {
+            Ok(hash) => {
+                show_picture(&ui, Some(&hash));
+                *pic.borrow_mut() = Some(hash);
+            }
+            Err(e) => ui.set_edit_error(e.into()),
+        }
+    });
+    let (weak, pic) = (ui.as_weak(), editing_picture.clone());
+    ui.on_clear_picture(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        show_picture(&ui, None);
+        *pic.borrow_mut() = None;
+    });
+
+    let (weak, pic) = (ui.as_weak(), editing_picture.clone());
     ui.on_add_button(move || {
         let Some(ui) = weak.upgrade() else { return };
+        *pic.borrow_mut() = None;
+        show_picture(&ui, None);
         ui.set_edit_index(-1);
         ui.set_edit_label("".into());
         ui.set_edit_kind(0);
@@ -295,9 +285,11 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
         ui.set_editing(true);
     });
 
-    let (weak, store) = (ui.as_weak(), shared.buttons.clone());
+    let (weak, store, pic) = (ui.as_weak(), shared.buttons.clone(), editing_picture.clone());
     ui.on_edit_button(move |i| {
         let (Some(ui), Some(b)) = (weak.upgrade(), store.read().unwrap().get(i as usize).cloned()) else { return };
+        show_picture(&ui, b.image.as_deref());
+        *pic.borrow_mut() = b.image.clone();
         ui.set_edit_index(i);
         ui.set_edit_label(b.label.into());
         ui.set_edit_kind(Action::KINDS.iter().position(|(k, _)| *k == b.action.kind()).unwrap_or(0) as i32);
@@ -333,7 +325,7 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
         Ok((label, action, COLORS.get(ui.get_edit_color() as usize).unwrap_or(&COLORS[0]).to_string()))
     }
 
-    let (weak, c, store) = (ui.as_weak(), change.clone(), shared.buttons.clone());
+    let (weak, c, store, pic) = (ui.as_weak(), change.clone(), shared.buttons.clone(), editing_picture.clone());
     ui.on_save_button(move || {
         let Some(ui) = weak.upgrade() else { return };
         match edited(&ui) {
@@ -346,7 +338,7 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
                     None
                 }
                 .unwrap_or_else(|| buttons::new_id(&store.read().unwrap()));
-                let button = Button { id, label, color, action };
+                let button = Button { id, label, color, action, image: pic.borrow().clone() };
                 c(&|list| match list.get_mut(index.max(0) as usize) {
                     Some(slot) if index >= 0 => *slot = button.clone(),
                     _ => list.push(button.clone()),
@@ -369,7 +361,6 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
 /// The Echo Show tab: a form built from the fields the Show reports. Edits collect here
 /// until Apply, then wait in the server for the Show to collect and acknowledge them.
 fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
-    use std::cell::RefCell;
     use std::collections::BTreeMap;
     let rows: Rc<VecModel<FieldRow>> = Rc::new(VecModel::default());
     ui.set_show_fields(ModelRc::from(rows.clone()));
@@ -598,16 +589,15 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
     ui.window().set_size(slint::LogicalSize::new(840.0, 640.0));
     ui.show()?;
     let steps: Vec<(&str, Box<dyn Fn(&AppWindow)>)> = vec![
-        ("now-playing", Box::new(|ui: &AppWindow| ui.set_tab(0))),
         ("buttons", Box::new(|ui: &AppWindow| ui.set_tab(1))),
         ("button-editor", Box::new(|ui: &AppWindow| {
             ui.invoke_edit_button(0);
         })),
         ("show-settings", Box::new(|ui: &AppWindow| {
             ui.set_editing(false);
-            ui.set_tab(2);
+            ui.set_tab(0);
         })),
-        ("settings", Box::new(|ui: &AppWindow| ui.set_tab(3))),
+        ("settings", Box::new(|ui: &AppWindow| ui.set_tab(2))),
     ];
     let (weak, dir) = (ui.as_weak(), dir.to_path_buf());
     let step = std::cell::Cell::new(0usize);
