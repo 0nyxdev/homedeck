@@ -59,6 +59,15 @@ Undo: `adb shell cmd deviceidle whitelist -com.homedeck`.
 
 Also check Settings > Apps > HomeDeck > Battery and set to unrestricted if the option exists.
 
+## 5a. Trim LineageOS (optional)
+
+`scripts/show-debloat.sh apply` disables the LineageOS apps the Show never uses (browser, music,
+camera, gallery, calendar, contacts, clock, print, wallpaper pickers, screensavers, OTA updater,
+backup). They cannot start or run background jobs, which leaves about 40 MB more memory for HomeDeck.
+It uses `pm disable-user`, so nothing is deleted and no root is needed; `restore` re-enables them and
+`status` lists them. Launcher3, Settings, the keyboard and telephony are kept, so the Show always has a
+fallback home screen. Set `SHOW=<ip>:5555` if the Show is not at the default address.
+
 ## 6. Configure
 
 Open the Glucose settings to enter LibreLinkUp follower credentials (see `GLUCOSE_INTEGRATION.md`). Set alarm thresholds explicitly; the app does not impose clinical thresholds for you. Test the alarm before relying on it.

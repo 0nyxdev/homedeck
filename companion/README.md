@@ -45,7 +45,7 @@ All requests need `Authorization: Bearer <token>`.
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `/v1/media` | `{available, source, title, artist, playing, canToggle, canPrevious, canNext, artId}` |
+| GET | `/v1/media` | `{available, source, title, artist, playing, canToggle, canPrevious, canNext, artId, muted}`; `muted` is absent when the PC has no speakers |
 | GET | `/v1/media/art` | Album art bytes, 404 when none |
 | POST | `/v1/media/{toggle,previous,next}` | 204 done, 409 refused by the player |
 | POST | `/v1/media/{volume-up,volume-down,mute}` | 204 done, 500 `{error}` |

@@ -581,9 +581,13 @@ private fun GlucoseChart(
         }
     }
 
-    // Line draws in left-to-right when the range changes.
-    val reveal = remember { Animatable(0f) }
+    // Line draws in left-to-right when the range changes. Not on first show: the pager composes this
+    // page off screen, where the animation would be unseen and cost the GPU most of a second.
+    val reveal = remember { Animatable(1f) }
+    var shownHours by remember { mutableStateOf(windowHours) }
     LaunchedEffect(windowHours) {
+        if (windowHours == shownHours) return@LaunchedEffect
+        shownHours = windowHours
         reveal.snapTo(0f)
         reveal.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
     }

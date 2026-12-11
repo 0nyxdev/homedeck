@@ -23,6 +23,9 @@ pub struct Playback {
     pub can_next: bool,
     /// Changes when the track changes, so clients refetch artwork only then.
     pub art_id: String,
+    /// Whether the PC's speakers are muted; absent when there are none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
 }
 
 pub struct Media {
@@ -69,6 +72,7 @@ impl Media {
             can_toggle,
             can_previous: can(&|c| c.IsPreviousEnabled()),
             can_next: can(&|c| c.IsNextEnabled()),
+            muted: None,
         }
     }
 

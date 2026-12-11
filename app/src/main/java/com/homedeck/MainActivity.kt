@@ -15,6 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.IntState
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.pager.PagerState
 import com.homedeck.ui.quick.QuickPanel
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -142,12 +149,14 @@ private fun HomeRoot() {
 private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val context = LocalContext.current
     val glucose by app.glucose.state.collectAsState()
-    val nowMs by rememberNowMillis()
+    // The hour, not the minute, so this whole tree recomposes once an hour rather than every minute.
+    val now = rememberNowMillis()
+    val hour by remember { derivedStateOf { localHour(now.value) } }
 
     // Any touch counts as activity: it restarts the inactivity dim timer and the idle return on the pager.
-    var touches by remember { mutableIntStateOf(0) }
+    // Only read in snapshot flows: reading it in composition would recompose every page on each touch.
+    val touches = remember { mutableIntStateOf(0) }
     var dimmed by remember { mutableStateOf(false) }
-    val hour = localHour(nowMs)
     val scheduledStandby = settings.onboardingComplete && settings.blankDuringQuietHours &&
         isNightAt(hour, settings.nightDimStartHour, settings.nightDimEndHour)
     val standbyMinutes = when {
@@ -160,17 +169,21 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         blanked = scheduledStandby
     }
     // No timeout: leave blanked alone, so the touch that pressed "Screen off" doesn't undo it; tapping the black screen wakes.
-    LaunchedEffect(touches, standbyMinutes, scheduledStandby) {
-        if (standbyMinutes > 0) {
-            delay(standbyMinutes * MINUTE_MS)
-            blanked = true
+    LaunchedEffect(standbyMinutes, scheduledStandby) {
+        snapshotFlow { touches.intValue }.collectLatest {
+            if (standbyMinutes > 0) {
+                delay(standbyMinutes * MINUTE_MS)
+                blanked = true
+            }
         }
     }
-    LaunchedEffect(touches, settings.inactivityDimMinutes) {
-        dimmed = false
-        if (settings.inactivityDimMinutes > 0) {
-            delay(settings.inactivityDimMinutes * MINUTE_MS)
-            dimmed = true
+    LaunchedEffect(settings.inactivityDimMinutes) {
+        snapshotFlow { touches.intValue }.collectLatest {
+            dimmed = false
+            if (settings.inactivityDimMinutes > 0) {
+                delay(settings.inactivityDimMinutes * MINUTE_MS)
+                dimmed = true
+            }
         }
     }
 
@@ -214,7 +227,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                         while (true) {
                             // Initial pass: observe presses without consuming them.
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.changedToDown() }) touches++
+                            if (event.changes.any { it.changedToDown() }) touches.intValue++
                         }
                     }
                 },
@@ -267,7 +280,24 @@ private fun Onboarding(app: HomeDeckApp, settings: Settings) {
 }
 
 @Composable
-private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseState, touches: Int, onScreenOff: () -> Unit) {
+private fun PageDots(pagerState: PagerState, modifier: Modifier, onTap: (Int) -> Unit) {
+    val p = LocalPalette.current
+    Row(modifier.padding(bottom = 4.dp)) {
+        for (i in 0 until PAGE_COUNT) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 6.dp)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(if (pagerState.currentPage == i) p.text else p.muted)
+                    .clickable { onTap(i) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseState, touches: IntState, onScreenOff: () -> Unit) {
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
@@ -278,14 +308,19 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val pcPairing by app.settingsRepo.pcPairing.collectAsState(initial = null)
-    val pcMedia = rememberPcMedia(pcPairing, !settingsOpen && (pagerState.currentPage == PAGE_PC ||
-        (settings.clockMediaControls && pagerState.currentPage == PAGE_CLOCK)))
+    // Page reads stay out of this scope (derived state, snapshot flows, PageDots): recomposing here
+    // recomposes every page, which costs a dropped frame mid-swipe on the Show.
+    val clockMedia by rememberUpdatedState(settings.clockMediaControls)
+    val settingsShown by rememberUpdatedState(settingsOpen)
+    val pcMedia = rememberPcMedia(pcPairing) {
+        !settingsShown && pagerState.currentPage.let { it == PAGE_PC || (clockMedia && it == PAGE_CLOCK) }
+    }
 
     fun goTo(page: Int) {
         scope.launch { pagerState.animateScrollToPage(page) }
     }
 
-    LaunchedEffect(pagerState.currentPage) { lastPage = pagerState.currentPage }
+    LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { lastPage = it } }
 
     // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.
     LaunchedEffect(Unit) {
@@ -296,10 +331,12 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     }
 
     // Idle return to the clock; any touch restarts the countdown. 0 disables it.
-    LaunchedEffect(touches, pagerState.currentPage, settings.autoReturnMinutes) {
-        if (settings.autoReturnMinutes > 0 && pagerState.currentPage != PAGE_CLOCK) {
-            delay(settings.autoReturnMinutes * MINUTE_MS)
-            pagerState.animateScrollToPage(PAGE_CLOCK)
+    LaunchedEffect(settings.autoReturnMinutes) {
+        snapshotFlow { touches.intValue to pagerState.currentPage }.collectLatest { (_, page) ->
+            if (settings.autoReturnMinutes > 0 && page != PAGE_CLOCK) {
+                delay(settings.autoReturnMinutes * MINUTE_MS)
+                pagerState.animateScrollToPage(PAGE_CLOCK)
+            }
         }
     }
 
@@ -312,8 +349,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-            Box(modifier = Modifier.fillMaxSize().testTag(pageTag(page))) {
+        // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
+        // a visible stutter, and there are only four pages.
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = PAGE_COUNT - 1) { page ->
+            // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
+            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(pageTag(page))) {
                 when (page) {
                     PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing)
                     PAGE_CLOCK -> ClockPanel(
@@ -340,24 +380,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
 
         // Page indicators, tap to navigate.
-        if (settings.showPageIndicators) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp),
-            ) {
-                for (i in 0 until PAGE_COUNT) {
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 6.dp)
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (pagerState.currentPage == i) p.text else p.muted)
-                            .clickable { goTo(i) },
-                    )
-                }
-            }
-        }
+        if (settings.showPageIndicators) PageDots(pagerState, Modifier.align(Alignment.BottomCenter), ::goTo)
 
         if (settingsOpen) {
             val context = LocalContext.current

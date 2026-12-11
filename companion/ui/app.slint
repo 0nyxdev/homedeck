@@ -183,6 +183,8 @@ component Chip inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "HomeDeck Companion";
+    in property <image> app-icon;
+    icon: app-icon;
     preferred-width: 880px;
     preferred-height: 640px;
     min-width: 780px;

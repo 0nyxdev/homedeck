@@ -51,6 +51,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let ui = AppWindow::new()?;
+    let icon = app_icon(64);
+    ui.set_app_icon(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(icon.as_raw(), 64, 64)));
     ui.set_address(format!("{ip}:{}", pairing::PORT).into());
     ui.set_autostart(autostart_enabled());
     ui.set_companion_version(updater::VERSION.into());
@@ -645,26 +647,15 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
     Ok(())
 }
 
-/// A white rounded square with a dark play triangle, drawn in code so no asset file is needed.
+/// The HomeDeck house, shared with the exe's resource icon (build.rs).
+fn app_icon(size: u32) -> image::RgbaImage {
+    let icon = image::load_from_memory(include_bytes!("../assets/icon.png")).expect("valid icon");
+    icon.resize(size, size, image::imageops::FilterType::Lanczos3).to_rgba8()
+}
+
 fn tray_icon_image() -> Icon {
-    const N: u32 = 32;
-    let mut rgba = vec![0u8; (N * N * 4) as usize];
-    for y in 0..N {
-        for x in 0..N {
-            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let corner = 8.0f32;
-            let dx = (corner - fx).max(fx - (N as f32 - corner)).max(0.0);
-            let dy = (corner - fy).max(fy - (N as f32 - corner)).max(0.0);
-            let inside = dx * dx + dy * dy <= corner * corner;
-            let play = (12.0..=23.0).contains(&fx) && (fy - 16.0).abs() <= (23.0 - fx) * 0.6;
-            let i = ((y * N + x) * 4) as usize;
-            if inside {
-                let v = if play { 24 } else { 245 };
-                rgba[i..i + 4].copy_from_slice(&[v, v, v, 255]);
-            }
-        }
-    }
-    Icon::from_rgba(rgba, N, N).expect("valid icon")
+    let rgba = app_icon(32);
+    Icon::from_rgba(rgba.into_raw(), 32, 32).expect("valid icon")
 }
 
 fn autostart_enabled() -> bool {

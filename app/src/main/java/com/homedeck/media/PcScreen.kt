@@ -44,7 +44,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -165,15 +169,21 @@ internal class PcMediaState(private val client: PcClient) {
 }
 
 @Composable
-internal fun rememberPcMedia(code: String?, visible: Boolean): PcMediaState? {
+internal fun rememberPcMedia(code: String?, visible: () -> Boolean): PcMediaState? {
     val state = remember(code) { code?.let(PcPairing::parse)?.let { PcMediaState(PcClient(it)) } }
     val lifecycle = (LocalContext.current as LifecycleOwner).lifecycle
-    LaunchedEffect(state, visible, lifecycle) {
-        if (state == null || !visible) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                if (!state.busy) state.refresh()
-                delay(1_000)
+    // [visible] is read in a snapshot flow, not in composition, so a page change does not recompose the caller.
+    LaunchedEffect(state, lifecycle) {
+        if (state == null) return@LaunchedEffect
+        snapshotFlow(visible).collectLatest { shown ->
+            if (shown) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                // Buttons on arrival and every few seconds, so ones added in the companion show up.
+                var tick = 0
+                while (true) {
+                    if (tick++ % 5 == 0) state.refreshButtons()
+                    if (!state.busy) state.refresh()
+                    delay(1_000)
+                }
             }
         }
     }
@@ -372,7 +382,6 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
 @Composable
 private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    LaunchedEffect(state) { state.refreshButtons() }
     Column(
         modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -437,21 +446,47 @@ private fun VolumeControl(state: PcMediaState) {
     val scope = rememberCoroutineScope()
     val p = LocalPalette.current
     val shape = RoundedCornerShape(24.dp)
+    val muted = state.playback?.muted == true
     @Composable
-    fun Key(label: String, description: String, action: PcMediaAction, width: androidx.compose.ui.unit.Dp) = Box(
-        Modifier.size(width, 48.dp)
+    fun Key(description: String, action: PcMediaAction, content: @Composable () -> Unit) = Box(
+        Modifier.size(56.dp, 48.dp)
             .clickable(enabled = !state.busy, role = Role.Button, onClick = { scope.launch { state.send(action) } })
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = p.text, fontSize = if (label.length > 1) 15.sp else 24.sp) }
+    ) { content() }
+    @Composable
+    fun Key(label: String, description: String, action: PcMediaAction) =
+        Key(description, action) { Text(label, color = p.text, fontSize = 24.sp) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.clip(shape).border(1.dp, p.text.copy(alpha = .24f), shape)) {
-            Key("Mute", "Mute", PcMediaAction.Mute, 76.dp)
+        // Shows the PC's state: a struck-through speaker while muted, and tapping it unmutes.
+        Box(Modifier.clip(shape).background(if (muted) p.warn.copy(alpha = .18f) else Color.Transparent)
+            .border(1.dp, if (muted) p.warn else p.text.copy(alpha = .24f), shape)) {
+            Key(if (muted) "Unmute PC" else "Mute PC", PcMediaAction.Mute) { SpeakerGlyph(muted, if (muted) p.warn else p.text) }
         }
         Row(Modifier.clip(shape).border(1.dp, p.text.copy(alpha = .24f), shape), verticalAlignment = Alignment.CenterVertically) {
-            Key("−", "Volume down", PcMediaAction.VolumeDown, 56.dp)
+            Key("−", "Volume down", PcMediaAction.VolumeDown)
             Box(Modifier.size(1.dp, 28.dp).background(p.text.copy(alpha = .24f)))
-            Key("+", "Volume up", PcMediaAction.VolumeUp, 56.dp)
+            Key("+", "Volume up", PcMediaAction.VolumeUp)
+        }
+    }
+}
+
+/** A speaker with sound waves, or with a cross when muted. */
+@Composable
+private fun SpeakerGlyph(muted: Boolean, color: Color) = Canvas(Modifier.size(26.dp)) {
+    val w = size.width
+    val h = size.height
+    drawPath(Path().apply {
+        moveTo(w * .08f, h * .36f); lineTo(w * .28f, h * .36f); lineTo(w * .52f, h * .14f)
+        lineTo(w * .52f, h * .86f); lineTo(w * .28f, h * .64f); lineTo(w * .08f, h * .64f); close()
+    }, color)
+    val stroke = Stroke(width = w * .08f, cap = StrokeCap.Round)
+    if (muted) {
+        drawLine(color, Offset(w * .66f, h * .36f), Offset(w * .94f, h * .64f), stroke.width, StrokeCap.Round)
+        drawLine(color, Offset(w * .94f, h * .36f), Offset(w * .66f, h * .64f), stroke.width, StrokeCap.Round)
+    } else {
+        for (r in listOf(.2f, .36f)) {
+            drawArc(color, -50f, 100f, false, Offset(w * .5f - w * r, h * .5f - h * r), Size(w * r * 2, h * r * 2), style = stroke)
         }
     }
 }

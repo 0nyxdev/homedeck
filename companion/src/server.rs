@@ -39,7 +39,7 @@ struct Windows(Media);
 
 impl Pc for Windows {
     fn playback(&self) -> Playback {
-        self.0.playback()
+        Playback { muted: buttons::muted(), ..self.0.playback() }
     }
     fn art(&self) -> Option<(Vec<u8>, String)> {
         let (bytes, mime) = self.0.art()?;
