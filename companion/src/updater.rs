@@ -207,6 +207,24 @@ pub fn show_version(ip: IpAddr) -> Result<String, String> {
     parse_version_name(&out).ok_or_else(|| "HomeDeck isn't installed on the Echo Show.".into())
 }
 
+/// Hands the pairing code to HomeDeck on the Show, so nobody types it there.
+pub fn pair_show(ip: IpAddr, code: &str) -> Result<(), String> {
+    let (adb, serial) = connect(ip)?;
+    // The Show's shell would read `|` as a pipe, so the code goes in single quotes (it never contains one).
+    let out = run_adb(&adb, &["-s", &serial, "shell", "am", "broadcast", "-n", "com.homedeck/.media.PcPairReceiver",
+        "--es", "code", &format!("'{code}'")])?;
+    match broadcast_result(&out) {
+        Some(1) => Ok(()),
+        Some(2) => Err("The Echo Show rejected the pairing code.".into()),
+        _ => Err("HomeDeck on the Echo Show is too old to pair this way. Update it first, or paste the code by hand.".into()),
+    }
+}
+
+/// The `result=N` from `am broadcast` output.
+fn broadcast_result(out: &str) -> Option<i32> {
+    out.split("result=").nth(1)?.split(|c: char| !c.is_ascii_digit() && c != '-').next()?.parse().ok()
+}
+
 /// Installs the release's APK on the Show, unless an alarm is on screen, then reopens HomeDeck.
 pub fn install_on_show(ip: IpAddr, release: &Release) -> Result<(), String> {
     let asset = release.apk.as_ref().ok_or("This release has no HomeDeck download.")?;
@@ -236,6 +254,13 @@ pub fn alarm_showing(dumpsys_activities: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reads_the_broadcast_result() {
+        assert_eq!(broadcast_result("Broadcasting: Intent { ... }\nBroadcast completed: result=1\n"), Some(1));
+        assert_eq!(broadcast_result("Broadcast completed: result=0"), Some(0));
+        assert_eq!(broadcast_result("Error: no shell"), None);
+    }
+
     // Live checks against the real release, run on purpose: cargo test --release -- --ignored
     #[test]
     #[ignore = "live: needs GitHub access"]
@@ -255,6 +280,17 @@ mod tests {
         let release = latest().unwrap();
         install_on_show(ip, &release).unwrap();
         assert_eq!(show_version(ip).unwrap(), release.version);
+    }
+
+    /// Re-sends this PC's current code, so an already-paired Show ends up paired exactly as before.
+    #[test]
+    #[ignore = "live: needs the Echo Show (HOMEDECK_SHOW_IP)"]
+    fn live_pair_show() {
+        let show: IpAddr = std::env::var("HOMEDECK_SHOW_IP").unwrap().parse().unwrap();
+        let pc = local_ip_address::local_ip().unwrap();
+        let p = crate::pairing::Pairing::load_or_create(pc).unwrap();
+        pair_show(show, &crate::pairing::code(pc, &p.fingerprint, &p.token)).unwrap();
+        assert!(pair_show(show, "not a code").is_err());
     }
 
     #[test]

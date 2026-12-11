@@ -65,6 +65,7 @@ fun ClockPanel(
             .background(p.background)
             .combinedClickable(onClick = {}, onLongClick = onLongPress),
     ) {
+        ClockBackdrop(settings.clockBackdrop, settings.animationsEnabled, Modifier.matchParentSize())
         val mediaHeight = 64.dp
         val mediaGap = 24.dp
         val footerSpace = 48.dp

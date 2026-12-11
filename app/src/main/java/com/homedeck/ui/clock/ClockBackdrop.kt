@@ -1,0 +1,71 @@
+package com.homedeck.ui.clock
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.homedeck.settings.ClockBackdrop
+import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.NightPalette
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+
+private const val FRAME_MS = 80L // ~12 fps: the motion is slow, so more frames only cost power.
+
+/**
+ * Screensaver behind the clock. Everything drifts, so it also spreads wear across the panel.
+ * Brightness follows the palette's text colour, so night and the all-red look stay dim; still when [animate] is off.
+ */
+@Composable
+fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, modifier: Modifier = Modifier) {
+    if (style == ClockBackdrop.NONE) return
+    val p = LocalPalette.current
+    val t = remember { mutableFloatStateOf(0f) }
+    if (animate) LaunchedEffect(Unit) {
+        while (true) {
+            delay(FRAME_MS)
+            t.floatValue += FRAME_MS / 1000f
+        }
+    }
+    val level = maxOf(p.text.red, p.text.green, p.text.blue)
+    val red = p === NightPalette
+    when (style) {
+        ClockBackdrop.AURORA -> {
+            val colors = if (red) List(3) { p.text } else listOf(Color(0xFF14B8A6), Color(0xFF6366F1), Color(0xFFA855F7))
+            Canvas(modifier) {
+                val s = t.floatValue
+                colors.forEachIndexed { i, c ->
+                    // Each blob follows its own slow Lissajous path, one lap every few minutes.
+                    val a = s * (0.021f + i * 0.007f) + i * 2.1f
+                    val centre = Offset(
+                        size.width * (0.5f + 0.42f * sin(a)),
+                        size.height * (0.5f + 0.4f * cos(a * 1.3f + i)),
+                    )
+                    val radius = size.maxDimension * (0.45f + 0.08f * sin(a * 0.7f))
+                    drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.32f * level), Color.Transparent), centre, radius), radius, centre)
+                }
+            }
+        }
+        ClockBackdrop.STARS -> {
+            val stars = remember { Random(7).let { r -> List(90) { floatArrayOf(r.nextFloat(), r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat()) } } }
+            Canvas(modifier) {
+                val s = t.floatValue
+                stars.forEach { (x, y, phase, size) ->
+                    // Drift right a full screen every ~10 minutes and wrap; twinkle on each star's own phase.
+                    val px = ((x + s / 600f) % 1f) * this.size.width
+                    val twinkle = 0.55f + 0.45f * sin(s * 0.8f * size + phase * 2f * PI.toFloat())
+                    drawCircle(p.text.copy(alpha = 0.7f * twinkle * level), size * density, Offset(px, y * this.size.height))
+                }
+            }
+        }
+        ClockBackdrop.NONE -> Unit
+    }
+}

@@ -28,6 +28,7 @@ enum class ThemeMode { AUTO, DAY, NIGHT }
 /** Night look: the normal range colours dimmed (default, readable), or all-red for dark adaptation. */
 enum class NightStyle { DIM_COLOUR, RED }
 enum class ClockFont { SANS, SERIF, MONO }
+enum class ClockBackdrop { NONE, AURORA, STARS }
 
 /** Inclusive ranges enforced by [Settings.validationError] and clamped on load. */
 object SettingsLimits {
@@ -69,6 +70,8 @@ data class Settings(
     val clockLeadingZero: Boolean = true,
     val clockFont: ClockFont = ClockFont.SANS,
     val clockBold: Boolean = false,
+    /** Slowly moving screensaver drawn behind the clock. */
+    val clockBackdrop: ClockBackdrop = ClockBackdrop.NONE,
     /** 0xRRGGBB, or null for the theme colour. */
     val clockColorRgb: Int? = null,
     val clockShowGlucose: Boolean = true,
@@ -185,6 +188,7 @@ class SettingsRepository(context: Context) {
             it[CLOCK_LEADING_ZERO] = s.clockLeadingZero
             it[CLOCK_FONT] = s.clockFont.name
             it[CLOCK_BOLD] = s.clockBold
+            it[CLOCK_BACKDROP] = s.clockBackdrop.name
             if (s.clockColorRgb == null) it.remove(CLOCK_COLOR) else it[CLOCK_COLOR] = s.clockColorRgb
             it[CLOCK_GLUCOSE] = s.clockShowGlucose
             it[CLOCK_MEDIA] = s.clockMediaControls
@@ -285,6 +289,7 @@ class SettingsRepository(context: Context) {
             clockLeadingZero = this[CLOCK_LEADING_ZERO] ?: d.clockLeadingZero,
             clockFont = enumOr(this[CLOCK_FONT], d.clockFont),
             clockBold = this[CLOCK_BOLD] ?: d.clockBold,
+            clockBackdrop = enumOr(this[CLOCK_BACKDROP], d.clockBackdrop),
             clockColorRgb = this[CLOCK_COLOR],
             clockShowGlucose = this[CLOCK_GLUCOSE] ?: d.clockShowGlucose,
             clockMediaControls = this[CLOCK_MEDIA] ?: d.clockMediaControls,
@@ -341,6 +346,7 @@ class SettingsRepository(context: Context) {
         val CLOCK_LEADING_ZERO = booleanPreferencesKey("clock_leading_zero")
         val CLOCK_FONT = stringPreferencesKey("clock_font")
         val CLOCK_BOLD = booleanPreferencesKey("clock_bold")
+        val CLOCK_BACKDROP = stringPreferencesKey("clock_backdrop")
         val CLOCK_COLOR = intPreferencesKey("clock_color_rgb")
         val PC_PAIRING = stringPreferencesKey("pc_spotify_pairing")
         val CLOCK_GLUCOSE = booleanPreferencesKey("clock_show_glucose")

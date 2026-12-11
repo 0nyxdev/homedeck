@@ -84,22 +84,45 @@ component PillButton inherits Rectangle {
     }
 }
 
-component Tab inherits Rectangle {
+component NavItem inherits Rectangle {
+    in property <string> glyph;
     in property <string> label;
     in property <bool> selected;
     callback clicked;
-    height: 34px;
+    height: 38px;
     border-radius: 10px;
-    background: root.selected ? #ffffff1a : (ta.has-hover ? #ffffff0a : transparent);
+    background: root.selected ? #ffffff17 : (ta.has-hover ? #ffffff0a : transparent);
+    animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
-    Text {
-        text: root.label;
-        font-size: 13px;
-        font-weight: root.selected ? 600 : 400;
-        color: root.selected ? Theme.text : Theme.muted;
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: root.selected ? 18px : 0;
+        border-radius: 2px;
+        background: Theme.text;
+        animate height { duration: 150ms; }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        spacing: 12px;
+        Text {
+            vertical-alignment: center;
+            text: root.glyph;
+            font-family: Theme.icons;
+            font-size: 15px;
+            color: root.selected ? Theme.text : Theme.muted;
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.label;
+            font-size: 14px;
+            font-weight: root.selected ? 600 : 400;
+            color: root.selected ? Theme.text : Theme.muted;
+        }
     }
 }
 
@@ -135,10 +158,10 @@ export struct FieldRow {
 
 export component AppWindow inherits Window {
     title: "HomeDeck Companion";
-    preferred-width: 640px;
-    preferred-height: 760px;
-    min-width: 480px;
-    min-height: 560px;
+    preferred-width: 840px;
+    preferred-height: 640px;
+    min-width: 640px;
+    min-height: 480px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
 
@@ -160,9 +183,12 @@ export component AppWindow inherits Window {
     in property <bool> has-art;
 
     // Pairing
-    in property <string> pairing-code;
     in property <string> server-error;
-    property <bool> code-visible: false;
+    in property <string> show-ip;
+    in property <bool> pairing;
+    in property <string> pair-status;
+    property <bool> pair-open: false;
+    callback pair-show(string);
 
     // Buttons
     in property <[ButtonRow]> buttons;
@@ -213,30 +239,39 @@ export component AppWindow inherits Window {
     callback update-companion();
     callback update-show();
 
-    VerticalLayout {
-        padding: 22px;
-        padding-bottom: 14px;
-        spacing: 14px;
-
-        HorizontalLayout {
-            spacing: 12px;
+    HorizontalLayout {
+    // ---- Sidebar ----
+    Rectangle {
+        width: 196px;
+        background: #111113;
+        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.hairline; }
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 22px;
+            spacing: 4px;
             VerticalLayout {
-                alignment: center;
-                Text { text: "HomeDeck"; font-size: 22px; font-weight: 700; color: Theme.text; }
-                Text { text: "Companion for your Echo Show"; font-size: 13px; color: Theme.muted; }
+                padding-left: 10px;
+                padding-bottom: 18px;
+                Text { text: "HomeDeck"; font-size: 20px; font-weight: 700; color: Theme.text; }
+                Text { text: "Companion"; font-size: 13px; color: Theme.muted; }
             }
-            Rectangle { horizontal-stretch: 1; }
+            NavItem { glyph: "\u{E8D6}"; label: "Now playing"; selected: root.tab == 0; clicked => { root.tab = 0; } }
+            NavItem { glyph: "\u{F0E2}"; label: "PC buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
+            NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 2; clicked => { root.tab = 2; } }
+            NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 3; clicked => { root.tab = 3; } }
+            Rectangle { vertical-stretch: 1; }
+            // Connection status; when not connected it leads to pairing.
             Rectangle {
-                y: 6px;
-                height: 28px;
-                width: status.preferred-width + 34px;
-                border-radius: 14px;
-                background: #ffffff0f;
+                height: 44px;
+                border-radius: 10px;
+                background: sta.has-hover && !root.show-connected ? #ffffff0f : transparent;
+                sta := TouchArea {
+                    mouse-cursor: root.show-connected ? default : pointer;
+                    clicked => { if !root.show-connected { root.tab = 2; } }
+                }
                 HorizontalLayout {
                     padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
-                    alignment: center;
+                    spacing: 10px;
                     Rectangle {
                         y: (parent.height - 8px) / 2;
                         width: 8px;
@@ -244,22 +279,45 @@ export component AppWindow inherits Window {
                         border-radius: 4px;
                         background: !root.serving ? Theme.danger : (root.show-connected ? Theme.ok : Theme.warn);
                     }
-                    status := Text {
-                        vertical-alignment: center;
-                        text: !root.serving ? "Not listening" : (root.show-connected ? "Echo Show connected" : "Waiting for Echo Show");
-                        font-size: 12px;
-                        color: Theme.text;
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: !root.serving ? "Not listening" : (root.show-connected ? "Echo Show connected" : "Echo Show not connected");
+                            font-size: 12px;
+                            color: Theme.text;
+                        }
+                        if root.serving && !root.show-connected: Text { text: "Set up pairing"; font-size: 11px; color: Theme.muted; }
                     }
                 }
             }
         }
+    }
 
-        HorizontalLayout {
-            spacing: 6px;
-            Tab { label: "Now playing"; selected: root.tab == 0; clicked => { root.tab = 0; } }
-            Tab { label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
-            Tab { label: "Echo Show"; selected: root.tab == 2; clicked => { root.tab = 2; } }
-            Tab { label: "Companion"; selected: root.tab == 3; clicked => { root.tab = 3; } }
+    VerticalLayout {
+        padding: 26px;
+        padding-bottom: 14px;
+        spacing: 14px;
+        horizontal-stretch: 1;
+
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: ["Now playing", "PC buttons", "Echo Show", "Settings"][root.tab];
+                font-size: 24px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: [
+                    "What this PC is playing, as the Echo Show sees it.",
+                    "Buttons on the PC page of the Echo Show. They run on this PC.",
+                    "Pair the Echo Show and change its settings from here.",
+                    "How the companion runs on this PC, and updates.",
+                ][root.tab];
+                font-size: 13px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
         }
 
         // ---- Now playing ----
@@ -318,48 +376,21 @@ export component AppWindow inherits Window {
                 }
             }
 
-            Card {
-                VerticalLayout {
-                    padding: 18px;
-                    spacing: 10px;
-                    Caption { text: "PAIR YOUR ECHO SHOW"; }
+            if !root.show-connected: Card {
+                height: 64px;
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 14px;
+                    spacing: 12px;
                     Text {
-                        text: "On the Echo Show, hold the clock, open Settings → Connections and paste this code. This PC listens on " + root.address + ".";
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: "The Echo Show isn't connected, so it can't show or control this yet.";
                         font-size: 13px;
                         color: Theme.muted;
                         wrap: word-wrap;
                     }
-                    Rectangle {
-                        height: 40px;
-                        border-radius: 10px;
-                        background: #0b0b0c;
-                        Text {
-                            x: 12px;
-                            width: parent.width - 24px;
-                            text: root.code-visible ? root.pairing-code : "••••••••••••••••••••••••••••••••";
-                            font-family: "Cascadia Mono";
-                            font-size: 12px;
-                            color: Theme.text;
-                            overflow: elide;
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        
-                        PillButton { label: "Copy code"; clicked => { root.copy-code(); } }
-                        PillButton {
-                            label: root.code-visible ? "Hide" : "Show";
-                            clicked => { root.code-visible = !root.code-visible; }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        PillButton { label: "Reset"; destructive: true; clicked => { root.reset-pairing(); } }
-                    }
-                    if root.server-error != "": Text {
-                        text: root.server-error;
-                        font-size: 12px;
-                        color: Theme.warn;
-                        wrap: word-wrap;
-                    }
+                    PillButton { y: 16px; label: "Set up"; primary: true; clicked => { root.tab = 2; } }
                 }
             }
         }
@@ -367,12 +398,6 @@ export component AppWindow inherits Window {
         // ---- Buttons ----
         if root.tab == 1 && !root.editing: VerticalLayout {
             spacing: 10px;
-            Text {
-                text: "These appear on the PC page of the Echo Show. They run on this PC.";
-                font-size: 13px;
-                color: Theme.muted;
-                wrap: word-wrap;
-            }
             Card {
                 vertical-stretch: 1;
                 ScrollView {
@@ -487,12 +512,76 @@ export component AppWindow inherits Window {
         if root.tab == 2: VerticalLayout {
             spacing: 10px;
             vertical-stretch: 1;
+            Card {
+                vertical-stretch: 0;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Caption { text: "CONNECTION"; }
+                            Text {
+                                text: root.show-connected ? "Connected to the Echo Show at " + root.show-ip + "." : "Not connected. Pair the Echo Show to use it with this PC.";
+                                font-size: 13px;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.show-connected: PillButton {
+                            label: root.pair-open ? "Done" : "Pair again";
+                            clicked => { root.pair-open = !root.pair-open; }
+                        }
+                    }
+                    if !root.show-connected || root.pair-open: VerticalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: "Enter the Echo Show's IP address and select Pair. It uses the same wireless connection (adb on port 5555) as Echo Show updates.";
+                            font-size: 12px;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            address := LineEdit {
+                                text: root.show-ip;
+                                placeholder-text: "Echo Show IP, e.g. 192.168.1.50";
+                                accepted => { root.pair-show(self.text); }
+                            }
+                            PillButton {
+                                y: 2px;
+                                label: root.pairing ? "Pairing…" : "Pair";
+                                primary: true;
+                                enabled: !root.pairing;
+                                clicked => { root.pair-show(address.text); }
+                            }
+                        }
+                        if root.pair-status != "": Text { text: root.pair-status; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                vertical-alignment: center;
+                                text: "No adb? Paste the code on the Show in Settings → Connections:";
+                                font-size: 12px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                            PillButton { label: "Copy code"; clicked => { root.copy-code(); } }
+                            PillButton { label: "New code"; destructive: true; clicked => { root.reset-pairing(); } }
+                        }
+                    }
+                    if root.server-error != "": Text { text: root.server-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
+                }
+            }
             if root.show-fields.length == 0: Card {
                 height: 120px;
                 Text {
                     x: 18px;
                     width: parent.width - 36px;
-                    text: "Waiting for the Echo Show to share its settings. It does this every few seconds while it is paired and running a current HomeDeck.";
+                    text: root.show-connected ? "Waiting for the Echo Show to share its settings…" : "Its settings appear here once it is paired.";
                     font-size: 13px;
                     color: Theme.muted;
                     wrap: word-wrap;
@@ -639,5 +728,6 @@ export component AppWindow inherits Window {
             color: Theme.muted;
             wrap: word-wrap;
         }
+    }
     }
 }

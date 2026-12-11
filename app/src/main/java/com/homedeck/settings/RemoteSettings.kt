@@ -81,6 +81,7 @@ private val specs: List<Spec> = listOf(
     bool("clockBold", "Display", "Bold clock", { it.clockBold }) { copy(clockBold = it) },
     choice<ClockFont>("clockFont", "Display", "Clock font", { it.name.lowercase().replaceFirstChar(Char::uppercase) },
         { it.clockFont }) { copy(clockFont = it) },
+    choice<ClockBackdrop>("clockBackdrop", "Display", "Clock screensaver", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
     Spec("clockColorRgb", "Display", "Clock colour (hex RRGGBB, blank = theme)", "text",
         get = { s -> s.clockColorRgb?.let { "%06X".format(it) }.orEmpty() },
         set = { s, v ->

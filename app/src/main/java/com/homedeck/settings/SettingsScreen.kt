@@ -174,6 +174,7 @@ fun SettingsScreen(
     var clockLeadingZero by remember(settings) { mutableStateOf(settings.clockLeadingZero) }
     var clockBold by remember(settings) { mutableStateOf(settings.clockBold) }
     var clockFont by remember(settings) { mutableStateOf(settings.clockFont) }
+    var clockBackdrop by remember(settings) { mutableStateOf(settings.clockBackdrop) }
     var clockColorHex by remember(settings) { mutableStateOf(settings.clockColorRgb?.let { "%06X".format(it) } ?: "") }
     var clockGlucose by remember(settings) { mutableStateOf(settings.clockShowGlucose) }
     var clockMedia by remember(settings) { mutableStateOf(settings.clockMediaControls) }
@@ -242,6 +243,7 @@ fun SettingsScreen(
             clockLeadingZero = clockLeadingZero,
             clockBold = clockBold,
             clockFont = clockFont,
+            clockBackdrop = clockBackdrop,
             clockColorRgb = clockColorHex.trim().takeIf { it.isNotEmpty() }
                 ?.let { it.removePrefix("#").toIntOrNull(16) ?: -1 },
             clockShowGlucose = clockGlucose,
@@ -380,6 +382,7 @@ fun SettingsScreen(
                                 ToggleRow("Leading zero", clockLeadingZero) { clockLeadingZero = it }
                                 ToggleRow("Bold", clockBold) { clockBold = it }
                                 ChoiceRow("Font", clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { clockFont = it }
+                                ChoiceRow("Screensaver", clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { clockBackdrop = it }
                                 TextRow("Colour", clockColorHex, placeholder = "Theme (hex RRGGBB)") { clockColorHex = it }
                                 ToggleRow("Show glucose", clockGlucose) { clockGlucose = it }
                             }
@@ -579,6 +582,12 @@ internal fun themeLabel(t: ThemeMode) = when (t) {
     ThemeMode.AUTO -> "Auto (quiet hours)"
     ThemeMode.DAY -> "Always day"
     ThemeMode.NIGHT -> "Always night"
+}
+
+internal fun backdropLabel(b: ClockBackdrop) = when (b) {
+    ClockBackdrop.NONE -> "Off"
+    ClockBackdrop.AURORA -> "Aurora"
+    ClockBackdrop.STARS -> "Stars"
 }
 
 internal fun panelLabel(p: Panel) = when (p) {

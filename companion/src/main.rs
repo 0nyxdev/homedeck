@@ -51,7 +51,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let ui = AppWindow::new()?;
     ui.set_address(format!("{ip}:{}", pairing::PORT).into());
-    ui.set_pairing_code(pairing::code(ip, &pairing.fingerprint, &pairing.token).into());
     ui.set_autostart(autostart_enabled());
     ui.set_companion_version(updater::VERSION.into());
     ui.set_show_version("Not checked yet".into());
@@ -72,11 +71,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Connection status: the Show checks in every few seconds while it is paired.
     let weak = ui.as_weak();
-    let seen = shared.last_seen.clone();
+    let (seen, show_ip) = (shared.last_seen.clone(), shared.show_ip.clone());
     let status = slint::Timer::default();
     status.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
         if let Some(ui) = weak.upgrade() {
             ui.set_show_connected(seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30)));
+            if let Some(ip) = *show_ip.lock().unwrap() {
+                ui.set_show_ip(ip.to_string().into());
+            }
         }
     });
 
@@ -200,17 +202,37 @@ fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAdd
             ui.set_toast(if ok { "Pairing code copied. Keep it private." } else { "Could not copy to the clipboard." }.into());
         }
     });
-    let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
+    let (weak, token) = (ui.as_weak(), shared.token.clone());
     ui.on_reset_pairing(move || {
         let Some(ui) = weak.upgrade() else { return };
         match Pairing::write_new_token() {
             Ok(new) => {
                 *token.write().unwrap() = new.clone();
-                ui.set_pairing_code(pairing::code(ip, &fp, &new).into());
                 ui.set_toast("New code made. Paired devices must pair again.".into());
             }
             Err(e) => ui.set_toast(format!("Could not reset: {e}").into()),
         }
+    });
+    let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
+    ui.on_pair_show(move |address| {
+        let Some(ui) = weak.upgrade() else { return };
+        let Ok(show) = address.trim().parse::<std::net::IpAddr>() else {
+            ui.set_pair_status("Enter the Echo Show's IP address, like 192.168.1.50.".into());
+            return;
+        };
+        ui.set_pairing(true);
+        ui.set_pair_status("Pairing…".into());
+        let (weak, code) = (weak.clone(), pairing::code(ip, &fp, &token.read().unwrap()));
+        std::thread::spawn(move || {
+            let result = updater::pair_show(show, &code);
+            on_ui(&weak, move |ui| {
+                ui.set_pairing(false);
+                ui.set_pair_status(match result {
+                    Ok(()) => "Paired. The Echo Show connects within a few seconds.".into(),
+                    Err(e) => e.into(),
+                });
+            });
+        });
     });
 }
 
@@ -573,7 +595,7 @@ fn update_controls(ui: &AppWindow, shared: &server::Shared) {
 /// `--snapshot DIR`: renders each tab (and the button editor) to PNGs, then exits.
 fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(dir)?;
-    ui.window().set_size(slint::LogicalSize::new(640.0, 760.0));
+    ui.window().set_size(slint::LogicalSize::new(840.0, 640.0));
     ui.show()?;
     let steps: Vec<(&str, Box<dyn Fn(&AppWindow)>)> = vec![
         ("now-playing", Box::new(|ui: &AppWindow| ui.set_tab(0))),
@@ -585,7 +607,7 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
             ui.set_editing(false);
             ui.set_tab(2);
         })),
-        ("companion", Box::new(|ui: &AppWindow| ui.set_tab(3))),
+        ("settings", Box::new(|ui: &AppWindow| ui.set_tab(3))),
     ];
     let (weak, dir) = (ui.as_weak(), dir.to_path_buf());
     let step = std::cell::Cell::new(0usize);
