@@ -121,6 +121,18 @@ component Row inherits Rectangle {
     }
 }
 
+export struct FieldRow {
+    section: string,
+    header: bool,
+    label: string,
+    kind: string,
+    value: string,
+    unit: string,
+    options: [string],
+    option-index: int,
+    changed: bool,
+}
+
 export component AppWindow inherits Window {
     title: "HomeDeck Companion";
     width: 480px;
@@ -172,6 +184,15 @@ export component AppWindow inherits Window {
     in property <bool> show-update;
     in property <bool> updating;
     in property <string> update-status;
+
+    // Echo Show settings
+    in property <[FieldRow]> show-fields;
+    in property <int> draft-count;
+    in property <string> show-settings-status;
+    callback field-edited(int, string);
+    callback field-chosen(int, int);
+    callback apply-show-settings();
+    callback discard-show-settings();
 
     in property <string> toast;
     in-out property <int> tab: 0;
@@ -235,7 +256,8 @@ export component AppWindow inherits Window {
             spacing: 6px;
             Tab { label: "Now playing"; selected: root.tab == 0; clicked => { root.tab = 0; } }
             Tab { label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
-            Tab { label: "Settings"; selected: root.tab == 2; clicked => { root.tab = 2; } }
+            Tab { label: "Echo Show"; selected: root.tab == 2; clicked => { root.tab = 2; } }
+            Tab { label: "Companion"; selected: root.tab == 3; clicked => { root.tab = 3; } }
         }
 
         // ---- Now playing ----
@@ -459,8 +481,92 @@ export component AppWindow inherits Window {
             }
         }
 
-        // ---- Settings ----
+        // ---- Echo Show settings ----
         if root.tab == 2: VerticalLayout {
+            spacing: 10px;
+            vertical-stretch: 1;
+            if root.show-fields.length == 0: Card {
+                height: 120px;
+                Text {
+                    x: 18px;
+                    width: parent.width - 36px;
+                    text: "Waiting for the Echo Show to share its settings. It does this every few seconds while it is paired and running a current HomeDeck.";
+                    font-size: 13px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+            if root.show-fields.length > 0: Card {
+                vertical-stretch: 1;
+                ScrollView {
+                    VerticalLayout {
+                        padding-bottom: 8px;
+                        for f[i] in root.show-fields: VerticalLayout {
+                            if f.header: HorizontalLayout {
+                                padding-left: 18px;
+                                padding-top: 16px;
+                                padding-bottom: 2px;
+                                Caption { text: f.section.to-uppercase(); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 14px;
+                                spacing: 10px;
+                                height: 48px;
+                                Rectangle {
+                                    width: 6px;
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: f.changed ? Theme.warn : transparent;
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    text: f.unit != "" ? f.label + " (" + f.unit + ")" : f.label;
+                                    font-size: 13px;
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                }
+                                if f.kind == "bool": Switch {
+                                    checked: f.value == "true";
+                                    toggled => { root.field-edited(i, self.checked ? "true" : "false"); }
+                                }
+                                if f.kind == "choice": ComboBox {
+                                    width: 180px;
+                                    model: f.options;
+                                    current-index: f.option-index;
+                                    selected => { root.field-chosen(i, self.current-index); }
+                                }
+                                if f.kind == "number" || f.kind == "text": LineEdit {
+                                    width: 180px;
+                                    text: f.value;
+                                    edited(t) => { root.field-edited(i, t); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.draft-count > 0 || root.show-settings-status != "": HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.draft-count > 0 ? (root.draft-count == 1 ? "1 change" : root.draft-count + " changes") : root.show-settings-status;
+                    font-size: 12px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                if root.draft-count > 0: PillButton { label: "Discard"; clicked => { root.discard-show-settings(); } }
+                if root.draft-count > 0: PillButton { label: "Apply to Echo Show"; primary: true; clicked => { root.apply-show-settings(); } }
+            }
+        }
+
+        // ---- Companion settings ----
+        if root.tab == 3: VerticalLayout {
             vertical-stretch: 0;
             spacing: 14px;
             Card {
@@ -519,7 +625,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        Rectangle { vertical-stretch: 1; }
+        Rectangle { vertical-stretch: root.tab == 2 ? 0 : 1; }
 
         Text {
             horizontal-alignment: center;

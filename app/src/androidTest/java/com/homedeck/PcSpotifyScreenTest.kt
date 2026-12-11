@@ -44,6 +44,7 @@ class PcSpotifyScreenTest {
         val next = AtomicInteger()
         val previous = AtomicInteger()
         val rejectNext = AtomicBoolean(false)
+        val pressed = AtomicInteger()
 
         fun expect(text: String) = assertTrue("Missing screen text: $text",
             device.wait(Until.hasObject(By.text(text)), 10_000))
@@ -63,20 +64,27 @@ class PcSpotifyScreenTest {
                         if (request.getHeader("Authorization") != "Bearer $token") {
                             return MockResponse().setResponseCode(401)
                         }
-                        if (request.method == "GET" && request.path == "/v1/spotify") {
+                        if (request.method == "GET" && request.path == "/v1/media") {
                             val track = if (next.get() > previous.get()) "Second demo track" else "First demo track"
                             return MockResponse().setBody(
-                                """{"available":true,"title":"$track","artist":"Demo artist","playing":${playing.get()},"canToggle":true,"canPrevious":true,"canNext":true}""",
+                                """{"available":true,"source":"Media","title":"$track","artist":"Demo artist","playing":${playing.get()},"canToggle":true,"canPrevious":true,"canNext":true}""",
+                            )
+                        }
+                        if (request.method == "GET" && request.path == "/v1/buttons") {
+                            return MockResponse().setBody(
+                                """[{"id":"mute","label":"Mute","color":"#0a84ff","caption":"Mute"},{"id":"broken","label":"Broken","color":"bad","caption":"Command"}]""",
                             )
                         }
                         if (request.method != "POST") return MockResponse().setResponseCode(404)
                         when (request.path) {
-                            "/v1/spotify/toggle" -> playing.set(!playing.get())
-                            "/v1/spotify/next" -> {
+                            "/v1/media/toggle" -> playing.set(!playing.get())
+                            "/v1/media/next" -> {
                                 if (rejectNext.get()) return MockResponse().setResponseCode(409)
                                 next.incrementAndGet()
                             }
-                            "/v1/spotify/previous" -> previous.incrementAndGet()
+                            "/v1/media/previous" -> previous.incrementAndGet()
+                            "/v1/buttons/mute" -> pressed.incrementAndGet()
+                            "/v1/buttons/broken" -> return MockResponse().setResponseCode(500).setBody("""{"error":"No speakers or headphones are connected."}""")
                             else -> return MockResponse().setResponseCode(404)
                         }
                         return MockResponse().setResponseCode(204)
@@ -104,24 +112,33 @@ class PcSpotifyScreenTest {
                     tapClockControl("Pause")
                     assertTrue(device.wait(Until.hasObject(By.desc("Play")), 8_000))
                     tap("First demo track")
-                    expect("Spotify on PC")
+                    expect("Media on PC")
                     expect("Demo artist")
                     expect("Paused")
                     rejectNext.set(true)
                     tap("Next")
-                    expect("Spotify did not accept the command.")
+                    expect("The player did not accept the command.")
                     SystemClock.sleep(2_500)
-                    expect("Spotify did not accept the command.")
+                    expect("The player did not accept the command.")
                     rejectNext.set(false)
                     tap("Next")
                     expect("Second demo track")
-                    assertTrue(device.wait(Until.gone(By.text("Spotify did not accept the command.")), 5_000))
+                    assertTrue(device.wait(Until.gone(By.text("The player did not accept the command.")), 5_000))
                     tap("Previous")
                     expect("First demo track")
                     tap("Play")
                     expect("Pause")
                     assertEquals(2, next.get())
                     assertEquals(2, previous.get())
+                    tap("Mute")
+                    val until = SystemClock.uptimeMillis() + 5_000
+                    while (pressed.get() < 1 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
+                    assertEquals(1, pressed.get())
+                    tap("Broken")
+                    expect("Broken did not run on the PC. No speakers or headphones are connected.")
+                    tap("Mute")
+                    assertTrue(device.wait(Until.gone(By.text("Broken did not run on the PC. No speakers or headphones are connected.")), 5_000))
+                    assertEquals(2, pressed.get())
                     tap("Back")
                     expect("First demo track")
                     val requests = mock.requestCount
@@ -129,7 +146,7 @@ class PcSpotifyScreenTest {
                         app.settingsRepo.setPcSpotifyPairing("https://localhost:${mock.port}|${"0".repeat(64)}|$token")
                     }
                     assertTrue(device.wait(Until.gone(By.desc("Pause")), 8_000))
-                    tap("Spotify")
+                    tap("PC media")
                     expect("PC unavailable. Check that the companion is running and the pairing code is current.")
                     SystemClock.sleep(300)
                     assertEquals("A wrong pin must prevent requests reaching the PC", requests, mock.requestCount)

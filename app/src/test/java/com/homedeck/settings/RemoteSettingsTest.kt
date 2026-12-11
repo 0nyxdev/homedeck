@@ -1,0 +1,61 @@
+package com.homedeck.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemoteSettingsTest {
+    private val base = Settings(onboardingComplete = true, clockColorRgb = 0x12ABEF, alarmPhoneBluetooth = "AA:BB:CC:DD:EE:FF")
+
+    private fun apply(vararg edits: Pair<String, String>) = applyRemoteEdits(base, edits.toMap())
+
+    @Test
+    fun echoingEveryCurrentValueChangesNothing() {
+        val fields = remoteFields(base, mapOf("AA:BB:CC:DD:EE:FF" to "Pixel"))
+        assertEquals(fields.size, fields.map { it.key }.toSet().size)
+        assertEquals(base, applyRemoteEdits(base, fields.associate { it.key to it.value }).getOrThrow())
+        // Choices always offer the current value.
+        fields.filter { it.type == "choice" }.forEach { f -> assertTrue(f.key, f.options.any { it.value == f.value }) }
+        assertEquals("Pixel", fields.first { it.key == "alarmPhoneBluetooth" }.options.first { it.value == base.alarmPhoneBluetooth }.label)
+    }
+
+    @Test
+    fun secretsAreNeverExposed() {
+        val keys = remoteFields(base.copy(webToken = "secret-code"), emptyMap()).map { it.key }
+        assertFalse(keys.any { it.contains("token", ignoreCase = true) || it.contains("password", ignoreCase = true) })
+        assertFalse(remoteFields(base.copy(webToken = "secret-code"), emptyMap()).any { it.value == "secret-code" })
+    }
+
+    @Test
+    fun editsAreParsedAndValidated() {
+        assertEquals(false, apply("clock24h" to "false").getOrThrow().clock24h)
+        assertEquals(ThemeMode.NIGHT, apply("themeMode" to "NIGHT").getOrThrow().themeMode)
+        assertEquals(null, apply("clockColorRgb" to "").getOrThrow().clockColorRgb)
+        assertEquals(0xFF0000, apply("clockColorRgb" to "#ff0000").getOrThrow().clockColorRgb)
+        assertEquals(listOf(Panel.GLUCOSE, Panel.CLOCK, Panel.DECK), apply("panelOrder" to "GLUCOSE,CLOCK,DECK").getOrThrow().panelOrder)
+        // Units change first, so a threshold in the same batch is read in the new unit.
+        val mgdl = apply("units" to "MG_DL", "lowMgDl" to "80").getOrThrow()
+        assertEquals(80, mgdl.lowMgDl)
+        assertEquals(72, apply("lowMgDl" to "4.0").getOrThrow().lowMgDl)
+        // Turning the dashboard on mints an access code, like the settings screen.
+        assertTrue(apply("webEnabled" to "true").getOrThrow().webToken.isNotEmpty())
+
+        for (bad in listOf(
+            "nope" to "1",
+            "clock24h" to "yes",
+            "themeMode" to "PURPLE",
+            "dayBrightnessPercent" to "0",
+            "dayBrightnessPercent" to "ten",
+            "lowMgDl" to "1.0",
+            "highMgDl" to "2.0",
+            "clockColorRgb" to "red",
+            "nightDimStartHour" to "24",
+            "panelClock" to "false",
+            "defaultPanel" to "DECK",
+            "alarmPhoneBluetooth" to "phone",
+        )) assertTrue("$bad should be rejected", apply(bad).isFailure)
+        assertNull(apply().exceptionOrNull())
+    }
+}

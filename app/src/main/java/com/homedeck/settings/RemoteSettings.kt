@@ -1,0 +1,162 @@
+package com.homedeck.settings
+
+import kotlinx.serialization.Serializable
+
+/**
+ * The settings the PC companion can edit, described once here so the companion renders them
+ * without knowing HomeDeck. Logins and tokens stay on the device: they are never sent or accepted.
+ * Values travel as text; [applyRemoteEdits] parses them and runs the same validation as the settings screen.
+ */
+@Serializable
+internal data class RemoteField(
+    val key: String,
+    val section: String,
+    val label: String,
+    /** bool, number, text or choice. */
+    val type: String,
+    val value: String,
+    val unit: String = "",
+    val options: List<RemoteOption> = emptyList(),
+)
+
+@Serializable
+internal data class RemoteOption(val value: String, val label: String)
+
+private class Spec(
+    val key: String,
+    val section: String,
+    val label: String,
+    val type: String,
+    val unit: (Settings) -> String = { "" },
+    val options: (Settings, Map<String, String>) -> List<RemoteOption> = { _, _ -> emptyList() },
+    val get: (Settings) -> String,
+    val set: (Settings, String) -> Settings,
+)
+
+private fun bool(key: String, section: String, label: String, get: (Settings) -> Boolean, set: Settings.(Boolean) -> Settings) =
+    Spec(key, section, label, "bool", get = { get(it).toString() }, set = { s, v ->
+        s.set(v.toBooleanStrictOrNull() ?: throw IllegalArgumentException("$label must be on or off"))
+    })
+
+private fun number(key: String, section: String, label: String, unit: String, get: (Settings) -> Int, set: Settings.(Int) -> Settings) =
+    Spec(key, section, label, "number", unit = { unit }, get = { get(it).toString() }, set = { s, v ->
+        s.set(v.trim().toIntOrNull() ?: throw IllegalArgumentException("$label must be a whole number"))
+    })
+
+private inline fun <reified E : Enum<E>> choice(
+    key: String, section: String, label: String, crossinline text: (E) -> String,
+    noinline get: (Settings) -> E, noinline set: Settings.(E) -> Settings,
+) = Spec(key, section, label, "choice",
+    options = { _, _ -> enumValues<E>().map { RemoteOption(it.name, text(it)) } },
+    get = { get(it).name },
+    set = { s, v -> s.set(enumValues<E>().firstOrNull { it.name == v } ?: throw IllegalArgumentException("Unknown $label")) })
+
+private fun threshold(key: String, label: String, get: (Settings) -> Int, set: Settings.(Int) -> Settings) =
+    Spec(key, "Glucose", label, "text", unit = { if (it.units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL" },
+        get = { mgdlToDisplay(get(it), it.units) },
+        set = { s, v ->
+            // mmol/L text is rounded, so an unchanged value keeps the exact stored mg/dL.
+            if (v.trim() == mgdlToDisplay(get(s), s.units)) s
+            else s.set(displayToMgdl(v, s.units) ?: throw IllegalArgumentException("$label must be a number"))
+        })
+
+private val hourOptions = (0..23).map { RemoteOption(it.toString(), "%02d:00".format(it)) }
+
+private val specs: List<Spec> = listOf(
+    choice<ThemeMode>("themeMode", "Display", "Theme", ::themeLabel, { it.themeMode }) { copy(themeMode = it) },
+    choice<NightStyle>("nightStyle", "Display", "Night look", { if (it == NightStyle.RED) "Red" else "Dimmed colour" },
+        { it.nightStyle }) { copy(nightStyle = it) },
+    number("dayBrightnessPercent", "Display", "Day brightness", "%", { it.dayBrightnessPercent }) { copy(dayBrightnessPercent = it) },
+    number("nightBrightness", "Display", "Night brightness", "%", { it.nightBrightness }) { copy(nightBrightness = it) },
+    Spec("nightDimStartHour", "Display", "Quiet hours start", "choice", options = { _, _ -> hourOptions },
+        get = { it.nightDimStartHour.toString() }, set = { s, v -> s.copy(nightDimStartHour = v.toInt()) }),
+    Spec("nightDimEndHour", "Display", "Quiet hours end", "choice", options = { _, _ -> hourOptions },
+        get = { it.nightDimEndHour.toString() }, set = { s, v -> s.copy(nightDimEndHour = v.toInt()) }),
+    bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
+    number("inactivityDimMinutes", "Display", "Dim when idle after (0 = off)", "min", { it.inactivityDimMinutes }) { copy(inactivityDimMinutes = it) },
+    number("screenTimeoutMinutes", "Display", "Screen off when idle after (0 = off)", "min", { it.screenTimeoutMinutes }) { copy(screenTimeoutMinutes = it) },
+    bool("clock24h", "Display", "24-hour clock", { it.clock24h }) { copy(clock24h = it) },
+    bool("clockShowSeconds", "Display", "Clock seconds", { it.clockShowSeconds }) { copy(clockShowSeconds = it) },
+    bool("clockLeadingZero", "Display", "Clock leading zero", { it.clockLeadingZero }) { copy(clockLeadingZero = it) },
+    bool("clockBold", "Display", "Bold clock", { it.clockBold }) { copy(clockBold = it) },
+    choice<ClockFont>("clockFont", "Display", "Clock font", { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+        { it.clockFont }) { copy(clockFont = it) },
+    Spec("clockColorRgb", "Display", "Clock colour (hex RRGGBB, blank = theme)", "text",
+        get = { s -> s.clockColorRgb?.let { "%06X".format(it) }.orEmpty() },
+        set = { s, v ->
+            val hex = v.trim().removePrefix("#")
+            s.copy(clockColorRgb = if (hex.isEmpty()) null else hex.takeIf { it.length == 6 }?.toIntOrNull(16)
+                ?: throw IllegalArgumentException("Clock colour must be a hex value RRGGBB"))
+        }),
+    bool("clockShowGlucose", "Display", "Glucose on clock", { it.clockShowGlucose }) { copy(clockShowGlucose = it) },
+    bool("showPageIndicators", "Display", "Page dots", { it.showPageIndicators }) { copy(showPageIndicators = it) },
+    bool("animationsEnabled", "Display", "Animations", { it.animationsEnabled }) { copy(animationsEnabled = it) },
+
+    choice<GlucoseUnit>("units", "Glucose", "Units", { if (it == GlucoseUnit.MMOL) "mmol/L" else "mg/dL" }, { it.units }) { copy(units = it) },
+    threshold("urgentLowMgDl", "Urgent low", { it.urgentLowMgDl }) { copy(urgentLowMgDl = it) },
+    threshold("lowMgDl", "Low", { it.lowMgDl }) { copy(lowMgDl = it) },
+    threshold("highMgDl", "High", { it.highMgDl }) { copy(highMgDl = it) },
+    Spec("lluPatientId", "Glucose", "Patient ID (blank = first connection)", "text",
+        get = { it.lluPatientId }, set = { s, v -> s.copy(lluPatientId = v.trim()) }),
+    number("staleMinutes", "Glucose", "Stale after", "min", { it.staleMinutes }) { copy(staleMinutes = it) },
+    number("hysteresisMgDl", "Glucose", "Hysteresis", "mg/dL", { it.hysteresisMgDl }) { copy(hysteresisMgDl = it) },
+    number("pollIntervalSeconds", "Glucose", "Check every", "sec", { it.pollIntervalSeconds }) { copy(pollIntervalSeconds = it) },
+    number("historyRetentionDays", "Glucose", "Keep history", "days", { it.historyRetentionDays }) { copy(historyRetentionDays = it) },
+
+    bool("alarmEnabled", "Alarms", "Glucose alarms", { it.alarmEnabled }) { copy(alarmEnabled = it) },
+    bool("dataLossNotifications", "Alarms", "Notify when data stops", { it.dataLossNotifications }) { copy(dataLossNotifications = it) },
+    Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
+        options = { s, paired ->
+            listOf(RemoteOption("", "Off (always alarm)")) +
+                (paired.keys + listOfNotNull(s.alarmPhoneBluetooth.takeIf { it.isNotEmpty() }))
+                    .distinct().map { RemoteOption(it, paired[it] ?: it) }
+        },
+        get = { it.alarmPhoneBluetooth }, set = { s, v -> s.copy(alarmPhoneBluetooth = v.trim()) }),
+    number("alarmPhoneCheckMinutes", "Alarms", "Check phone every", "min", { it.alarmPhoneCheckMinutes }) { copy(alarmPhoneCheckMinutes = it) },
+    number("alarmVolumePercent", "Alarms", "Alarm volume", "%", { it.alarmVolumePercent }) { copy(alarmVolumePercent = it) },
+    number("alarmBrightnessPercent", "Alarms", "Alarm screen brightness", "%", { it.alarmBrightnessPercent }) { copy(alarmBrightnessPercent = it) },
+    number("alarmSnoozeMinutes", "Alarms", "Snooze", "min", { it.alarmSnoozeMinutes }) { copy(alarmSnoozeMinutes = it) },
+    number("alarmRepeatMinutes", "Alarms", "Repeat every (0 = loop)", "min", { it.alarmRepeatMinutes }) { copy(alarmRepeatMinutes = it) },
+
+    bool("panelClock", "Screens", "Clock screen", { Panel.CLOCK in it.enabledPanels }) {
+        copy(enabledPanels = if (it) enabledPanels + Panel.CLOCK else enabledPanels - Panel.CLOCK)
+    },
+    bool("panelGlucose", "Screens", "Glucose screen", { Panel.GLUCOSE in it.enabledPanels }) {
+        copy(enabledPanels = if (it) enabledPanels + Panel.GLUCOSE else enabledPanels - Panel.GLUCOSE)
+    },
+    Spec("defaultPanel", "Screens", "Start on", "choice",
+        options = { _, _ -> Panel.entries.filter { it != Panel.DECK }.map { RemoteOption(it.name, panelLabel(it)) } },
+        get = { it.defaultPanel.name },
+        set = { s, v -> s.copy(defaultPanel = Panel.entries.firstOrNull { it.name == v && it != Panel.DECK }
+            ?: throw IllegalArgumentException("Unknown start screen")) }),
+    Spec("panelOrder", "Screens", "Order", "choice",
+        options = { _, _ -> PANEL_ORDERS.map { o -> RemoteOption(o.joinToString(",") { it.name }, o.joinToString(" · ", transform = ::panelLabel)) } },
+        get = { s -> s.panelOrder.joinToString(",") { it.name } },
+        set = { s, v -> s.copy(panelOrder = PANEL_ORDERS.firstOrNull { o -> o.joinToString(",") { it.name } == v }
+            ?: throw IllegalArgumentException("Unknown screen order")) }),
+    bool("startOnLastPanel", "Screens", "Reopen last screen", { it.startOnLastPanel }) { copy(startOnLastPanel = it) },
+    number("autoReturnMinutes", "Screens", "Return to start after (0 = off)", "min", { it.autoReturnMinutes }) { copy(autoReturnMinutes = it) },
+
+    bool("webEnabled", "Connections", "Web dashboard", { it.webEnabled }) { copy(webEnabled = it) },
+    number("webPort", "Connections", "Web dashboard port", "", { it.webPort }) { copy(webPort = it) },
+    Spec("haBaseUrl", "Connections", "Home Assistant URL", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
+    bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },
+)
+
+/** Every companion-editable setting with its current value. [pairedPhones] maps Bluetooth address to name. */
+internal fun remoteFields(s: Settings, pairedPhones: Map<String, String>): List<RemoteField> = specs.map {
+    RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), it.options(s, pairedPhones))
+}
+
+/**
+ * Applies edits by key, all or nothing. Unknown keys are rejected; the result passes the same
+ * validation as the settings screen. Units apply before thresholds, so "units + new low" reads the low in the new unit.
+ */
+internal fun applyRemoteEdits(current: Settings, edits: Map<String, String>): Result<Settings> = runCatching {
+    edits.keys.firstOrNull { key -> specs.none { it.key == key } }?.let { throw IllegalArgumentException("Unknown setting $it") }
+    var s = current
+    for (spec in specs) edits[spec.key]?.let { s = spec.set(s, it) }
+    if (s.webEnabled && s.webToken.isEmpty()) s = s.copy(webToken = com.homedeck.web.newAccessCode())
+    s.validationError()?.let { throw IllegalArgumentException(it) }
+    s
+}

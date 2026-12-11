@@ -5,11 +5,12 @@ mod keys;
 mod media;
 mod pairing;
 mod server;
+mod show_settings;
 mod updater;
 
 use buttons::{Action, Button, COLORS};
 use pairing::Pairing;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -45,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         buttons: Arc::new(RwLock::new(buttons::load())),
         show_ip: Arc::new(Mutex::new(None)),
         last_seen: Arc::new(Mutex::new(None)),
+        settings: Default::default(),
     };
 
     let ui = AppWindow::new()?;
@@ -66,6 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     pairing_controls(&ui, &shared, ip, &pairing.fingerprint);
     button_editor(&ui, &shared);
     update_controls(&ui, &shared);
+    show_settings_controls(&ui, &shared);
 
     // Connection status: the Show checks in every few seconds while it is paired.
     let weak = ui.as_weak();
@@ -122,6 +125,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }));
 
     if let Some(dir) = snapshot_dir {
+        // A sample of what the Show reports, so the Echo Show tab has something to draw.
+        let sample = r#"{"fields":[
+            {"key":"themeMode","section":"Display","label":"Theme","type":"choice","value":"AUTO","options":[{"value":"AUTO","label":"Auto (quiet hours)"},{"value":"DAY","label":"Always day"}]},
+            {"key":"dayBrightnessPercent","section":"Display","label":"Day brightness","type":"number","value":"100","unit":"%"},
+            {"key":"clock24h","section":"Display","label":"24-hour clock","type":"bool","value":"true"},
+            {"key":"clockColorRgb","section":"Display","label":"Clock colour (hex RRGGBB, blank = theme)","type":"text","value":""},
+            {"key":"lowMgDl","section":"Glucose","label":"Low","type":"text","value":"3.9","unit":"mmol/L"},
+            {"key":"alarmEnabled","section":"Alarms","label":"Glucose alarms","type":"bool","value":"true"}]}"#;
+        shared.settings.lock().unwrap().report(serde_json::from_str(sample)?);
         return snapshots(&ui, std::path::Path::new(&dir));
     }
     if !std::env::args().any(|a| a == "--minimized") {
@@ -331,6 +343,117 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     });
 }
 
+/// The Echo Show tab: a form built from the fields the Show reports. Edits collect here
+/// until Apply, then wait in the server for the Show to collect and acknowledge them.
+fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    let rows: Rc<VecModel<FieldRow>> = Rc::new(VecModel::default());
+    ui.set_show_fields(ModelRc::from(rows.clone()));
+    let drafts: Rc<RefCell<BTreeMap<String, String>>> = Rc::default();
+    // Fields as last drawn, so edits can be compared with the Show's value.
+    let drawn: Rc<RefCell<Vec<show_settings::Field>>> = Rc::default();
+
+    let redraw = {
+        let (rows, drawn, store) = (rows.clone(), drawn.clone(), shared.settings.clone());
+        Rc::new(move || {
+            let fields = store.lock().unwrap().fields.clone();
+            rows.set_vec(
+                fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| FieldRow {
+                        section: f.section.as_str().into(),
+                        header: i == 0 || fields[i - 1].section != f.section,
+                        label: f.label.as_str().into(),
+                        kind: f.kind.as_str().into(),
+                        value: f.value.as_str().into(),
+                        unit: f.unit.as_str().into(),
+                        options: ModelRc::new(VecModel::from(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
+                        option_index: f.options.iter().position(|o| o.value == f.value).map_or(-1, |p| p as i32),
+                        changed: false,
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            *drawn.borrow_mut() = fields;
+        })
+    };
+
+    // Records one edit; setting a field back to the Show's value drops it.
+    let edit = {
+        let (rows, drawn, drafts, weak) = (rows.clone(), drawn.clone(), drafts.clone(), ui.as_weak());
+        Rc::new(move |i: usize, value: String| {
+            let Some(field) = drawn.borrow().get(i).cloned() else { return };
+            let changed = value != field.value;
+            if changed {
+                drafts.borrow_mut().insert(field.key.clone(), value.clone());
+            } else {
+                drafts.borrow_mut().remove(&field.key);
+            }
+            if let Some(mut row) = rows.row_data(i) {
+                row.value = value.into();
+                row.changed = changed;
+                row.option_index = field.options.iter().position(|o| o.value == row.value.as_str()).map_or(-1, |p| p as i32);
+                rows.set_row_data(i, row);
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.set_draft_count(drafts.borrow().len() as i32);
+            }
+        })
+    };
+    let e = edit.clone();
+    ui.on_field_edited(move |i, value| e(i as usize, value.to_string()));
+    let (e, drawn2) = (edit.clone(), drawn.clone());
+    ui.on_field_chosen(move |i, choice| {
+        let value = drawn2.borrow().get(i as usize).and_then(|f| f.options.get(choice as usize)).map(|o| o.value.clone());
+        if let Some(value) = value {
+            e(i as usize, value);
+        }
+    });
+
+    let (weak, drafts2, store) = (ui.as_weak(), drafts.clone(), shared.settings.clone());
+    ui.on_apply_show_settings(move || {
+        let edits = std::mem::take(&mut *drafts2.borrow_mut());
+        store.lock().unwrap().submit(edits);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_draft_count(0);
+            ui.set_show_settings_status("Sending to the Echo Show…".into());
+        }
+    });
+    let (weak, drafts2, r) = (ui.as_weak(), drafts.clone(), redraw.clone());
+    ui.on_discard_show_settings(move || {
+        drafts2.borrow_mut().clear();
+        r();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_draft_count(0);
+        }
+    });
+
+    // Redraws when the Show reports something new, unless that would throw away edits in progress.
+    let (weak, store) = (ui.as_weak(), shared.settings.clone());
+    let mut seen = 0;
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let (revision, waiting, outcome) = {
+            let s = store.lock().unwrap();
+            (s.revision, s.waiting(), s.outcome.clone())
+        };
+        if revision != seen && drafts.borrow().is_empty() && !waiting {
+            seen = revision;
+            redraw();
+        }
+        let status = match (waiting, outcome.as_deref()) {
+            (true, _) => "Sending to the Echo Show…".to_string(),
+            (false, Some("")) => "Saved on the Echo Show.".to_string(),
+            (false, Some(reason)) => format!("The Echo Show did not save that: {reason}"),
+            (false, None) => String::new(),
+        };
+        ui.set_show_settings_status(status.into());
+    });
+    std::mem::forget(timer); // lives for the whole run
+}
+
 /// The Settings tab's update rows. Checks at start and every 6 hours; installs only on request.
 fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let release: Arc<Mutex<Option<updater::Release>>> = Arc::new(Mutex::new(None));
@@ -457,10 +580,11 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
         ("button-editor", Box::new(|ui: &AppWindow| {
             ui.invoke_edit_button(0);
         })),
-        ("settings", Box::new(|ui: &AppWindow| {
+        ("show-settings", Box::new(|ui: &AppWindow| {
             ui.set_editing(false);
             ui.set_tab(2);
         })),
+        ("companion", Box::new(|ui: &AppWindow| ui.set_tab(3))),
     ];
     let (weak, dir) = (ui.as_weak(), dir.to_path_buf());
     let step = std::cell::Cell::new(0usize);

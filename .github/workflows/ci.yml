@@ -28,3 +28,16 @@ jobs:
           name: homedeck-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  companion:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: companion
+      - run: cargo test --release
+      - run: cargo build --release

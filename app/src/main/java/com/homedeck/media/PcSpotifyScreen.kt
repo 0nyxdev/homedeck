@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -85,6 +89,38 @@ internal class PcMediaState(private val client: PcSpotifyClient) {
     var art by mutableStateOf<ImageBitmap?>(null)
         private set
     private var artId = ""
+    var buttons by mutableStateOf<List<PcButton>>(emptyList())
+        private set
+    /** Id of the button running now, so it shows feedback and is not pressed twice. */
+    var pressing by mutableStateOf<String?>(null)
+        private set
+    var buttonError by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun refreshButtons() {
+        buttons = try {
+            client.buttons()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+    }
+
+    suspend fun press(button: PcButton) {
+        if (pressing != null) return
+        pressing = button.id
+        buttonError = null
+        try {
+            client.press(button.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            buttonError = "${button.label} did not run on the PC. ${e.message.orEmpty()}".trim()
+        } finally {
+            pressing = null
+        }
+    }
 
     suspend fun refresh() = requests.withLock { refreshPlayback() }
 
@@ -311,6 +347,8 @@ private fun ClockTransportButton(
 internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val playback = state.playback?.takeIf { it.available }
+    LaunchedEffect(state) { state.refreshButtons() }
+    val compact = state.buttons.isNotEmpty()
     Column(
         modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -331,15 +369,17 @@ internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: 
             }
         }
         val panel = RoundedCornerShape(24.dp)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
-            Modifier.weight(1f).fillMaxWidth()
+            Modifier.weight(1f).fillMaxHeight()
                 .background(p.text.copy(alpha = 0.05f), panel)
                 .border(1.dp, p.text.copy(alpha = 0.12f), panel)
-                .padding(horizontal = 32.dp, vertical = 22.dp),
+                .padding(horizontal = if (compact) 22.dp else 32.dp, vertical = 22.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (playback != null) state.art?.let {
+          Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 18.dp else 28.dp),
+              verticalAlignment = Alignment.CenterVertically) {
+            if (playback != null && !compact) state.art?.let {
                 Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
                     modifier = Modifier.size(220.dp).clip(RoundedCornerShape(18.dp)))
             }
@@ -347,11 +387,16 @@ internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: 
                 if (playback == null) {
                     Text(state.message, color = p.text, fontSize = 21.sp)
                 } else {
+                    if (compact) state.art?.let {
+                        Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(14.dp)))
+                    }
                     Text(playback.title.ifBlank { "Now playing" }, color = p.text,
-                        fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = if (compact) 26.sp else 42.sp, lineHeight = if (compact) 30.sp else 46.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (playback.artist.isNotBlank()) {
-                        Text(playback.artist, color = p.muted, fontSize = 22.sp,
+                        Text(playback.artist, color = p.muted, fontSize = if (compact) 17.sp else 22.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     TransportRow(state, playback)
@@ -362,6 +407,40 @@ internal fun PcSpotifyScreen(state: PcMediaState, onBack: () -> Unit, modifier: 
             }
           }
         }
+        if (compact) PcButtonGrid(state, Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+}
+
+@Composable
+private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.buttons, key = { it.id }) { button ->
+                val tint = runCatching { Color(android.graphics.Color.parseColor(button.color)) }
+                    .getOrDefault(p.text.copy(alpha = .12f))
+                val shape = RoundedCornerShape(18.dp)
+                Column(
+                    Modifier.heightIn(min = 76.dp).clip(shape)
+                        .background(tint.copy(alpha = if (state.pressing == button.id) .55f else .28f))
+                        .border(1.dp, tint.copy(alpha = .6f), shape)
+                        .clickable(enabled = state.pressing == null, role = Role.Button,
+                            onClick = { scope.launch { state.press(button) } })
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(button.label, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (button.caption.isNotBlank()) {
+                        Text(button.caption, color = p.muted, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+        state.buttonError?.let { Text(it, color = p.chartHigh, fontSize = 15.sp) }
     }
 }
 

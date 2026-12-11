@@ -566,7 +566,7 @@ private enum class Confirm(val title: String, val body: String) {
 }
 
 /** Panel orders offered by the order control, cycled in turn. */
-private val PANEL_ORDERS: List<List<Panel>> = listOf(
+internal val PANEL_ORDERS: List<List<Panel>> = listOf(
     listOf(Panel.CLOCK, Panel.GLUCOSE, Panel.DECK),
     listOf(Panel.CLOCK, Panel.DECK, Panel.GLUCOSE),
     listOf(Panel.GLUCOSE, Panel.CLOCK, Panel.DECK),
@@ -575,13 +575,13 @@ private val PANEL_ORDERS: List<List<Panel>> = listOf(
     listOf(Panel.DECK, Panel.GLUCOSE, Panel.CLOCK),
 )
 
-private fun themeLabel(t: ThemeMode) = when (t) {
+internal fun themeLabel(t: ThemeMode) = when (t) {
     ThemeMode.AUTO -> "Auto (quiet hours)"
     ThemeMode.DAY -> "Always day"
     ThemeMode.NIGHT -> "Always night"
 }
 
-private fun panelLabel(p: Panel) = when (p) {
+internal fun panelLabel(p: Panel) = when (p) {
     Panel.CLOCK -> "Clock"
     Panel.GLUCOSE -> "Glucose"
     Panel.DECK -> "Deck"

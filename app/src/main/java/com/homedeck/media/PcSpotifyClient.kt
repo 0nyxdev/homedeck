@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -50,6 +51,25 @@ internal data class PcPlayback(
     val artId: String = "",
 )
 
+/** A custom button provisioned in the companion. The Show never sees what it does, only its caption. */
+@Serializable
+internal data class PcButton(val id: String, val label: String, val color: String = "", val caption: String = "")
+
+/** What the Show posts to the companion: its editable settings, and how the last edits went. */
+@Serializable
+internal data class SettingsReport(
+    val fields: List<com.homedeck.settings.RemoteField>,
+    val applied: Long = 0,
+    val error: String? = null,
+)
+
+/** Edits waiting in the companion; id 0 means none. */
+@Serializable
+internal data class SettingsEdits(val id: Long = 0, val edits: Map<String, String> = emptyMap())
+
+@Serializable
+private class PcError(val error: String = "")
+
 internal enum class PcMediaAction(val path: String) {
     Previous("previous"), Toggle("toggle"), Next("next"),
 }
@@ -77,12 +97,31 @@ internal class PcSpotifyClient(private val pairing: PcSpotifyPairing) {
         .callTimeout(4, TimeUnit.SECONDS)
         .build()
 
-    suspend fun playback(): PcPlayback = withContext(Dispatchers.IO) {
-        http.newCall(request().get().build()).execute().use { response ->
+    suspend fun playback(): PcPlayback = getJson(request().get().build())
+
+    suspend fun buttons(): List<PcButton> = getJson(authorized(pairing.url.resolve("v1/buttons")!!).get().build())
+
+    suspend fun press(id: String) = withContext(Dispatchers.IO) {
+        val url = pairing.url.newBuilder().addPathSegments("v1/buttons").addPathSegment(id).build()
+        http.newCall(authorized(url).post(ByteArray(0).toRequestBody()).build()).execute().use {
+            if (it.isSuccessful) return@use
+            val reason = runCatching { json.decodeFromString<PcError>(it.peekBody(1_024).string()).error }.getOrNull()
+            throw IOException(reason?.take(120)?.ifBlank { null } ?: "The PC could not run that button.")
+        }
+    }
+
+    suspend fun syncSettings(report: SettingsReport): SettingsEdits = getJson(
+        authorized(pairing.url.resolve("v1/settings")!!)
+            .post(json.encodeToString(SettingsReport.serializer(), report).toRequestBody("application/json".toMediaType()))
+            .build(),
+    )
+
+    private suspend inline fun <reified T> getJson(request: Request): T = withContext(Dispatchers.IO) {
+        http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("PC did not accept the request")
-            val body = response.peekBody(16_385).string()
-            if (body.length > 16_384) throw IOException("PC response is too large")
-            json.decodeFromString<PcPlayback>(body)
+            val body = response.peekBody(65_537).string()
+            if (body.length > 65_536) throw IOException("PC response is too large")
+            json.decodeFromString<T>(body)
         }
     }
 
@@ -110,6 +149,8 @@ internal class PcSpotifyClient(private val pairing: PcSpotifyPairing) {
         val url = pairing.url.newBuilder().addPathSegments("v1/media")
         action?.let { url.addPathSegment(it.path) }
         if (art) url.addPathSegment("art")
-        return Request.Builder().url(url.build()).header("Authorization", "Bearer ${pairing.token}")
+        return authorized(url.build())
     }
+
+    private fun authorized(url: HttpUrl) = Request.Builder().url(url).header("Authorization", "Bearer ${pairing.token}")
 }

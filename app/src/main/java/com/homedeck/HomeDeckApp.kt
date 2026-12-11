@@ -22,7 +22,13 @@ import com.homedeck.glucose.monitoringIssue
 import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
+import com.homedeck.settings.applyRemoteEdits
 import com.homedeck.settings.exportJson
+import com.homedeck.settings.remoteFields
+import com.homedeck.media.PcSpotifyClient
+import com.homedeck.media.PcSpotifyPairing
+import com.homedeck.media.SettingsReport
+import com.homedeck.alarm.pairedDevices
 import com.homedeck.settings.importJson
 import com.homedeck.web.WebApi
 import com.homedeck.web.WebDeps
@@ -37,6 +43,7 @@ import com.homedeck.alarm.alarmsActive
 import com.homedeck.alarm.phoneAway
 import com.homedeck.alarm.phoneInRange
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -46,6 +53,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+private const val SETTINGS_SYNC_MS = 5_000L
 
 /** Application-level wiring. Plain lazy singletons, no DI container. */
 open class HomeDeckApp : Application() {
@@ -80,6 +89,39 @@ open class HomeDeckApp : Application() {
         watchPhonePresence()
         bridgeGlucoseToAlarms()
         runWebDashboard()
+        syncCompanionSettings()
+    }
+
+    /**
+     * While a PC companion is paired, reports the editable settings to it every few seconds and applies
+     * any edits made there. The Show calls out, so the PC never needs a route into the device's network.
+     */
+    private fun syncCompanionSettings() {
+        scope.launch {
+            settingsRepo.pcSpotifyPairing.distinctUntilChanged().collectLatest { code ->
+                val client = PcSpotifyClient(code?.let(PcSpotifyPairing::parse) ?: return@collectLatest)
+                var applied = 0L
+                var error: String? = null
+                while (true) {
+                    val reply = try {
+                        val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@HomeDeckApp))
+                        client.syncSettings(SettingsReport(fields, applied, error))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (reply != null && reply.id != 0L && reply.id != applied) {
+                        val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
+                        result.getOrNull()?.let { settingsRepo.save(it) }
+                        applied = reply.id
+                        error = result.exceptionOrNull()?.message ?: ""
+                        continue // report the outcome straight away
+                    }
+                    delay(SETTINGS_SYNC_MS)
+                }
+            }
+        }
     }
 
     /** Starts, restarts or stops the LAN dashboard whenever its settings change. */

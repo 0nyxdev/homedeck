@@ -185,12 +185,33 @@ pub fn run(action: &Action) -> Result<(), String> {
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         }
+        Action::Hotkey { keys } if matches!(keys.as_str(), "volumeup" | "volumedown" | "volumemute") => volume(keys),
         Action::Hotkey { keys } => keys::send(&keys::parse(keys)?),
         Action::Lock => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| e.to_string()),
         Action::Sleep => {
             let ok = unsafe { windows::Win32::System::Power::SetSuspendState(false, false, false) };
             if ok { Ok(()) } else { Err("Windows refused to sleep".into()) }
         }
+    }
+}
+
+/// Volume through Core Audio rather than media keys, so it works even when Windows
+/// refuses synthetic input (locked or disconnected session).
+fn volume(keys: &str) -> Result<(), String> {
+    use windows::Win32::Media::Audio::{eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    let none = std::ptr::null();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let speaker = devices.GetDefaultAudioEndpoint(eRender, eConsole).map_err(|_| "No speakers or headphones are connected.")?;
+        let endpoint: IAudioEndpointVolume = speaker.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())?;
+        match keys {
+            "volumeup" => endpoint.VolumeStepUp(none),
+            "volumedown" => endpoint.VolumeStepDown(none),
+            _ => endpoint.SetMute(!endpoint.GetMute().map_err(|e| e.to_string())?.as_bool(), none),
+        }
+        .map_err(|e| e.to_string())
     }
 }
 

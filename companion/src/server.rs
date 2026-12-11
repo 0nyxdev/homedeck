@@ -4,7 +4,8 @@
 //! GET  /v1/media/art             -> album art bytes (404 when none)
 //! POST /v1/media/{toggle|previous|next}
 //! GET  /v1/buttons               -> [{id, label, color, caption}]
-//! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 failed)
+//! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 {error})
+//! POST /v1/settings              -> Show reports its settings; replies with edits to apply
 
 use crate::buttons::{self, Button};
 use crate::media::{Media, Playback};
@@ -22,6 +23,7 @@ pub struct Shared {
     pub show_ip: Arc<Mutex<Option<IpAddr>>>,
     /// When the Show last made an authorised request.
     pub last_seen: Arc<Mutex<Option<std::time::Instant>>>,
+    pub settings: Arc<Mutex<crate::show_settings::ShowSettings>>,
 }
 
 /// What a route needs from the PC; a trait so routing is testable without Windows media.
@@ -65,8 +67,12 @@ impl Reply {
 }
 
 /// Routes one authorised request.
-pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str) -> Reply {
+pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[u8]) -> Reply {
     match (method, path) {
+        (Method::Post, "/v1/settings") => match serde_json::from_slice(body) {
+            Ok(report) => Reply::json(&shared.settings.lock().unwrap().report(report)),
+            Err(_) => Reply::empty(400),
+        },
         (Method::Get, "/v1/media") => Reply::json(&pc.playback()),
         (Method::Get, "/v1/media/art") => match pc.art() {
             Some((body, content_type)) => Reply { status: 200, body, content_type },
@@ -83,7 +89,7 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str) -> Reply
             match button.map(|b| pc.run(&b)) {
                 None => Reply::empty(404),
                 Some(Ok(())) => Reply::empty(204),
-                Some(Err(_)) => Reply::empty(500),
+                Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
             }
         }
         _ => Reply::empty(404),
@@ -113,14 +119,16 @@ pub fn spawn(ip: IpAddr, pairing: &Pairing, shared: Shared) -> std::io::Result<(
         // WinRT media objects live on this thread, so the UI thread never blocks on them.
         let Ok(media) = Media::new() else { return };
         let pc = Windows(media);
-        for request in server.incoming_requests() {
+        for mut request in server.incoming_requests() {
             let header = request.headers().iter().find(|h| h.field.equiv("Authorization")).map(|h| h.value.as_str().to_string());
             let reply = if authorized(header.as_deref(), &shared.token.read().unwrap()) {
                 if let Some(addr) = request.remote_addr() {
                     *shared.show_ip.lock().unwrap() = Some(addr.ip());
                 }
                 *shared.last_seen.lock().unwrap() = Some(std::time::Instant::now());
-                route(&pc, &shared, request.method(), request.url())
+                let mut body = Vec::new();
+                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(request.as_reader(), 256 * 1024), &mut body);
+                route(&pc, &shared, request.method(), request.url(), &body)
             } else {
                 Reply::empty(401)
             };
@@ -174,6 +182,7 @@ mod tests {
             buttons: Arc::new(RwLock::new(defaults())),
             show_ip: Arc::new(Mutex::new(None)),
             last_seen: Arc::new(Mutex::new(None)),
+            settings: Default::default(),
         }
     }
 
@@ -188,31 +197,46 @@ mod tests {
     #[test]
     fn media_routes() {
         let (pc, s) = (Fake::default(), shared());
-        let r = route(&pc, &s, &Method::Get, "/v1/media");
+        let r = route(&pc, &s, &Method::Get, "/v1/media", b"");
         assert_eq!(r.status, 200);
         assert!(String::from_utf8(r.body).unwrap().contains("\"title\":\"Song\""));
-        assert_eq!(route(&pc, &s, &Method::Get, "/v1/media/art").status, 404);
-        assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/next").status, 204);
-        assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/rewind").status, 404);
+        assert_eq!(route(&pc, &s, &Method::Get, "/v1/media/art", b"").status, 404);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/next", b"").status, 204);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/rewind", b"").status, 404);
         assert_eq!(*pc.media.borrow(), vec!["next"]);
         let refused = Fake { fail: true, ..Default::default() };
-        assert_eq!(route(&refused, &s, &Method::Post, "/v1/media/toggle").status, 409);
+        assert_eq!(route(&refused, &s, &Method::Post, "/v1/media/toggle", b"").status, 409);
     }
 
     #[test]
     fn button_routes() {
         let (pc, s) = (Fake::default(), shared());
-        let r = route(&pc, &s, &Method::Get, "/v1/buttons");
+        let r = route(&pc, &s, &Method::Get, "/v1/buttons", b"");
         let list: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
         assert_eq!(list.as_array().unwrap().len(), 4);
         assert_eq!(list[0]["label"], "Volume down");
         assert!(list[0].get("action").is_none());
-        assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/mute").status, 204);
-        assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/nope").status, 404);
-        assert_eq!(route(&pc, &s, &Method::Get, "/v1/buttons/mute").status, 404);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/mute", b"").status, 204);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/nope", b"").status, 404);
+        assert_eq!(route(&pc, &s, &Method::Get, "/v1/buttons/mute", b"").status, 404);
         assert_eq!(*pc.ran.borrow(), vec!["mute"]);
         s.buttons.write().unwrap().push(Button { id: "b1".into(), label: "x".into(), color: "#000000".into(), action: Action::Lock });
         let failing = Fake { fail: true, ..Default::default() };
-        assert_eq!(route(&failing, &s, &Method::Post, "/v1/buttons/b1").status, 500);
+        let r = route(&failing, &s, &Method::Post, "/v1/buttons/b1", b"");
+        assert_eq!(r.status, 500);
+        assert_eq!(r.body, br#"{"error":"no"}"#);
+    }
+
+    #[test]
+    fn settings_reports_get_pending_edits() {
+        let pc = Fake::default();
+        let s = shared();
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/settings", b"not json").status, 400);
+        s.settings.lock().unwrap().submit([("clock24h".to_string(), "false".to_string())].into());
+        let r = route(&pc, &s, &Method::Post, "/v1/settings", br#"{"fields":[]}"#);
+        assert_eq!(r.status, 200);
+        let reply: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert!(reply["id"].as_u64().unwrap() > 0);
+        assert_eq!(reply["edits"]["clock24h"], "false");
     }
 }
