@@ -305,6 +305,9 @@ export component AppWindow inherits Window {
 
     // Companion settings and updates
     in-out property <bool> autostart;
+    in-out property <bool> close-to-tray: true;
+    in-out property <bool> start-in-tray;
+    callback pref-toggled(string, bool);
     in property <string> companion-version;
     in property <string> show-version;
     in property <string> latest-version;
@@ -1034,10 +1037,28 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         SettingRow {
                             title: "Start with Windows";
-                            description: "Closing the window keeps HomeDeck running in the tray. Right-click the tray icon to quit.";
+                            description: "Starts quietly in the tray when you sign in.";
                             Switch {
                                 checked <=> root.autostart;
                                 toggled => { root.autostart-toggled(self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            divider: true;
+                            title: "Close to tray";
+                            description: root.close-to-tray ? "Closing the window keeps HomeDeck running, so the Echo Show stays connected. Right-click the tray icon to quit." : "Closing the window quits HomeDeck. The Echo Show loses its PC controls until you open it again.";
+                            Switch {
+                                checked <=> root.close-to-tray;
+                                toggled => { root.pref-toggled("CloseToTray", self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            divider: true;
+                            title: "Start in tray";
+                            description: "Opening HomeDeck starts it in the tray without showing this window. Double-click the tray icon to open it.";
+                            Switch {
+                                checked <=> root.start-in-tray;
+                                toggled => { root.pref-toggled("StartInTray", self.checked); }
                             }
                         }
                     }

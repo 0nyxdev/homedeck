@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
 
 slint::include_modules!();
 
@@ -59,6 +59,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_app_icon(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(icon.as_raw(), 64, 64)));
     ui.set_address(format!("{ip}:{}", pairing::PORT).into());
     ui.set_autostart(autostart_enabled());
+    ui.set_close_to_tray(pref("CloseToTray", true));
+    ui.set_start_in_tray(pref("StartInTray", false));
+    let weak = ui.as_weak();
+    ui.on_pref_toggled(move |name, on| {
+        if set_pref(&name, on).is_err() {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_toast("Could not save that setting.".into());
+            }
+        }
+    });
     ui.set_companion_version(updater::VERSION.into());
     ui.set_latest_version("Not checked yet".into());
     if snapshot_dir.is_some() {
@@ -83,8 +93,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // Closing the window hides it; the tray icon reopens it or quits.
-    ui.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
+    // Closing the window hides it to the tray, or quits if that option is off.
+    let weak = ui.as_weak();
+    ui.window().on_close_requested(move || {
+        if weak.upgrade().is_some_and(|ui| !ui.get_close_to_tray()) {
+            let _ = slint::quit_event_loop();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
     let open = MenuItem::new("Open HomeDeck Companion", true, None);
     let quit = MenuItem::new("Quit", true, None);
     let menu = Menu::new();
@@ -131,17 +147,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = slint::quit_event_loop();
             });
         } else if event.id == open_id {
-            on_ui(&weak, |ui| {
-                let _ = ui.show();
-            });
+            on_ui(&weak, |ui| bring_forward(&ui));
         }
     }));
     let weak = ui.as_weak();
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
-        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-            on_ui(&weak, |ui| {
-                let _ = ui.show();
-            });
+        if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
+            on_ui(&weak, |ui| bring_forward(&ui));
         }
     }));
 
@@ -159,7 +171,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shared.settings.lock().unwrap().report(serde_json::from_str(sample)?);
         return snapshots(&ui, std::path::Path::new(&dir));
     }
-    if !std::env::args().any(|a| a == "--minimized") {
+    if !std::env::args().any(|a| a == "--minimized") && !ui.get_start_in_tray() {
         ui.show()?;
     }
     slint::run_event_loop_until_quit()?;
@@ -179,9 +191,7 @@ fn single_instance(weak: slint::Weak<AppWindow>) -> bool {
             let handle = event.0 as usize;
             std::thread::spawn(move || {
                 while unsafe { WaitForSingleObject(HANDLE(handle as *mut _), INFINITE) } == WAIT_OBJECT_0 {
-                    on_ui(&weak, |ui| {
-                        let _ = ui.show();
-                    });
+                    on_ui(&weak, |ui| bring_forward(&ui));
                 }
             });
             return true;
@@ -189,6 +199,9 @@ fn single_instance(weak: slint::Weak<AppWindow>) -> bool {
         if !updated {
             // A login-time start stays quiet; anything else brings the running window forward.
             if !std::env::args().any(|a| a == "--minimized") {
+                // This copy was just launched by the user, so it may hand them the foreground.
+                use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+                let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
                 let _ = unsafe { SetEvent(event) };
             }
             return false;
@@ -804,6 +817,43 @@ fn app_icon(size: u32) -> image::RgbaImage {
 fn tray_icon_image() -> Icon {
     let rgba = app_icon(32);
     Icon::from_rgba(rgba.into_raw(), 32, 32).expect("valid icon")
+}
+
+/// Shows the window, restores it if minimised and brings it in front of other windows.
+fn bring_forward(ui: &AppWindow) {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let _ = ui.show();
+    unsafe {
+        let Ok(hwnd) = FindWindowW(None, w!("HomeDeck Companion")) else { return };
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != std::process::id() {
+            return;
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        if !SetForegroundWindow(hwnd).as_bool() || GetForegroundWindow() != hwnd {
+            // Windows only hands focus to the app that had the last input; a tapped Alt counts.
+            let _ = keys::send(&[0x12]);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+const PREFS_KEY: &str = r"Software\HomeDeck Companion";
+
+fn pref(name: &str, default: bool) -> bool {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(PREFS_KEY)
+        .and_then(|k| k.get_value::<u32, _>(name))
+        .map_or(default, |v| v != 0)
+}
+
+fn set_pref(name: &str, on: bool) -> std::io::Result<()> {
+    let (key, _) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey(PREFS_KEY)?;
+    key.set_value(name, &(on as u32))
 }
 
 fn autostart_enabled() -> bool {
