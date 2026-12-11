@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,7 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -186,16 +184,11 @@ fun SettingsScreen(
     var webPort by remember(settings) { mutableStateOf(settings.webPort.toString()) }
     var webToken by remember(settings) { mutableStateOf(settings.webToken) }
     var defaultPanel by remember(settings) { mutableStateOf(settings.defaultPanel) }
-    var enabledPanels by remember(settings) { mutableStateOf(settings.enabledPanels) }
-    var panelOrder by remember(settings) { mutableStateOf(settings.panelOrder) }
-    var startLast by remember(settings) { mutableStateOf(settings.startOnLastPanel) }
     var autoReturn by remember(settings) { mutableStateOf(settings.autoReturnMinutes.toString()) }
     var alarmOn by remember(settings) { mutableStateOf(settings.alarmEnabled) }
-    var dataLossNotify by remember(settings) { mutableStateOf(settings.dataLossNotifications) }
     var stale by remember(settings) { mutableStateOf(settings.staleMinutes.toString()) }
     var hysteresis by remember(settings) { mutableStateOf(settings.hysteresisMgDl.toString()) }
     var snooze by remember(settings) { mutableStateOf(settings.alarmSnoozeMinutes.toString()) }
-    var repeat by remember(settings) { mutableStateOf(settings.alarmRepeatMinutes.toString()) }
     var alarmVolume by remember(settings) { mutableStateOf(settings.alarmVolumePercent.toString()) }
     var nightStart by remember(settings) { mutableStateOf(settings.nightDimStartHour.toString()) }
     var nightEnd by remember(settings) { mutableStateOf(settings.nightDimEndHour.toString()) }
@@ -256,12 +249,8 @@ fun SettingsScreen(
             webPort = webPort.toIntOrNull() ?: -1,
             webToken = webToken,
             defaultPanel = defaultPanel,
-            enabledPanels = enabledPanels,
-            panelOrder = panelOrder,
-            startOnLastPanel = startLast,
             autoReturnMinutes = autoReturn.toIntOrNull() ?: -1,
             alarmEnabled = alarmOn,
-            dataLossNotifications = dataLossNotify,
             nightDimStartHour = nightStart.toIntOrNull() ?: -1,
             nightDimEndHour = nightEnd.toIntOrNull() ?: -1,
             nightBrightness = nightBright.toIntOrNull() ?: -1,
@@ -271,7 +260,6 @@ fun SettingsScreen(
             screenTimeoutMinutes = screenTimeout.toIntOrNull() ?: -1,
             blankDuringQuietHours = quietHoursBlank,
             alarmSnoozeMinutes = snooze.toIntOrNull() ?: -1,
-            alarmRepeatMinutes = repeat.toIntOrNull() ?: -1,
             alarmVolumePercent = alarmVolume.toIntOrNull() ?: -1,
         )
     }
@@ -443,7 +431,6 @@ fun SettingsScreen(
                                 ToggleRow("Glucose alarms", alarmOn) { on ->
                                     if (on) alarmOn = true else confirm = Confirm.DISABLE_ALARMS
                                 }
-                                ToggleRow("Notify when data stops", dataLossNotify) { dataLossNotify = it }
                             }
                             Group(
                                 "Only when my phone is in the room",
@@ -460,28 +447,18 @@ fun SettingsScreen(
                                 if (phoneBluetooth.isNotEmpty()) NumberRow("Check every", phoneCheck, "min") { phoneCheck = it }
                                 if (phoneStatus != null && settings.alarmPhoneBluetooth.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
-                            Group("Sound and screen", footer = "Repeat 0 keeps the alarm looping until dismissed.") {
+                            Group("Sound and screen", footer = "The alarm loops until dismissed.") {
                                 NumberRow("Volume", alarmVolume, "%") { alarmVolume = it }
                                 NumberRow("Screen brightness", alarmBright, "%") { alarmBright = it }
                                 NumberRow("Snooze", snooze, "min") { snooze = it }
-                                NumberRow("Repeat every", repeat, "min") { repeat = it }
                             }
                             if (onTestAlarm != null) {
                                 Group(null) { ActionRow("Test alarm", onClick = onTestAlarm) }
                             }
                         }
                         SettingsPage.PANELS -> {
-                            Group("Screens") {
-                                Panel.entries.filter { it != Panel.DECK }.forEach { panel ->
-                                    ToggleRow(panelLabel(panel), panel in enabledPanels) { on ->
-                                        enabledPanels = if (on) enabledPanels + panel else enabledPanels - panel
-                                    }
-                                }
-                            }
                             Group("Navigation", footer = "0 stays on the current screen.") {
-                                ChoiceRow("Start on", defaultPanel, Panel.entries.filter { it != Panel.DECK }, ::panelLabel) { defaultPanel = it }
-                                ChoiceRow("Order", panelOrder, PANEL_ORDERS, { o -> o.joinToString(" · ", transform = ::panelLabel) }) { panelOrder = it }
-                                ToggleRow("Reopen last screen", startLast) { startLast = it }
+                                ChoiceRow("Start on", defaultPanel, Panel.entries, ::panelLabel) { defaultPanel = it }
                                 NumberRow("Return to start after", autoReturn, "min") { autoReturn = it }
                             }
                         }
@@ -568,16 +545,6 @@ private enum class Confirm(val title: String, val body: String) {
     CLEAR_HISTORY("Clear glucose history?", "Stored readings are deleted. Future polling continues."),
 }
 
-/** Panel orders offered by the order control, cycled in turn. */
-internal val PANEL_ORDERS: List<List<Panel>> = listOf(
-    listOf(Panel.CLOCK, Panel.GLUCOSE, Panel.DECK),
-    listOf(Panel.CLOCK, Panel.DECK, Panel.GLUCOSE),
-    listOf(Panel.GLUCOSE, Panel.CLOCK, Panel.DECK),
-    listOf(Panel.GLUCOSE, Panel.DECK, Panel.CLOCK),
-    listOf(Panel.DECK, Panel.CLOCK, Panel.GLUCOSE),
-    listOf(Panel.DECK, Panel.GLUCOSE, Panel.CLOCK),
-)
-
 internal fun themeLabel(t: ThemeMode) = when (t) {
     ThemeMode.AUTO -> "Auto (quiet hours)"
     ThemeMode.DAY -> "Always day"
@@ -593,7 +560,6 @@ internal fun backdropLabel(b: ClockBackdrop) = when (b) {
 internal fun panelLabel(p: Panel) = when (p) {
     Panel.CLOCK -> "Clock"
     Panel.GLUCOSE -> "Glucose"
-    Panel.DECK -> "Deck"
 }
 
 // Grouped-list building blocks: a titled card whose rows are split by hairlines.
@@ -806,16 +772,6 @@ private fun InlineField(
 // Shared with OnboardingScreen.
 
 @Composable
-internal fun Section(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 10.dp),
-    )
-}
-
-@Composable
 internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
@@ -828,18 +784,6 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
         Text(label, modifier = Modifier.padding(end = 8.dp))
         // Tap target is the whole row, so the switch itself takes no separate handler.
         Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
-@Composable
-internal fun CycleRow(label: String, value: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = TouchHeight),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, modifier = Modifier.padding(end = 8.dp))
-        OutlinedButton(onClick = onClick, modifier = Modifier.heightIn(min = TouchHeight)) { Text(value) }
     }
 }
 

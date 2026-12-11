@@ -105,7 +105,6 @@ private val specs: List<Spec> = listOf(
     number("historyRetentionDays", "Glucose", "Keep history", "days", { it.historyRetentionDays }) { copy(historyRetentionDays = it) },
 
     bool("alarmEnabled", "Alarms", "Glucose alarms", { it.alarmEnabled }) { copy(alarmEnabled = it) },
-    bool("dataLossNotifications", "Alarms", "Notify when data stops", { it.dataLossNotifications }) { copy(dataLossNotifications = it) },
     Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
         options = { s, paired ->
             listOf(RemoteOption("", "Off (always alarm)")) +
@@ -117,25 +116,12 @@ private val specs: List<Spec> = listOf(
     number("alarmVolumePercent", "Alarms", "Alarm volume", "%", { it.alarmVolumePercent }) { copy(alarmVolumePercent = it) },
     number("alarmBrightnessPercent", "Alarms", "Alarm screen brightness", "%", { it.alarmBrightnessPercent }) { copy(alarmBrightnessPercent = it) },
     number("alarmSnoozeMinutes", "Alarms", "Snooze", "min", { it.alarmSnoozeMinutes }) { copy(alarmSnoozeMinutes = it) },
-    number("alarmRepeatMinutes", "Alarms", "Repeat every (0 = loop)", "min", { it.alarmRepeatMinutes }) { copy(alarmRepeatMinutes = it) },
 
-    bool("panelClock", "Screens", "Clock screen", { Panel.CLOCK in it.enabledPanels }) {
-        copy(enabledPanels = if (it) enabledPanels + Panel.CLOCK else enabledPanels - Panel.CLOCK)
-    },
-    bool("panelGlucose", "Screens", "Glucose screen", { Panel.GLUCOSE in it.enabledPanels }) {
-        copy(enabledPanels = if (it) enabledPanels + Panel.GLUCOSE else enabledPanels - Panel.GLUCOSE)
-    },
     Spec("defaultPanel", "Screens", "Start on", "choice",
-        options = { _, _ -> Panel.entries.filter { it != Panel.DECK }.map { RemoteOption(it.name, panelLabel(it)) } },
+        options = { _, _ -> Panel.entries.map { RemoteOption(it.name, panelLabel(it)) } },
         get = { it.defaultPanel.name },
-        set = { s, v -> s.copy(defaultPanel = Panel.entries.firstOrNull { it.name == v && it != Panel.DECK }
+        set = { s, v -> s.copy(defaultPanel = Panel.entries.firstOrNull { it.name == v }
             ?: throw IllegalArgumentException("Unknown start screen")) }),
-    Spec("panelOrder", "Screens", "Order", "choice",
-        options = { _, _ -> PANEL_ORDERS.map { o -> RemoteOption(o.joinToString(",") { it.name }, o.joinToString(" · ", transform = ::panelLabel)) } },
-        get = { s -> s.panelOrder.joinToString(",") { it.name } },
-        set = { s, v -> s.copy(panelOrder = PANEL_ORDERS.firstOrNull { o -> o.joinToString(",") { it.name } == v }
-            ?: throw IllegalArgumentException("Unknown screen order")) }),
-    bool("startOnLastPanel", "Screens", "Reopen last screen", { it.startOnLastPanel }) { copy(startOnLastPanel = it) },
     number("autoReturnMinutes", "Screens", "Return to start after (0 = off)", "min", { it.autoReturnMinutes }) { copy(autoReturnMinutes = it) },
 
     bool("webEnabled", "Connections", "Web dashboard", { it.webEnabled }) { copy(webEnabled = it) },

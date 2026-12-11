@@ -10,29 +10,17 @@ import okhttp3.MediaType.Companion.toMediaType
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Failure from a non-Home-Assistant action. [offline] is true when the target could not be reached. */
-class ActionException(message: String, val offline: Boolean = false, cause: Throwable? = null) : Exception(message, cause)
-
-/** True when a failure means the target could not be reached (retry later, do not show as a bad config). */
-val Throwable.isOffline: Boolean
-    get() = when (this) {
-        is HomeAssistantException -> offline
-        is ActionException -> offline
-        else -> false
-    }
+/** Failure from a non-Home-Assistant action. */
+class ActionException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * Runs one [DeckAction]. Never retries: a repeated command may not be idempotent.
  * [haConfig] returns (baseUrl, token) or null when Home Assistant is not configured.
- * [local] performs device-local actions (launch, brightness, volume, night mode, navigation).
  */
 class ActionRunner(
     private val haConfig: suspend () -> Pair<String, String>?,
     private val ha: HomeAssistantClient = HomeAssistantClient(),
     private val http: OkHttpClient = OkHttpClient(),
-    private val local: suspend (DeckAction) -> Result<Unit> = {
-        Result.failure(UnsupportedOperationException("Not available on this screen"))
-    },
 ) {
     suspend fun run(button: DeckButton): Result<Unit> = run(button.resolvedAction)
 
@@ -44,7 +32,6 @@ class ActionRunner(
         is DeckAction.Http -> sendHttp(action.url, action.method.name, action.headers, action.body, action.timeoutSeconds, action.expectStatus)
         is DeckAction.Webhook -> sendHttp(action.url, "POST", emptyMap(), action.body, 5, null)
         is DeckAction.WakeOnLan -> WakeOnLan.send(action.mac, action.broadcast, action.port)
-        else -> local(action)
     }
 
     private suspend fun withHa(block: suspend (String, String) -> Result<Unit>): Result<Unit> {
@@ -87,9 +74,9 @@ class ActionRunner(
                 if (ok) Result.success(Unit) else Result.failure(ActionException("Endpoint returned HTTP ${resp.code}"))
             }
         } catch (e: IOException) {
-            Result.failure(ActionException("Cannot reach endpoint", offline = true, cause = e))
+            Result.failure(ActionException("Cannot reach endpoint", e))
         } catch (e: IllegalArgumentException) {
-            Result.failure(ActionException("Invalid HTTP action", cause = e))
+            Result.failure(ActionException("Invalid HTTP action", e))
         }
     }
 

@@ -32,9 +32,7 @@ class ConfigIOTest {
             clockFont = ClockFont.SERIF,
             clockColorRgb = 0x33AAFF,
             haBaseUrl = "http://ha.local:8123",
-            enabledPanels = setOf(Panel.CLOCK, Panel.DECK),
-            defaultPanel = Panel.DECK,
-            panelOrder = listOf(Panel.DECK, Panel.CLOCK, Panel.GLUCOSE),
+            defaultPanel = Panel.GLUCOSE,
         )
         val out = importJson(exportJson(s, listOf(button)), Settings()).getOrThrow()
         assertEquals(s.copy(lluPatientId = "", onboardingComplete = false), out.settings)
@@ -75,7 +73,6 @@ class ConfigIOTest {
     @Test fun rejectsInvalidValuesWithoutPartialResult() {
         assertTrue(importJson("""{"version":1,"settings":{"defaultPanel":"NOPE"}}""").isFailure)
         assertTrue(importJson("""{"version":1,"settings":{"clockColorRgb":99999999}}""").isFailure)
-        assertTrue(importJson("""{"version":1,"settings":{"enabledPanels":[]}}""").isFailure)
     }
 
     @Test fun rejectsDuplicateButtonIds() {

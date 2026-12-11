@@ -85,7 +85,6 @@ class DeckButtonTest {
                 action = DeckAction.Http("https://x.local/hook", HttpMethod.PUT, mapOf("X-Key" to "s"), "{}", 3, 202),
             ),
             DeckButton("4", "Wake", entityId = "", service = "", action = DeckAction.WakeOnLan("AA:BB:CC:DD:EE:FF")),
-            DeckButton("5", "Night", entityId = "", service = "", action = DeckAction.NightMode(true)),
         )
         val text = json.encodeToString(ListSerializer(DeckButton.serializer()), buttons)
         assertEquals(buttons, json.decodeFromString(ListSerializer(DeckButton.serializer()), text))

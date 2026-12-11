@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import com.homedeck.alarm.MGDL_PER_MMOL
 import com.homedeck.glucose.Trend
 import com.homedeck.settings.GlucoseUnit
@@ -107,18 +106,6 @@ fun resolveNight(mode: ThemeMode, hour: Int, startHour: Int, endHour: Int): Bool
     ThemeMode.NIGHT -> true
     ThemeMode.AUTO -> isNightAt(hour, startHour, endHour)
 }
-
-fun lerpPalette(from: Palette, to: Palette, fraction: Float): Palette = Palette(
-    background = lerp(from.background, to.background, fraction),
-    text = lerp(from.text, to.text, fraction),
-    muted = lerp(from.muted, to.muted, fraction),
-    ok = lerp(from.ok, to.ok, fraction),
-    warn = lerp(from.warn, to.warn, fraction),
-    alarm = lerp(from.alarm, to.alarm, fraction),
-    chartInRange = lerp(from.chartInRange, to.chartInRange, fraction),
-    chartHigh = lerp(from.chartHigh, to.chartHigh, fraction),
-    chartLow = lerp(from.chartLow, to.chartLow, fraction),
-)
 
 /** Eases colours towards [target] over [durationMs] (0 = jump). Used for the day/night transition. */
 @Composable

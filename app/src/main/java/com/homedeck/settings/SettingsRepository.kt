@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 internal val Context.homeDeckStore: DataStore<Preferences> by preferencesDataStore(name = "homedeck")
 
 enum class GlucoseUnit { MG_DL, MMOL }
-enum class Panel { CLOCK, GLUCOSE, DECK }
+enum class Panel { CLOCK, GLUCOSE }
 enum class ThemeMode { AUTO, DAY, NIGHT }
 
 /** Night look: the normal range colours dimmed (default, readable), or all-red for dark adaptation. */
@@ -38,7 +38,6 @@ object SettingsLimits {
     val SNOOZE_MINUTES = 1..120
     /** Capped at 10 so the 20-minute away grace always spans at least two missed checks. */
     val PHONE_CHECK_MINUTES = 1..10
-    val REPEAT_MINUTES = 0..60
     val PERCENT = 0..100
     val BRIGHTNESS = 1..100
     val POLL_SECONDS = 30..300
@@ -86,9 +85,6 @@ data class Settings(
     val webPort: Int = 8080,
     val webToken: String = "",
     val defaultPanel: Panel = Panel.CLOCK,
-    val enabledPanels: Set<Panel> = Panel.entries.toSet(),
-    val panelOrder: List<Panel> = listOf(Panel.CLOCK, Panel.GLUCOSE, Panel.DECK),
-    val startOnLastPanel: Boolean = false,
     val autoReturnMinutes: Int = 0,
     val nightDimStartHour: Int = 22,
     val nightDimEndHour: Int = 7,
@@ -107,10 +103,7 @@ data class Settings(
     val historyRetentionDays: Int = 30,
     val alarmEnabled: Boolean = true,
     val alarmSnoozeMinutes: Int = 15,
-    /** 0 means the alarm loops without a repeat policy. */
-    val alarmRepeatMinutes: Int = 0,
     val alarmVolumePercent: Int = 100,
-    val dataLossNotifications: Boolean = true,
 )
 
 /** Reads a glucose value in mg/dL as text in the chosen unit. */
@@ -149,16 +142,12 @@ fun Settings.validationError(): String? = when {
     alarmVolumePercent !in SettingsLimits.PERCENT -> "Alarm volume must be 0-100"
     alarmSnoozeMinutes !in SettingsLimits.SNOOZE_MINUTES -> "Snooze must be 1-120 minutes"
     alarmPhoneCheckMinutes !in SettingsLimits.PHONE_CHECK_MINUTES -> "Phone check must be every 1-10 minutes"
-    alarmRepeatMinutes !in SettingsLimits.REPEAT_MINUTES -> "Repeat must be 0-60 minutes (0 = loop only)"
     pollIntervalSeconds !in SettingsLimits.POLL_SECONDS -> "Polling interval must be 30-300 seconds"
     historyRetentionDays !in SettingsLimits.HISTORY_DAYS -> "History retention must be 1-365 days"
     autoReturnMinutes !in SettingsLimits.AUTO_RETURN_MINUTES -> "Auto-return must be 0-60 minutes"
     inactivityDimMinutes !in SettingsLimits.INACTIVITY_MINUTES -> "Inactivity dim must be 0-120 minutes"
     screenTimeoutMinutes !in SettingsLimits.SCREEN_TIMEOUT_MINUTES -> "Screen timeout must be 0-120 minutes"
     clockColorRgb != null && clockColorRgb !in SettingsLimits.RGB -> "Clock colour must be a hex value RRGGBB"
-    enabledPanels.isEmpty() || defaultPanel !in enabledPanels -> "The default panel must be enabled"
-    panelOrder.size != Panel.entries.size || panelOrder.toSet() != Panel.entries.toSet() ->
-        "Panel order must list each panel once"
     else -> null
 }
 
@@ -200,9 +189,6 @@ class SettingsRepository(context: Context) {
             it[WEB_PORT] = s.webPort
             it[WEB_TOKEN] = s.webToken
             it[DEFAULT_PANEL] = s.defaultPanel.name
-            it[ENABLED_PANELS] = s.enabledPanels.toList().encodePanels()
-            it[PANEL_ORDER] = s.panelOrder.encodePanels()
-            it[START_LAST] = s.startOnLastPanel
             it[AUTO_RETURN] = s.autoReturnMinutes
             it[NIGHT_START] = s.nightDimStartHour
             it[NIGHT_END] = s.nightDimEndHour
@@ -221,9 +207,7 @@ class SettingsRepository(context: Context) {
             it[HISTORY_DAYS] = s.historyRetentionDays
             it[ALARM_ENABLED] = s.alarmEnabled
             it[SNOOZE] = s.alarmSnoozeMinutes
-            it[REPEAT] = s.alarmRepeatMinutes
             it[ALARM_VOLUME] = s.alarmVolumePercent
-            it[DATA_LOSS_NOTIFY] = s.dataLossNotifications
         }
     }
 
@@ -301,11 +285,6 @@ class SettingsRepository(context: Context) {
             webPort = this[WEB_PORT]?.takeIf { it in 1024..65535 } ?: d.webPort,
             webToken = this[WEB_TOKEN] ?: d.webToken,
             defaultPanel = enumOr(this[DEFAULT_PANEL], d.defaultPanel),
-            enabledPanels = decodePanels(this[ENABLED_PANELS])?.toSet() ?: d.enabledPanels,
-            panelOrder = decodePanels(this[PANEL_ORDER])
-                ?.takeIf { it.size == Panel.entries.size && it.toSet() == Panel.entries.toSet() }
-                ?: d.panelOrder,
-            startOnLastPanel = this[START_LAST] ?: d.startOnLastPanel,
             autoReturnMinutes = this[AUTO_RETURN]?.coerceIn(L.AUTO_RETURN_MINUTES) ?: d.autoReturnMinutes,
             nightDimStartHour = this[NIGHT_START]?.coerceIn(L.HOURS) ?: d.nightDimStartHour,
             nightDimEndHour = this[NIGHT_END]?.coerceIn(L.HOURS) ?: d.nightDimEndHour,
@@ -324,9 +303,7 @@ class SettingsRepository(context: Context) {
             historyRetentionDays = this[HISTORY_DAYS]?.coerceIn(L.HISTORY_DAYS) ?: d.historyRetentionDays,
             alarmEnabled = this[ALARM_ENABLED] ?: d.alarmEnabled,
             alarmSnoozeMinutes = this[SNOOZE]?.coerceIn(L.SNOOZE_MINUTES) ?: d.alarmSnoozeMinutes,
-            alarmRepeatMinutes = this[REPEAT]?.coerceIn(L.REPEAT_MINUTES) ?: d.alarmRepeatMinutes,
             alarmVolumePercent = this[ALARM_VOLUME]?.coerceIn(L.PERCENT) ?: d.alarmVolumePercent,
-            dataLossNotifications = this[DATA_LOSS_NOTIFY] ?: d.dataLossNotifications,
         )
     }
 
@@ -359,9 +336,6 @@ class SettingsRepository(context: Context) {
         val WEB_PORT = intPreferencesKey("web_port")
         val WEB_TOKEN = stringPreferencesKey("web_token")
         val DEFAULT_PANEL = stringPreferencesKey("default_panel")
-        val ENABLED_PANELS = stringPreferencesKey("enabled_panels")
-        val PANEL_ORDER = stringPreferencesKey("panel_order")
-        val START_LAST = booleanPreferencesKey("start_on_last_panel")
         val AUTO_RETURN = intPreferencesKey("auto_return_minutes")
         val NIGHT_START = intPreferencesKey("night_start")
         val NIGHT_END = intPreferencesKey("night_end")
@@ -380,16 +354,9 @@ class SettingsRepository(context: Context) {
         val HISTORY_DAYS = intPreferencesKey("history_retention_days")
         val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
         val SNOOZE = intPreferencesKey("alarm_snooze_minutes")
-        val REPEAT = intPreferencesKey("alarm_repeat_minutes")
         val ALARM_VOLUME = intPreferencesKey("alarm_volume_percent")
-        val DATA_LOSS_NOTIFY = booleanPreferencesKey("data_loss_notifications")
     }
 }
 
 private inline fun <reified E : Enum<E>> enumOr(raw: String?, default: E): E =
     runCatching { enumValueOf<E>(raw ?: "") }.getOrDefault(default)
-
-private fun List<Panel>.encodePanels(): String = joinToString(",") { it.name }
-
-private fun decodePanels(raw: String?): List<Panel>? =
-    raw?.split(",")?.mapNotNull { n -> Panel.entries.firstOrNull { it.name == n } }?.distinct()?.takeIf { it.isNotEmpty() }

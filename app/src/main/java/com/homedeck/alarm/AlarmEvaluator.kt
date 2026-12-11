@@ -1,7 +1,6 @@
 package com.homedeck.alarm
 
 import com.homedeck.glucose.FUTURE_TOLERANCE_MILLIS
-import kotlin.math.roundToInt
 
 /** Supplementary glucose alarms. Not a certified medical device. */
 
@@ -11,7 +10,6 @@ const val MGDL_PER_MMOL = 18.0182
 enum class AlarmType { URGENT_LOW, LOW, STALE, HIGH }
 
 object GlucoseUnits {
-    fun mmolToMgdl(mmol: Double): Int = (mmol * MGDL_PER_MMOL).roundToInt()
     fun mgdlToMmol(mgdl: Int): Double = mgdl / MGDL_PER_MMOL
 }
 

@@ -6,7 +6,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -58,7 +57,7 @@ class ActionRunnerTest {
         server.enqueue(MockResponse().setResponseCode(500))
         val result = runner.run(DeckAction.Webhook(base + "hook"))
         assertTrue(result.isFailure)
-        assertFalse(result.exceptionOrNull()!!.isOffline)
+        assertEquals("Endpoint returned HTTP 500", result.exceptionOrNull()!!.message)
         assertEquals(1, server.requestCount)
     }
 
@@ -67,20 +66,12 @@ class ActionRunnerTest {
         val url = base + "x"
         server.shutdown()
         val result = runner.run(DeckAction.Http(url))
-        assertTrue(result.exceptionOrNull()!!.isOffline)
+        assertEquals("Cannot reach endpoint", result.exceptionOrNull()!!.message)
     }
 
     @Test
     fun nonHttpSchemeIsRejected() = runBlocking {
         assertTrue(runner.run(DeckAction.Http("file:///etc/passwd")).isFailure)
-    }
-
-    @Test
-    fun deviceActionsGoToLocalHandler() = runBlocking {
-        var seen: DeckAction? = null
-        val r = ActionRunner(haConfig = { null }, local = { seen = it; Result.success(Unit) })
-        assertTrue(r.run(DeckAction.NightMode(true)).isSuccess)
-        assertEquals(DeckAction.NightMode(true), seen)
     }
 
     @Test

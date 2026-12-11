@@ -134,9 +134,6 @@ class LibreLinkUpClient(
         }
     }
 
-    suspend fun patientIds(session: LibreLinkUpSession): List<String> =
-        connections(session).map { it.patientId }
-
     suspend fun graph(session: LibreLinkUpSession, patientId: String): List<GlucoseReading> {
         val data = send(session.authorized("/llu/connections/$patientId/graph")) {
             LibreLinkUpException.SessionExpired()

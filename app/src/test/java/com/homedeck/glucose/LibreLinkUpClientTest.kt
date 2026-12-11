@@ -202,7 +202,7 @@ class LibreLinkUpClientTest {
         server.enqueue(respond("connections.json"))
         val client = client()
 
-        val ids = client.patientIds(client.login(creds))
+        val ids = client.connections(client.login(creds)).map { it.patientId }
 
         assertEquals(listOf("fixture-patient-1"), ids)
     }

@@ -3,7 +3,6 @@ package com.homedeck.settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsRulesTest {
@@ -65,10 +64,4 @@ class SettingsRulesTest {
         assertNotNull(Settings(clockColorRgb = -1).validationError())
     }
 
-    @Test fun panelRulesHold() {
-        assertNotNull(Settings(enabledPanels = setOf(Panel.GLUCOSE), defaultPanel = Panel.CLOCK).validationError())
-        assertNotNull(Settings(enabledPanels = emptySet()).validationError())
-        assertNotNull(Settings(panelOrder = listOf(Panel.CLOCK, Panel.CLOCK, Panel.DECK)).validationError())
-        assertTrue(Settings(panelOrder = listOf(Panel.DECK, Panel.CLOCK, Panel.GLUCOSE)).validationError() == null)
-    }
 }

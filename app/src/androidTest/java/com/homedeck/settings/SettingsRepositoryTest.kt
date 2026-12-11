@@ -30,14 +30,11 @@ class SettingsRepositoryTest {
             clockFont = ClockFont.MONO,
             clockColorRgb = 0x112233,
             themeMode = ThemeMode.NIGHT,
-            defaultPanel = Panel.DECK,
-            enabledPanels = setOf(Panel.CLOCK, Panel.DECK),
-            panelOrder = listOf(Panel.DECK, Panel.CLOCK, Panel.GLUCOSE),
+            defaultPanel = Panel.GLUCOSE,
             urgentLowMgDl = 60,
             lowMgDl = 80,
             highMgDl = 200,
             staleMinutes = 30,
-            alarmRepeatMinutes = 5,
             alarmVolumePercent = 40,
         )
         repo.save(saved)

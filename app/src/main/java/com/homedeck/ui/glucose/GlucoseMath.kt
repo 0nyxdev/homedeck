@@ -8,7 +8,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -210,18 +209,6 @@ fun formatDelta(perMinuteMgdl: Double?, units: GlucoseUnit): String? {
     val text = if (units == GlucoseUnit.MG_DL) magnitude.roundToInt().toString()
     else String.format(Locale.UK, "%.1f", magnitude)
     return sign + text
-}
-
-/** Short status word shown beside LIVE / DELAYED / STALE / NO DATA. Each state reads differently. */
-fun freshnessLabel(state: FreshnessState, hasReading: Boolean): String = when (state) {
-    FreshnessState.Live -> "LIVE"
-    FreshnessState.Delayed -> "DELAYED"
-    FreshnessState.Stale -> "STALE"
-    FreshnessState.Connecting -> "CONNECTING"
-    FreshnessState.Disconnected -> "OFFLINE"
-    FreshnessState.AuthRequired -> "SIGN-IN NEEDED"
-    FreshnessState.NotConfigured -> "NOT SET UP"
-    FreshnessState.Error -> if (hasReading) "STALE" else "NO DATA"
 }
 
 /** True when the reading may be shown as current (not stale, not delayed past the threshold). */

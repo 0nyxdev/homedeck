@@ -164,16 +164,6 @@ class GlucoseMathTest {
     }
 
     @Test
-    fun freshnessLabelsAreDistinct() {
-        val labels = FreshnessState.entries.map { freshnessLabel(it, hasReading = false) }
-        assertEquals(labels.size, labels.toSet().size)
-        assertEquals("LIVE", freshnessLabel(FreshnessState.Live, true))
-        assertEquals("DELAYED", freshnessLabel(FreshnessState.Delayed, true))
-        assertEquals("STALE", freshnessLabel(FreshnessState.Stale, true))
-        assertEquals("NO DATA", freshnessLabel(FreshnessState.Error, hasReading = false))
-    }
-
-    @Test
     fun onlyLiveAndDelayedAreCurrent() {
         assertEquals(true, isCurrent(FreshnessState.Live))
         assertEquals(true, isCurrent(FreshnessState.Delayed))

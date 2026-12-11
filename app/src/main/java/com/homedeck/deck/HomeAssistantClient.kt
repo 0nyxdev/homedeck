@@ -15,16 +15,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/**
- * [authRejected] is true for 401/403 (bad or revoked token). [offline] is true when the server
- * could not be reached at all. Other failures set neither.
- */
-class HomeAssistantException(
-    message: String,
-    val authRejected: Boolean = false,
-    cause: Throwable? = null,
-    val offline: Boolean = false,
-) : Exception(message, cause)
+class HomeAssistantException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Home Assistant entity state as the deck cares about it. Anything not on/off/unavailable is Unknown. */
 enum class EntityState { On, Off, Unavailable, Unknown }
@@ -55,10 +46,6 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
             }
         }
 
-    /** True when the entity state is "on". Kept for existing callers; prefer [entityState]. */
-    suspend fun isOn(baseUrl: String, token: String, entityId: String): Result<Boolean> =
-        entityState(baseUrl, token, entityId).map { it == EntityState.On }
-
     /** GET {base}/api/ with the token. Success proves the URL is reachable and the token is accepted. */
     suspend fun ping(baseUrl: String, token: String): Result<Unit> =
         execute { pingRequest(baseUrl, token) }.map { }
@@ -67,7 +54,7 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
         try {
             http.newCall(build()).execute().use { resp ->
                 if (resp.code == 401 || resp.code == 403) {
-                    return@withContext Result.failure(HomeAssistantException("Home Assistant rejected the token", authRejected = true))
+                    return@withContext Result.failure(HomeAssistantException("Home Assistant rejected the token"))
                 }
                 if (!resp.isSuccessful) {
                     return@withContext Result.failure(HomeAssistantException("Home Assistant returned HTTP ${resp.code}"))
@@ -77,7 +64,7 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
         } catch (e: HomeAssistantException) {
             Result.failure(e)
         } catch (e: IOException) {
-            Result.failure(HomeAssistantException("Cannot reach Home Assistant", cause = e, offline = true))
+            Result.failure(HomeAssistantException("Cannot reach Home Assistant", cause = e))
         } catch (e: IllegalArgumentException) {
             Result.failure(HomeAssistantException("Invalid service configuration", cause = e))
         }

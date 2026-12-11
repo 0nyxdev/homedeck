@@ -250,7 +250,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S11.9 | Configure alarm enablement | Done | `settings/SettingsScreen.kt:81`, `alarm/AlarmEvaluator.kt:101,108,113` | Urgent low cannot be disabled, by design (`:104`). |
 | S11.10 | Configure alarm sounds | Missing | none | |
 | S11.11 | Configure alarm volume | Partial | `settings/SettingsRepository.kt` (`alarmVolumePercent`), `settings/SettingsScreen.kt` | Setting and UI. `AlarmController` does not read it yet. |
-| S11.12 | Configure repeat behaviour | Partial | `settings/SettingsRepository.kt` (`alarmRepeatMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S11.12 | Configure repeat behaviour | Removed | `alarm/AlarmController.kt` | The alarm loops until dismissed; the unused repeat setting was removed (2026-12-11). |
 | S11.13 | Configure snooze duration | Partial | `settings/SettingsRepository.kt` (`alarmSnoozeMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
 | S11.14 | Configure data-loss timeout | Done | `settings/SettingsScreen.kt:87` | |
 | S11.15 | Explicit threshold configuration during onboarding | Done | `settings/Onboarding.kt` | Threshold step needs explicit confirmation. MainActivity wiring pending. |
@@ -461,11 +461,11 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | ID | Requirement | Status | Evidence | Notes |
 |---|---|---|---|---|
 | S18.1 | General: default panel | Partial | `settings/SettingsRepository.kt` (`defaultPanel`), `settings/SettingsScreen.kt` | Setting and UI. MainActivity still starts on the clock. |
-| S18.2 | General: enabled panels | Partial | `settings/SettingsRepository.kt` (`enabledPanels`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
-| S18.3 | General: panel order | Partial | `settings/SettingsRepository.kt` (`panelOrder`), `settings/SettingsScreen.kt` | Setting cycles six orders. Not consumed. |
+| S18.2 | General: enabled panels | Removed | none | The four pages are fixed; the unused setting was removed (2026-12-11). |
+| S18.3 | General: panel order | Removed | none | The four pages are fixed; the unused setting was removed (2026-12-11). |
 | S18.4 | General: automatic return to default | Partial | `settings/SettingsRepository.kt` (`autoReturnMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
 | S18.5 | General: inactivity timeout | Partial | `settings/SettingsRepository.kt` (`autoReturnMinutes`), `settings/SettingsScreen.kt` | Same field as S18.4. Not consumed. |
-| S18.6 | General: startup behaviour | Partial | `settings/SettingsRepository.kt` (`startOnLastPanel`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.6 | General: startup behaviour | Partial | `MainActivity.kt` (`defaultPanel`, saved page) | Starts on the configured page; the unused "reopen last" setting was removed (2026-12-11). |
 | S18.7 | Appearance: theme selection | Partial | `settings/SettingsRepository.kt` (`themeMode`), `settings/SettingsScreen.kt` | Auto, day, night setting. Not consumed by Theme. |
 | S18.8 | Appearance: font | Partial | `settings/SettingsRepository.kt` (`clockFont`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed by ClockPanel. |
 | S18.9 | Appearance: clock style | Missing | none | No clock style setting yet. |
@@ -493,7 +493,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S18.31 | Alarms: sounds | Missing | none | |
 | S18.32 | Alarms: volume | Partial | `settings/SettingsRepository.kt` (`alarmVolumePercent`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
 | S18.33 | Alarms: snooze | Partial | `settings/SettingsRepository.kt` (`alarmSnoozeMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
-| S18.34 | Alarms: repetition | Partial | `settings/SettingsRepository.kt` (`alarmRepeatMinutes`), `settings/SettingsScreen.kt` | Setting and UI. Not consumed. |
+| S18.34 | Alarms: repetition | Removed | `alarm/AlarmController.kt` | The alarm loops until dismissed; the unused repeat setting was removed (2026-12-11). |
 | S18.35 | Alarms: data-loss notifications | Partial | `settings/SettingsRepository.kt` (`dataLossNotifications`), `settings/SettingsScreen.kt` | Toggle and UI. Not consumed. |
 | S18.36 | Alarms: alarm test | Partial | `settings/SettingsScreen.kt`, `settings/Onboarding.kt` | Test-alarm button shown only when callback is wired. |
 | S18.37 | Alarms: current monitoring status | Missing | none | |

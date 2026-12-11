@@ -469,8 +469,6 @@ internal fun pageTag(page: Int): String = when (page) {
 private fun pageOf(panel: Panel): Int = when (panel) {
     Panel.CLOCK -> PAGE_CLOCK
     Panel.GLUCOSE -> PAGE_GLUCOSE
-    // Deck page is hidden for now (no Home Assistant); its buttons stay editable from the web dashboard.
-    Panel.DECK -> PAGE_CLOCK
 }
 
 /** Quick actions: alarm pause, toggles, screen off and brightness. Brightness edits the night or day level, whichever is showing. */

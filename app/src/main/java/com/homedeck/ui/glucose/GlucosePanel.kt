@@ -1,7 +1,6 @@
 package com.homedeck.ui.glucose
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -92,12 +91,10 @@ import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.Palette
 import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.rememberNowMillis
-import com.homedeck.ui.trendArrow
 import com.homedeck.ui.unitLabel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.abs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow

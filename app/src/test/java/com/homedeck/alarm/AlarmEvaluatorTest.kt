@@ -229,8 +229,6 @@ class AlarmEvaluatorTest {
     }
 
     @Test fun unitConversion() {
-        assertEquals(99, GlucoseUnits.mmolToMgdl(5.5))
-        assertEquals(70, GlucoseUnits.mmolToMgdl(3.9))
         assertEquals(3.885, GlucoseUnits.mgdlToMmol(70), 0.001)
     }
 }

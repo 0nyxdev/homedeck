@@ -1,9 +1,6 @@
 package com.homedeck.ui.theme
 
 import com.homedeck.settings.ThemeMode
-import com.homedeck.ui.DayPalette
-import com.homedeck.ui.NightPalette
-import com.homedeck.ui.lerpPalette
 import com.homedeck.ui.msUntilNextBoundary
 import com.homedeck.ui.resolveNight
 import org.junit.Assert.assertEquals
@@ -22,12 +19,6 @@ class ThemeHelpersTest {
     fun autoFollowsScheduleIncludingWrap() {
         assertTrue(resolveNight(ThemeMode.AUTO, 23, 22, 7))
         assertFalse(resolveNight(ThemeMode.AUTO, 12, 22, 7))
-    }
-
-    @Test
-    fun paletteLerpHitsEndpoints() {
-        assertEquals(DayPalette.text, lerpPalette(DayPalette, NightPalette, 0f).text)
-        assertEquals(NightPalette.text, lerpPalette(DayPalette, NightPalette, 1f).text)
     }
 
     @Test

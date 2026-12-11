@@ -36,28 +36,6 @@ sealed interface DeckAction {
 
     @Serializable @SerialName("wake_on_lan")
     data class WakeOnLan(val mac: String, val name: String = "", val broadcast: String = "255.255.255.255", val port: Int = 9) : DeckAction
-
-    // Device-local actions. ActionRunner hands these to its `local` handler (the UI owns Android APIs).
-    @Serializable @SerialName("launch_app")
-    data class LaunchApp(val packageName: String) : DeckAction
-
-    @Serializable @SerialName("open_url")
-    data class OpenUrl(val url: String) : DeckAction
-
-    @Serializable @SerialName("brightness")
-    data class Brightness(val percent: Int) : DeckAction
-
-    @Serializable @SerialName("media_volume")
-    data class MediaVolume(val percent: Int) : DeckAction
-
-    @Serializable @SerialName("night_mode")
-    data class NightMode(val enabled: Boolean) : DeckAction
-
-    @Serializable @SerialName("open_panel")
-    data class OpenPanel(val panel: String) : DeckAction
-
-    @Serializable @SerialName("open_page")
-    data class OpenPage(val page: Int) : DeckAction
 }
 
 @Serializable

@@ -5,10 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.Row
@@ -63,9 +60,6 @@ private data class SettingsDto(
     val themeMode: String = Settings().themeMode.name,
     val nightStyle: String = Settings().nightStyle.name,
     val defaultPanel: String = Settings().defaultPanel.name,
-    val enabledPanels: List<String> = Panel.entries.map { it.name },
-    val panelOrder: List<String> = Settings().panelOrder.map { it.name },
-    val startOnLastPanel: Boolean = Settings().startOnLastPanel,
     val autoReturnMinutes: Int = Settings().autoReturnMinutes,
     val nightDimStartHour: Int = Settings().nightDimStartHour,
     val nightDimEndHour: Int = Settings().nightDimEndHour,
@@ -106,9 +100,6 @@ fun exportJson(settings: Settings, buttons: List<DeckButton>): String {
             themeMode = settings.themeMode.name,
             nightStyle = settings.nightStyle.name,
             defaultPanel = settings.defaultPanel.name,
-            enabledPanels = settings.enabledPanels.map { it.name },
-            panelOrder = settings.panelOrder.map { it.name },
-            startOnLastPanel = settings.startOnLastPanel,
             autoReturnMinutes = settings.autoReturnMinutes,
             nightDimStartHour = settings.nightDimStartHour,
             nightDimEndHour = settings.nightDimEndHour,
@@ -168,9 +159,6 @@ fun importJson(text: String, current: Settings = Settings()): Result<ImportedCon
             themeMode = parseEnum(s.themeMode, "theme"),
             nightStyle = parseEnum(s.nightStyle, "night style"),
             defaultPanel = parseEnum(s.defaultPanel, "default panel"),
-            enabledPanels = s.enabledPanels.map { parseEnum<Panel>(it, "panel") }.toSet(),
-            panelOrder = s.panelOrder.map { parseEnum<Panel>(it, "panel") },
-            startOnLastPanel = s.startOnLastPanel,
             autoReturnMinutes = s.autoReturnMinutes,
             nightDimStartHour = s.nightDimStartHour,
             nightDimEndHour = s.nightDimEndHour,
