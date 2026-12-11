@@ -135,8 +135,10 @@ export struct FieldRow {
 
 export component AppWindow inherits Window {
     title: "HomeDeck Companion";
-    width: 480px;
-    height: 600px;
+    preferred-width: 640px;
+    preferred-height: 760px;
+    min-width: 480px;
+    min-height: 560px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
 
@@ -500,6 +502,7 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 ScrollView {
                     VerticalLayout {
+                        alignment: start;
                         padding-bottom: 8px;
                         for f[i] in root.show-fields: VerticalLayout {
                             if f.header: HorizontalLayout {
@@ -512,6 +515,8 @@ export component AppWindow inherits Window {
                                 padding-left: 18px;
                                 padding-right: 14px;
                                 spacing: 10px;
+                                padding-top: 6px;
+                                padding-bottom: 6px;
                                 height: 48px;
                                 Rectangle {
                                     width: 6px;

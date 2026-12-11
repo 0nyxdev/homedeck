@@ -228,28 +228,36 @@ fun GlucosePanel(
 @Composable
 private fun TimeInRangeBar(tir: TimeInRange?, hours: Int) {
     val p = LocalPalette.current
-    val inRange by animateFloatAsState(tir?.inRange ?: 0f, tween(600), label = "tirIn")
-    val below by animateFloatAsState(tir?.below ?: 0f, tween(600), label = "tirBelow")
     Column {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(tir?.let { "${(it.inRange * 100).roundToInt()}%" } ?: "––", style = SecondaryStyle.copy(color = p.text, fontWeight = FontWeight.SemiBold))
             Text("  in target · ${hours}h", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
         }
         Spacer(Modifier.height(10.dp))
-        Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-            val r = CornerRadius(size.height / 2f)
-            drawRoundRect(p.text.copy(alpha = 0.08f), cornerRadius = r)
-            if (tir != null) {
-                val gap = 3.dp.toPx()
-                val wBelow = size.width * below
-                val wIn = size.width * inRange
-                if (wBelow > 0f) drawRoundRect(p.chartLow, Offset.Zero, Size(wBelow, size.height), r)
-                val inStart = if (wBelow > 0f) wBelow + gap else 0f
-                drawRoundRect(p.chartInRange, Offset(inStart, 0f), Size((wIn - (inStart - wBelow)).coerceAtLeast(0f), size.height), r)
-                val hiStart = wBelow + wIn + gap
-                if (hiStart < size.width - gap) drawRoundRect(p.chartHigh, Offset(hiStart, 0f), Size(size.width - hiStart, size.height), r)
-            }
-        }
+        val bar = Modifier.fillMaxWidth().height(8.dp)
+        // The animations start once readings exist, so the first frame is the real split rather than
+        // an empty in-range share with the above-target colour filling the rest.
+        if (tir == null) Canvas(bar) { drawRoundRect(p.text.copy(alpha = 0.08f), cornerRadius = CornerRadius(size.height / 2f)) }
+        else TimeInRangeSegments(tir, bar)
+    }
+}
+
+@Composable
+private fun TimeInRangeSegments(tir: TimeInRange, modifier: Modifier) {
+    val p = LocalPalette.current
+    val inRange by animateFloatAsState(tir.inRange, tween(600), label = "tirIn")
+    val below by animateFloatAsState(tir.below, tween(600), label = "tirBelow")
+    Canvas(modifier) {
+        val r = CornerRadius(size.height / 2f)
+        drawRoundRect(p.text.copy(alpha = 0.08f), cornerRadius = r)
+        val gap = 3.dp.toPx()
+        val wBelow = size.width * below
+        val wIn = size.width * inRange
+        if (wBelow > 0f) drawRoundRect(p.chartLow, Offset.Zero, Size(wBelow, size.height), r)
+        val inStart = if (wBelow > 0f) wBelow + gap else 0f
+        drawRoundRect(p.chartInRange, Offset(inStart, 0f), Size((wIn - (inStart - wBelow)).coerceAtLeast(0f), size.height), r)
+        val hiStart = wBelow + wIn + gap
+        if (hiStart < size.width - gap) drawRoundRect(p.chartHigh, Offset(hiStart, 0f), Size(size.width - hiStart, size.height), r)
     }
 }
 

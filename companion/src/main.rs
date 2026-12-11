@@ -101,6 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_tooltip("HomeDeck Companion")
         .with_icon(tray_icon_image())
         .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
         .build()?;
     let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
     let weak = ui.as_weak();
@@ -572,7 +573,7 @@ fn update_controls(ui: &AppWindow, shared: &server::Shared) {
 /// `--snapshot DIR`: renders each tab (and the button editor) to PNGs, then exits.
 fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(dir)?;
-    ui.window().set_size(slint::LogicalSize::new(480.0, 660.0));
+    ui.window().set_size(slint::LogicalSize::new(640.0, 760.0));
     ui.show()?;
     let steps: Vec<(&str, Box<dyn Fn(&AppWindow)>)> = vec![
         ("now-playing", Box::new(|ui: &AppWindow| ui.set_tab(0))),
