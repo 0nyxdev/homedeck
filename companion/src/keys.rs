@@ -55,6 +55,40 @@ pub fn parse(chord: &str) -> Result<Vec<u16>, String> {
         .collect()
 }
 
+/// A key press caught by the shortcut recorder as a chord `parse` reads, or None while only
+/// modifiers are down. `key` is the window's key text: a character, or a Slint special-key code.
+pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<String> {
+    use slint::platform::Key;
+    let special = |k: Key| key == slint::SharedString::from(k).as_str();
+    let named = [
+        (Key::Return, "enter"), (Key::Escape, "esc"), (Key::Tab, "tab"), (Key::Space, "space"),
+        (Key::Backspace, "backspace"), (Key::Delete, "delete"), (Key::Insert, "insert"), (Key::Home, "home"),
+        (Key::End, "end"), (Key::PageUp, "pageup"), (Key::PageDown, "pagedown"), (Key::LeftArrow, "left"),
+        (Key::RightArrow, "right"), (Key::UpArrow, "up"), (Key::DownArrow, "down"),
+    ];
+    let functions = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8, Key::F9, Key::F10,
+        Key::F11, Key::F12, Key::F13, Key::F14, Key::F15, Key::F16, Key::F17, Key::F18, Key::F19, Key::F20,
+        Key::F21, Key::F22, Key::F23, Key::F24];
+    let name = if let Some((_, n)) = named.iter().find(|(k, _)| special(*k)) {
+        n.to_string()
+    } else if let Some(i) = functions.iter().position(|k| special(*k)) {
+        format!("f{}", i + 1)
+    } else {
+        let c = key.chars().next()?;
+        match c {
+            // Shift turns digits into symbols (US layout); the recorder wants the key, not the symbol.
+            _ if ")!@#$%^&*(".contains(c) => (b'0' + ")!@#$%^&*(".find(c)? as u8) as char,
+            _ if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => return None,
+        }
+        .to_string()
+    };
+    let mods = [(ctrl, "ctrl"), (alt, "alt"), (shift, "shift"), (win, "win")];
+    let mut parts: Vec<&str> = mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
+    parts.push(&name);
+    Some(parts.join("+"))
+}
+
 /// Presses the keys in order, then releases them in reverse.
 #[cfg(windows)]
 pub fn send(codes: &[u16]) -> Result<(), String> {
@@ -80,7 +114,26 @@ pub fn send(codes: &[u16]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{chord, parse};
+
+    #[test]
+    fn records_chords_that_parse() {
+        let f4 = slint::SharedString::from(slint::platform::Key::F4);
+        let left = slint::SharedString::from(slint::platform::Key::LeftArrow);
+        let shift = slint::SharedString::from(slint::platform::Key::Shift);
+        for (got, want) in [
+            (chord("M", true, false, true, false), "ctrl+shift+m"),
+            (chord(&f4, false, true, false, false), "alt+f4"),
+            (chord(&left, false, false, false, true), "win+left"),
+            (chord("!", true, false, true, false), "ctrl+shift+1"),
+        ] {
+            assert_eq!(got.as_deref(), Some(want));
+            assert!(parse(want).is_ok());
+        }
+        assert_eq!(chord(&shift, false, false, true, false), None, "a lone modifier waits for the key");
+        let ctrl = slint::SharedString::from(slint::platform::Key::Control);
+        assert_eq!(chord(&ctrl, true, false, false, false), None);
+    }
 
     #[test]
     fn parses_chords() {

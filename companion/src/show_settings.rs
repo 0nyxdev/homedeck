@@ -25,6 +25,59 @@ pub struct Choice {
     pub label: String,
 }
 
+impl Field {
+    /// "Dim when idle after (0 = off)" -> ("Dim when idle after", "0 = off").
+    pub fn title_and_note(&self) -> (&str, &str) {
+        match self.label.strip_suffix(')').and_then(|l| l.split_once(" (")) {
+            Some((title, note)) => (title, note),
+            None => (&self.label, ""),
+        }
+    }
+
+    /// Typed numbers: whole numbers, or a decimal for text fields with a unit (glucose thresholds).
+    pub fn numeric(&self) -> bool {
+        self.kind == "number" || (self.kind == "text" && !self.unit.is_empty())
+    }
+
+    pub fn colour(&self) -> bool {
+        self.kind == "text" && self.key.ends_with("ColorRgb")
+    }
+
+    /// Why `value` can't be sent, caught here so a typo doesn't wait on a round trip to the Show.
+    pub fn problem(&self, value: &str) -> Option<&'static str> {
+        let v = value.trim();
+        if self.kind == "number" && v.parse::<i64>().is_err() {
+            Some("Enter a whole number")
+        } else if self.numeric() && self.kind == "text" && v.parse::<f64>().is_err() {
+            Some("Enter a number")
+        } else if self.colour() && hex_rgb(v).is_none() && !v.is_empty() {
+            Some("Six hex digits, like FFAA00, or blank")
+        } else {
+            None
+        }
+    }
+
+    /// The value one step up or down: tenths for decimals, otherwise snapped to multiples of 5 for
+    /// percentages and 1 for the rest. Never below 0.
+    pub fn step(&self, value: &str, up: bool) -> Option<String> {
+        let v = value.trim();
+        if v.contains('.') {
+            let tenths = (v.parse::<f64>().ok()? * 10.0).round() as i64 + if up { 1 } else { -1 };
+            let t = tenths.max(0);
+            return Some(format!("{}.{}", t / 10, t % 10));
+        }
+        let (x, by) = (v.parse::<i64>().ok()?, if self.unit == "%" { 5 } else { 1 });
+        let n = if up { (x.div_euclid(by) + 1) * by } else { ((x + by - 1).div_euclid(by) - 1) * by };
+        Some(n.max(0).to_string())
+    }
+}
+
+/// "FFAA00" or "#ffaa00" as 0xRRGGBB.
+pub fn hex_rgb(v: &str) -> Option<u32> {
+    let h = v.trim().trim_start_matches('#');
+    (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten()
+}
+
 #[derive(Deserialize)]
 pub struct Report {
     pub fields: Vec<Field>,
@@ -124,6 +177,38 @@ mod tests {
         assert_eq!(s.outcome, None);
         s.report(report(second, Some("Brightness must be 1-100"), "true"));
         assert_eq!(s.outcome.as_deref(), Some("Brightness must be 1-100"));
+    }
+
+    fn field(key: &str, kind: &str, unit: &str, label: &str) -> Field {
+        Field { key: key.into(), section: "S".into(), label: label.into(), kind: kind.into(), value: String::new(), unit: unit.into(), options: vec![] }
+    }
+
+    #[test]
+    fn labels_split_validate_and_step() {
+        let idle = field("inactivityDimMinutes", "number", "min", "Dim when idle after (0 = off)");
+        assert_eq!(idle.title_and_note(), ("Dim when idle after", "0 = off"));
+        assert_eq!(field("a", "bool", "", "Page dots").title_and_note(), ("Page dots", ""));
+        assert_eq!(idle.problem("12"), None);
+        assert!(idle.problem("1.5").is_some() && idle.problem("").is_some());
+        assert_eq!(idle.step("0", false).as_deref(), Some("0"));
+        assert_eq!(idle.step("7", true).as_deref(), Some("8"));
+
+        let pct = field("dayBrightnessPercent", "number", "%", "Day brightness");
+        assert_eq!(pct.step("47", true).as_deref(), Some("50"));
+        assert_eq!(pct.step("47", false).as_deref(), Some("45"));
+        assert_eq!(pct.step("50", false).as_deref(), Some("45"));
+
+        let low = field("lowMgDl", "text", "mmol/L", "Low");
+        assert!(low.numeric() && low.problem("3.9").is_none() && low.problem("x").is_some());
+        assert_eq!(low.step("3.9", true).as_deref(), Some("4.0"));
+        assert_eq!(low.step("0.0", false).as_deref(), Some("0.0"));
+
+        let colour = field("clockColorRgb", "text", "", "Clock colour (hex RRGGBB, blank = theme)");
+        assert!(colour.colour() && !colour.numeric());
+        assert_eq!(colour.problem(""), None);
+        assert_eq!(colour.problem("#ffaa00"), None);
+        assert!(colour.problem("ffaa0").is_some());
+        assert_eq!(hex_rgb("FFAA00"), Some(0xFFAA00));
     }
 
     #[test]

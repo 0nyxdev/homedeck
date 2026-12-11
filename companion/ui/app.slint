@@ -65,6 +65,7 @@ component NavItem inherits Rectangle {
     in property <string> glyph;
     in property <string> label;
     in property <bool> selected;
+    in property <bool> badge;
     callback clicked;
     height: 38px;
     border-radius: 10px;
@@ -100,19 +101,53 @@ component NavItem inherits Rectangle {
             font-weight: root.selected ? 600 : 400;
             color: root.selected ? Theme.text : Theme.muted;
         }
+        if root.badge: Rectangle {
+            y: (parent.height - 8px) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.warn;
+        }
+        Rectangle { width: 6px; }
     }
 }
 
 export struct FieldRow {
     section: string,
-    header: bool,
     label: string,
+    // The label's aside ("0 = off"), or what is wrong with the value.
+    note: string,
+    invalid: bool,
+    // bool, choice, number, colour or text.
     kind: string,
     value: string,
     unit: string,
     options: [string],
     option-index: int,
     changed: bool,
+    // Matches the search box.
+    matches: bool,
+    swatch: color,
+}
+
+export struct SectionRow {
+    name: string,
+    changes: int,
+}
+
+// A small round button showing a Segoe Fluent glyph, for steppers and undo.
+component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    opacity: root.enabled ? 1 : 0.35;
+    background: ta.pressed ? #ffffff2a : (ta.has-hover ? #ffffff1a : #ffffff0d);
+    animate background { duration: 100ms; }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Text { text: root.glyph; font-family: Theme.icons; font-size: 11px; color: Theme.text; }
 }
 
 // A settings row in the Windows 11 style: title and description on the left, control on the right.
@@ -172,13 +207,29 @@ component Step inherits HorizontalLayout {
 component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
+    // Unsaved changes in this section, shown as a count.
+    in property <int> count;
     callback clicked;
     height: 30px;
-    width: t.preferred-width + 24px;
+    horizontal-stretch: 0;
     border-radius: 15px;
     background: root.selected ? Theme.text : (ta.has-hover ? #ffffff1a : #ffffff0d);
+    animate background { duration: 120ms; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    t := Text { text: root.label; font-size: 12px; font-weight: 600; color: root.selected ? #111113 : Theme.text; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        Text { vertical-alignment: center; text: root.label; font-size: 12px; font-weight: 600; color: root.selected ? #111113 : Theme.text; }
+        if root.count > 0: Rectangle {
+            y: (parent.height - 16px) / 2;
+            width: max(16px, n.preferred-width + 8px);
+            height: 16px;
+            border-radius: 8px;
+            background: Theme.warn;
+            n := Text { text: root.count; font-size: 10px; font-weight: 700; color: #111113; }
+        }
+    }
 }
 
 export component AppWindow inherits Window {
@@ -235,6 +286,22 @@ export component AppWindow inherits Window {
     property <bool> dragged;
     callback save-button();
     callback try-button();
+    in property <[string]> captions;
+    in-out property <bool> confirm-delete;
+    callback browse-target();
+    // Turns a key press into a shortcut like "ctrl+shift+m", or "" while only modifiers are down.
+    callback record-key(string, bool, bool, bool, bool) -> string;
+    property <[string]> hints: [
+        "The app, file or folder to open on this PC.",
+        "Opens in this PC's default browser.",
+        "Runs with cmd on this PC, without a window.",
+        "Select Record, then press the keys.",
+        "Turns this PC's volume up.",
+        "Turns this PC's volume down.",
+        "Mutes or unmutes this PC.",
+        "Locks this PC.",
+        "Puts this PC to sleep.",
+    ];
 
     // Companion settings and updates
     in-out property <bool> autostart;
@@ -252,12 +319,19 @@ export component AppWindow inherits Window {
 
     // Echo Show settings
     in property <[FieldRow]> show-fields;
-    in property <[string]> show-sections;
+    in property <[SectionRow]> show-sections;
     property <int> section: 0;
     in property <int> draft-count;
+    in property <int> invalid-count;
+    in property <int> match-count;
     in property <string> show-settings-status;
+    in-out property <string> search;
+    property <int> search-focus;
     callback field-edited(int, string);
     callback field-chosen(int, int);
+    callback field-step(int, bool);
+    callback field-reset(int);
+    callback search-changed(string);
     callback apply-show-settings();
     callback discard-show-settings();
 
@@ -267,6 +341,34 @@ export component AppWindow inherits Window {
     // The Echo Show counts as set up once it is checking in or its settings have arrived.
     property <bool> known: root.show-connected || root.show-fields.length > 0;
     property <bool> setup: root.tab == 0 && (!root.known || root.pair-open);
+    property <bool> settings-form: root.tab == 0 && !root.setup && root.show-fields.length > 0;
+
+    // Keys nothing focused wanted: Ctrl+S saves, Ctrl+F searches, Esc backs out.
+    keys := FocusScope {
+    init => { self.focus(); }
+    // Captured before the focused field sees them, so they work while typing.
+    capture-key-pressed(e) => {
+        if e.modifiers.control && (e.text == "s" || e.text == "S") {
+            if root.settings-form && root.draft-count > 0 && root.invalid-count == 0 { root.apply-show-settings(); }
+            if root.tab == 1 && root.editing { root.save-button(); }
+            return accept;
+        }
+        if e.modifiers.control && (e.text == "f" || e.text == "F") {
+            root.tab = 0;
+            root.pair-open = false;
+            if root.settings-form { root.search-focus += 1; }
+            return accept;
+        }
+        reject
+    }
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            if root.tab == 1 && root.editing { root.editing = false; return accept; }
+            if root.setup && root.known { root.pair-open = false; return accept; }
+            if root.search != "" { root.search = ""; root.search-changed(""); return accept; }
+        }
+        reject
+    }
 
     HorizontalLayout {
         // ---- Sidebar ----
@@ -284,7 +386,7 @@ export component AppWindow inherits Window {
                     Text { text: "HomeDeck"; font-size: 20px; font-weight: 700; color: Theme.text; }
                     Text { text: "Companion"; font-size: 13px; color: Theme.muted; }
                 }
-                NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 0; clicked => { root.tab = 0; } }
+                NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 0; badge: root.show-update || root.draft-count > 0; clicked => { root.tab = 0; } }
                 NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
                 Rectangle { vertical-stretch: 1; }
                 // Status, which leads to setup when the Show isn't connected.
@@ -327,7 +429,7 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 2; clicked => { root.tab = 2; } }
+                NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 2; badge: root.companion-update; clicked => { root.tab = 2; } }
             }
         }
 
@@ -501,59 +603,125 @@ export component AppWindow inherits Window {
                 }
                 if root.show-fields.length > 0: HorizontalLayout {
                     spacing: 6px;
-                    alignment: start;
                     for s[i] in root.show-sections: Chip {
-                        label: s;
-                        selected: root.section == i;
-                        clicked => { root.section = i; }
+                        label: s.name;
+                        count: s.changes;
+                        selected: root.search == "" && root.section == i;
+                        clicked => {
+                            root.section = i;
+                            if root.search != "" { root.search = ""; root.search-changed(""); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    search-box := LineEdit {
+                        width: 200px;
+                        height: 30px;
+                        placeholder-text: "Search settings (Ctrl+F)";
+                        // Ctrl+F bumps the counter; the box itself sits inside a conditional, so it focuses itself.
+                        property <int> requests: root.search-focus;
+                        changed requests => { self.focus(); }
+                        text <=> root.search;
+                        edited(t) => { root.search-changed(t); }
                     }
                 }
                 if root.show-fields.length > 0: Card {
                     vertical-stretch: 1;
+                    if root.search != "" && root.match-count == 0: Text {
+                        x: 18px;
+                        width: parent.width - 36px;
+                        text: "No settings match \u{201c}" + root.search + "\u{201d}.";
+                        font-size: 13px;
+                        color: Theme.muted;
+                        horizontal-alignment: center;
+                    }
                     ScrollView {
                         VerticalLayout {
                             alignment: start;
                             padding-top: 4px;
                             padding-bottom: 4px;
                             for f[i] in root.show-fields: VerticalLayout {
-                                if f.section == root.show-sections[root.section]: HorizontalLayout {
-                                    padding-left: 18px;
-                                    padding-right: 14px;
-                                    padding-top: 6px;
-                                    padding-bottom: 6px;
-                                    spacing: 10px;
-                                    height: 52px;
-                                    Rectangle {
-                                        width: 6px;
-                                        Rectangle {
-                                            width: 6px;
-                                            height: 6px;
-                                            border-radius: 3px;
-                                            background: f.changed ? Theme.warn : transparent;
+                                if (root.search == "" ? f.section == root.show-sections[root.section].name : f.matches): Rectangle {
+                                    background: f.invalid ? #ff69611a : (f.changed ? #ff9f0a0f : transparent);
+                                    animate background { duration: 150ms; }
+                                    HorizontalLayout {
+                                        padding-left: 18px;
+                                        padding-right: 14px;
+                                        padding-top: 7px;
+                                        padding-bottom: 7px;
+                                        spacing: 8px;
+                                        min-height: 52px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            spacing: 1px;
+                                            Text {
+                                                text: root.search != "" ? f.label + "  \u{00b7}  " + f.section : f.label;
+                                                font-size: 13px;
+                                                color: Theme.text;
+                                                wrap: word-wrap;
+                                            }
+                                            if f.note != "": Text {
+                                                text: f.note;
+                                                font-size: 11px;
+                                                color: f.invalid ? Theme.danger : Theme.muted;
+                                                wrap: word-wrap;
+                                            }
                                         }
-                                    }
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: center;
-                                        text: f.unit != "" ? f.label + " (" + f.unit + ")" : f.label;
-                                        font-size: 13px;
-                                        color: Theme.text;
-                                        wrap: word-wrap;
-                                    }
-                                    if f.kind == "bool": Switch {
-                                        checked: f.value == "true";
-                                        toggled => { root.field-edited(i, self.checked ? "true" : "false"); }
-                                    }
-                                    if f.kind == "choice": ComboBox {
-                                        width: 200px;
-                                        model: f.options;
-                                        current-index: f.option-index;
-                                        selected => { root.field-chosen(i, self.current-index); }
-                                    }
-                                    if f.kind == "number" || f.kind == "text": LineEdit {
-                                        width: 200px;
-                                        text: f.value;
-                                        edited(t) => { root.field-edited(i, t); }
+                                        // Undo goes back to what the Echo Show has.
+                                        if f.changed: IconButton {
+                                            y: (parent.height - 30px) / 2;
+                                            glyph: "\u{E7A7}";
+                                            clicked => { root.field-reset(i); }
+                                        }
+                                        if f.kind == "bool": Switch {
+                                            checked: f.value == "true";
+                                            toggled => { root.field-edited(i, self.checked ? "true" : "false"); }
+                                        }
+                                        if f.kind == "choice": ComboBox {
+                                            width: 210px;
+                                            model: f.options;
+                                            current-index: f.option-index;
+                                            selected => { root.field-chosen(i, self.current-index); }
+                                        }
+                                        if f.kind == "number": HorizontalLayout {
+                                            spacing: 6px;
+                                            width: 210px;
+                                            IconButton { y: (parent.height - 30px) / 2; glyph: "\u{E738}"; clicked => { root.field-step(i, false); } }
+                                            LineEdit {
+                                                width: 80px;
+                                                horizontal-alignment: center;
+                                                text: f.value;
+                                                edited(t) => { root.field-edited(i, t); }
+                                            }
+                                            IconButton { y: (parent.height - 30px) / 2; glyph: "\u{E710}"; clicked => { root.field-step(i, true); } }
+                                            Text { width: 46px; vertical-alignment: center; text: f.unit; font-size: 12px; color: Theme.muted; }
+                                        }
+                                        if f.kind == "colour": HorizontalLayout {
+                                            spacing: 8px;
+                                            width: 210px;
+                                            Rectangle {
+                                                y: (parent.height - 26px) / 2;
+                                                width: 26px;
+                                                height: 26px;
+                                                border-radius: 13px;
+                                                border-width: 1px;
+                                                border-color: #ffffff30;
+                                                background: f.swatch;
+                                                // Blank means the theme's colour.
+                                                if f.value == "": Text { text: "A"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+                                            }
+                                            LineEdit {
+                                                horizontal-stretch: 1;
+                                                text: f.value;
+                                                placeholder-text: "Theme colour";
+                                                edited(t) => { root.field-edited(i, t); }
+                                            }
+                                        }
+                                        if f.kind == "text": LineEdit {
+                                            width: 210px;
+                                            text: f.value;
+                                            edited(t) => { root.field-edited(i, t); }
+                                        }
                                     }
                                 }
                             }
@@ -564,7 +732,7 @@ export component AppWindow inherits Window {
                 if root.draft-count > 0 || root.show-settings-status != "": Rectangle {
                     height: 52px;
                     border-radius: 14px;
-                    background: root.draft-count > 0 ? #ff9f0a1f : transparent;
+                    background: root.draft-count > 0 ? (root.invalid-count > 0 ? #ff69611f : #ff9f0a1f) : #ffffff0a;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 10px;
@@ -572,13 +740,21 @@ export component AppWindow inherits Window {
                         Text {
                             horizontal-stretch: 1;
                             vertical-alignment: center;
-                            text: root.draft-count > 0 ? (root.draft-count == 1 ? "1 unsaved change" : root.draft-count + " unsaved changes") : root.show-settings-status;
+                            text: root.draft-count == 0 ? root.show-settings-status
+                                : root.invalid-count > 0 ? "Fix the value marked in red to apply."
+                                : (root.draft-count == 1 ? "1 unsaved change" : root.draft-count + " unsaved changes") + (root.show-connected ? "" : ". The Echo Show picks them up when it's back.");
                             font-size: 13px;
                             color: Theme.text;
                             wrap: word-wrap;
                         }
                         if root.draft-count > 0: PillButton { y: 10px; label: "Discard"; clicked => { root.discard-show-settings(); } }
-                        if root.draft-count > 0: PillButton { y: 10px; label: "Apply to Echo Show"; primary: true; clicked => { root.apply-show-settings(); } }
+                        if root.draft-count > 0: PillButton {
+                            y: 10px;
+                            label: "Apply to Echo Show";
+                            primary: true;
+                            enabled: root.invalid-count == 0;
+                            clicked => { root.apply-show-settings(); }
+                        }
                     }
                 }
             }
@@ -620,6 +796,9 @@ export component AppWindow inherits Window {
                                 border-color: #ffffff60;
                             }
                             for b[i] in root.buttons: Rectangle {
+                                // The tile being edited shows the editor's values as you type.
+                                property <bool> live: root.editing && root.edit-index == i;
+                                property <color> tint: self.live ? root.colors[root.edit-color] : b.color;
                                 x: root.drag-from == i ? root.drag-x - tile.pressed-x : mod(i, 2) * (grid.tile-w + grid.gap);
                                 y: root.drag-from == i ? root.drag-y - tile.pressed-y : floor(i / 2) * (grid.tile-h + grid.gap);
                                 opacity: root.drag-from == i ? 0.85 : 1;
@@ -628,9 +807,9 @@ export component AppWindow inherits Window {
                                 width: grid.tile-w;
                                 height: grid.tile-h;
                                 border-radius: 14px;
-                                background: b.color.with-alpha(tile.has-hover ? 0.4 : 0.28);
-                                border-width: root.editing && root.edit-index == i ? 2px : 1px;
-                                border-color: root.editing && root.edit-index == i ? Theme.text : b.color.with-alpha(0.6);
+                                background: self.tint.with-alpha(tile.has-hover ? 0.4 : 0.28);
+                                border-width: self.live ? 2px : 1px;
+                                border-color: self.live ? Theme.text : self.tint.with-alpha(0.6);
                                 // Click edits; dragging more than a few pixels reorders.
                                 tile := TouchArea {
                                     mouse-cursor: root.drag-from == i ? MouseCursor.grabbing : MouseCursor.pointer;
@@ -661,17 +840,17 @@ export component AppWindow inherits Window {
                                     padding-left: 12px;
                                     padding-right: 10px;
                                     spacing: 10px;
-                                    if b.has-picture: Image {
+                                    if live ? root.edit-has-picture : b.has-picture: Image {
                                         y: (parent.height - 34px) / 2;
                                         width: 34px;
                                         height: 34px;
-                                        source: b.picture;
+                                        source: live ? root.edit-picture : b.picture;
                                         image-fit: contain;
                                     }
                                     VerticalLayout {
                                         alignment: center;
-                                        Text { text: b.label; font-size: 14px; font-weight: 600; color: Theme.text; overflow: elide; }
-                                        Text { text: b.caption; font-size: 11px; color: Theme.muted; overflow: elide; }
+                                        Text { text: !live ? b.label : root.edit-label != "" ? root.edit-label : "Untitled"; font-size: 14px; font-weight: 600; color: Theme.text; overflow: elide; }
+                                        Text { text: live ? root.captions[root.edit-kind] : b.caption; font-size: 11px; color: Theme.muted; overflow: elide; }
                                     }
                                 }
                             }
@@ -681,15 +860,27 @@ export component AppWindow inherits Window {
                                 y: floor(root.buttons.length / 2) * (grid.tile-h + grid.gap);
                                 width: grid.tile-w;
                                 height: grid.tile-h;
+                                property <bool> live: root.editing && root.edit-index < 0;
                                 border-radius: 14px;
-                                border-width: 1px;
-                                border-color: add.has-hover ? #ffffff40 : #ffffff1f;
-                                background: root.editing && root.edit-index < 0 ? #ffffff14 : transparent;
+                                border-width: self.live ? 2px : 1px;
+                                border-color: self.live ? Theme.text : (add.has-hover ? #ffffff40 : #ffffff1f);
+                                background: self.live ? root.colors[root.edit-color].with-alpha(0.28) : (add.has-hover ? #ffffff08 : transparent);
                                 add := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => { root.add-button(); }
                                 }
-                                HorizontalLayout {
+                                if root.editing && root.edit-index < 0: HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    if root.edit-has-picture: Image { y: (parent.height - 34px) / 2; width: 34px; height: 34px; source: root.edit-picture; image-fit: contain; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: root.edit-label != "" ? root.edit-label : "New button"; font-size: 14px; font-weight: 600; color: Theme.text; overflow: elide; }
+                                        Text { text: root.captions[root.edit-kind]; font-size: 11px; color: Theme.muted; overflow: elide; }
+                                    }
+                                }
+                                if !(root.editing && root.edit-index < 0): HorizontalLayout {
                                     alignment: center;
                                     spacing: 8px;
                                     Text { vertical-alignment: center; text: "\u{E710}"; font-family: Theme.icons; font-size: 13px; color: Theme.muted; }
@@ -716,16 +907,47 @@ export component AppWindow inherits Window {
                             horizontal-alignment: center;
                         }
                     }
+                    // Catches the next key press while recording a shortcut.
+                    rec := FocusScope {
+                        width: 0px;
+                        height: 0px;
+                        key-pressed(e) => {
+                            if e.text == Key.Escape { keys.focus(); return accept; }
+                            let chord = root.record-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta);
+                            if chord != "" {
+                                root.edit-value = chord;
+                                keys.focus();
+                            }
+                            accept
+                        }
+                    }
                     if root.editing: VerticalLayout {
                         padding: 18px;
                         spacing: 8px;
                         alignment: start;
                         Caption { text: root.edit-index < 0 ? "NEW BUTTON" : "BUTTON"; }
                         Text { text: "Label"; font-size: 12px; color: Theme.muted; }
-                        LineEdit { text <=> root.edit-label; placeholder-text: "What the Echo Show shows"; }
+                        LineEdit { text <=> root.edit-label; placeholder-text: "What the Echo Show shows"; accepted => { root.save-button(); } }
                         Text { text: "When tapped"; font-size: 12px; color: Theme.muted; }
                         ComboBox { model: root.kinds; current-index <=> root.edit-kind; }
-                        if root.edit-kind < 4: LineEdit { text <=> root.edit-value; placeholder-text: root.placeholders[root.edit-kind]; }
+                        if root.edit-kind < 4: HorizontalLayout {
+                            spacing: 6px;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                text <=> root.edit-value;
+                                placeholder-text: rec.has-focus ? "Press the keys…" : root.placeholders[root.edit-kind];
+                                accepted => { root.save-button(); }
+                            }
+                            if root.edit-kind == 0: PillButton { y: 2px; label: "Browse…"; clicked => { root.browse-target(); } }
+                            if root.edit-kind == 3: PillButton {
+                                y: 2px;
+                                label: rec.has-focus ? "Press keys…" : "Record";
+                                primary: rec.has-focus;
+                                clicked => { if rec.has-focus { keys.focus(); } else { rec.focus(); } }
+                            }
+                        }
+                        Text { text: root.hints[root.edit-kind]; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
+                        Rectangle { height: 2px; }
                         Text { text: "Look"; font-size: 12px; color: Theme.muted; }
                         HorizontalLayout {
                             spacing: 8px;
@@ -760,24 +982,43 @@ export component AppWindow inherits Window {
                             PillButton { y: 4px; label: root.edit-has-picture ? "Change picture" : "Add picture"; clicked => { root.choose-picture(); } }
                             if root.edit-has-picture: PillButton { y: 4px; label: "Remove"; clicked => { root.clear-picture(); } }
                         }
-                        if root.edit-error != "": Text { text: root.edit-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
+                        if root.edit-error != "": HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "\u{E7BA}"; font-family: Theme.icons; font-size: 12px; color: Theme.warn; }
+                            Text { horizontal-stretch: 1; text: root.edit-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
+                        }
                         Rectangle { height: 6px; }
                         HorizontalLayout {
                             spacing: 8px;
-                            PillButton { label: "Save"; primary: true; clicked => { root.save-button(); } }
                             PillButton { label: "Try it"; clicked => { root.try-button(); } }
                             Rectangle { horizontal-stretch: 1; }
                             PillButton { label: "Cancel"; clicked => { root.editing = false; } }
+                            PillButton { label: "Save"; primary: true; clicked => { root.save-button(); } }
                         }
+                        if root.edit-index >= 0: Rectangle { height: 1px; background: Theme.hairline; }
+                        // Deleting takes a second click, so a slip doesn't lose a button.
                         if root.edit-index >= 0: HorizontalLayout {
                             spacing: 8px;
-                            Rectangle { horizontal-stretch: 1; }
+                            if root.confirm-delete: Text {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                text: "Delete this button?";
+                                font-size: 12px;
+                                color: Theme.text;
+                            }
+                            if !root.confirm-delete: Rectangle { horizontal-stretch: 1; }
+                            if root.confirm-delete: PillButton { label: "Keep"; clicked => { root.confirm-delete = false; } }
                             PillButton {
-                                label: "Delete";
+                                label: root.confirm-delete ? "Delete" : "Delete button";
                                 destructive: true;
                                 clicked => {
-                                    root.delete-button(root.edit-index);
-                                    root.editing = false;
+                                    if root.confirm-delete {
+                                        root.delete-button(root.edit-index);
+                                        root.editing = false;
+                                        root.toast = "Button deleted.";
+                                    } else {
+                                        root.confirm-delete = true;
+                                    }
                                 }
                             }
                         }
@@ -835,6 +1076,8 @@ export component AppWindow inherits Window {
 
             if root.tab == 2 || root.setup: Rectangle { vertical-stretch: 1; }
         }
+    }
+
     }
 
     // Toast, cleared after a few seconds.

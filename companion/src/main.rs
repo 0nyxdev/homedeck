@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 slint::include_modules!();
 
@@ -51,13 +51,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let ui = AppWindow::new()?;
+    let snapshot_dir = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
+    if snapshot_dir.is_none() && !single_instance(ui.as_weak()) {
+        return Ok(());
+    }
     let icon = app_icon(64);
     ui.set_app_icon(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(icon.as_raw(), 64, 64)));
     ui.set_address(format!("{ip}:{}", pairing::PORT).into());
     ui.set_autostart(autostart_enabled());
     ui.set_companion_version(updater::VERSION.into());
     ui.set_latest_version("Not checked yet".into());
-    let snapshot_dir = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
     if snapshot_dir.is_some() {
         // Docs and visual checks: no server, so it can run beside the real companion.
     } else if let Err(e) = server::spawn(ip, &pairing, shared.clone()) {
@@ -69,19 +72,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     button_editor(&ui, &shared);
     update_controls(&ui, &shared);
     show_settings_controls(&ui, &shared);
-
-    // Connection status: the Show checks in every few seconds while it is paired.
-    let weak = ui.as_weak();
-    let (seen, show_ip) = (shared.last_seen.clone(), shared.show_ip.clone());
-    let status = slint::Timer::default();
-    status.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
-        if let Some(ui) = weak.upgrade() {
-            ui.set_show_connected(seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30)));
-            if let Some(ip) = *show_ip.lock().unwrap() {
-                ui.set_show_ip(ip.to_string().into());
-            }
-        }
-    });
 
     let weak = ui.as_weak();
     ui.on_autostart_toggled(move |on| {
@@ -106,6 +96,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()?;
+
+    // Connection status: the Show checks in every few seconds while it is paired.
+    let weak = ui.as_weak();
+    let (seen, show_ip) = (shared.last_seen.clone(), shared.show_ip.clone());
+    let status = slint::Timer::default();
+    let mut tooltip = String::new();
+    status.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let connected = seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30));
+        ui.set_show_connected(connected);
+        if let Some(ip) = *show_ip.lock().unwrap() {
+            ui.set_show_ip(ip.to_string().into());
+        }
+        // Once a fresh pairing connects, the setup guide has done its job.
+        if connected && ui.get_pair_open() && ui.get_pair_state() == 2 {
+            ui.set_pair_open(false);
+            ui.set_pair_state(0);
+            ui.set_pair_status("".into());
+            ui.set_toast("Echo Show connected.".into());
+        }
+        let text = format!("HomeDeck Companion: {}", if connected { "Echo Show connected" } else { "Echo Show not connected" });
+        if text != tooltip {
+            let _ = _tray.set_tooltip(Some(&text));
+            tooltip = text;
+        }
+    });
+
     let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
     let weak = ui.as_weak();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -121,7 +138,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }));
     let weak = ui.as_weak();
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
-        if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
             on_ui(&weak, |ui| {
                 let _ = ui.show();
             });
@@ -134,7 +151,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             {"key":"themeMode","section":"Display","label":"Theme","type":"choice","value":"AUTO","options":[{"value":"AUTO","label":"Auto (quiet hours)"},{"value":"DAY","label":"Always day"}]},
             {"key":"dayBrightnessPercent","section":"Display","label":"Day brightness","type":"number","value":"100","unit":"%"},
             {"key":"clock24h","section":"Display","label":"24-hour clock","type":"bool","value":"true"},
+            {"key":"inactivityDimMinutes","section":"Display","label":"Dim when idle after (0 = off)","type":"number","value":"5","unit":"min"},
             {"key":"clockColorRgb","section":"Display","label":"Clock colour (hex RRGGBB, blank = theme)","type":"text","value":""},
+            {"key":"clockShowGlucose","section":"Display","label":"Glucose on clock","type":"bool","value":"true"},
             {"key":"lowMgDl","section":"Glucose","label":"Low","type":"text","value":"3.9","unit":"mmol/L"},
             {"key":"alarmEnabled","section":"Alarms","label":"Glucose alarms","type":"bool","value":"true"}]}"#;
         shared.settings.lock().unwrap().report(serde_json::from_str(sample)?);
@@ -147,7 +166,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Polls the Windows media session off the UI thread; the window's buttons go back over a channel.
+/// One companion at a time: launching it again opens the running one's window instead of a
+/// second copy that can't listen. After an update the new copy waits for the old one to exit.
+fn single_instance(weak: slint::Weak<AppWindow>) -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE};
+    let updated = std::env::args().any(|a| a == "--updated");
+    for _ in 0..50 {
+        let Ok(event) = (unsafe { CreateEventW(None, false, false, w!("Local\\HomeDeckCompanionShow")) }) else { return true };
+        if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+            let handle = event.0 as usize;
+            std::thread::spawn(move || {
+                while unsafe { WaitForSingleObject(HANDLE(handle as *mut _), INFINITE) } == WAIT_OBJECT_0 {
+                    on_ui(&weak, |ui| {
+                        let _ = ui.show();
+                    });
+                }
+            });
+            return true;
+        }
+        if !updated {
+            // A login-time start stays quiet; anything else brings the running window forward.
+            if !std::env::args().any(|a| a == "--minimized") {
+                let _ = unsafe { SetEvent(event) };
+            }
+            return false;
+        }
+        let _ = unsafe { CloseHandle(event) };
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    true
+}
+
+/// Pairing: copy the code, make a new one, or pair over the Show's wireless debugging.
 fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAddr, fingerprint: &str) {
     let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
     ui.on_copy_code(move || {
@@ -171,7 +223,10 @@ fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAdd
     let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
     ui.on_pair_show(move |address| {
         let Some(ui) = weak.upgrade() else { return };
-        let Ok(show) = address.trim().parse::<std::net::IpAddr>() else {
+        // "192.168.1.50:5555" (as wireless debugging shows it) works too.
+        let address = address.trim();
+        let parsed = address.parse::<std::net::SocketAddr>().map(|a| a.ip()).or_else(|_| address.parse::<std::net::IpAddr>());
+        let Ok(show) = parsed else {
             ui.set_pair_state(3);
             ui.set_pair_status("That isn't an address. It looks like 192.168.1.50 and is shown on the Echo Show's PC page.".into());
             return;
@@ -194,14 +249,14 @@ fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAdd
     });
 }
 
-/// The Buttons tab: list, reorder, add, edit, delete and try. Every change is saved at once
-/// and the Show picks it up on its next refresh.
 /// A stored button picture for the UI (decoded here: slint is built without image decoders).
 fn picture(hash: Option<&str>) -> Option<slint::Image> {
     let rgba = image::open(buttons::image_path(hash?)?).ok()?.to_rgba8();
     Some(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())))
 }
 
+/// The Buttons tab: list, reorder, add, edit, delete and try. Every change is saved at once
+/// and the Show picks it up on its next refresh.
 fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     let rows: Rc<VecModel<ButtonRow>> = Rc::new(VecModel::default());
     ui.set_buttons(ModelRc::from(rows.clone()));
@@ -210,6 +265,15 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
         ["C:\\Windows\\System32\\notepad.exe", "https://example.com", "shutdown /a", "ctrl+shift+m"].map(SharedString::from).to_vec(),
     )));
     ui.set_colors(ModelRc::new(VecModel::from(COLORS.iter().map(|c| hex_color(c)).collect::<Vec<_>>())));
+    ui.set_captions(ModelRc::new(VecModel::from(Action::KINDS.iter().map(|(k, _)| SharedString::from(Action::kind_caption(k))).collect::<Vec<_>>())));
+    ui.on_record_key(|key, ctrl, alt, shift, win| keys::chord(&key, ctrl, alt, shift, win).unwrap_or_default().into());
+    let weak = ui.as_weak();
+    ui.on_browse_target(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if let Some(path) = rfd::FileDialog::new().set_title("Choose what the button opens").pick_file() {
+            ui.set_edit_value(path.display().to_string().into());
+        }
+    });
 
     let refresh = {
         let (rows, store) = (rows.clone(), shared.buttons.clone());
@@ -286,6 +350,7 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
         ui.set_edit_value("".into());
         ui.set_edit_color(0);
         ui.set_edit_error("".into());
+        ui.set_confirm_delete(false);
         ui.set_editing(true);
     });
 
@@ -300,6 +365,7 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
         ui.set_edit_value(b.action.value().into());
         ui.set_edit_color(COLORS.iter().position(|c| *c == b.color).unwrap_or(0) as i32);
         ui.set_edit_error("".into());
+        ui.set_confirm_delete(false);
         ui.set_editing(true);
     });
 
@@ -357,11 +423,35 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     let weak = ui.as_weak();
     ui.on_try_button(move || {
         let Some(ui) = weak.upgrade() else { return };
-        match edited(&ui).and_then(|(_, action, _)| buttons::run(&action)) {
-            Ok(()) => ui.set_edit_error("".into()),
+        match edited(&ui).and_then(|(label, action, _)| buttons::run(&action).map(|()| label)) {
+            Ok(label) => {
+                ui.set_edit_error("".into());
+                ui.set_toast(format!("Ran \u{201c}{label}\u{201d} on this PC.").into());
+            }
             Err(e) => ui.set_edit_error(e.into()),
         }
     });
+}
+
+/// One drawn settings row: the Show's field with the value being edited.
+fn field_row(f: &show_settings::Field, value: &str, changed: bool, query: &str) -> FieldRow {
+    let (title, note) = f.title_and_note();
+    let problem = f.problem(value);
+    let q = query.trim().to_lowercase();
+    FieldRow {
+        section: f.section.as_str().into(),
+        label: title.into(),
+        note: problem.unwrap_or(note).into(),
+        invalid: problem.is_some(),
+        kind: if f.numeric() { "number" } else if f.colour() { "colour" } else { f.kind.as_str() }.into(),
+        value: value.into(),
+        unit: f.unit.as_str().into(),
+        options: ModelRc::new(VecModel::from(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
+        option_index: f.options.iter().position(|o| o.value == value).map_or(-1, |p| p as i32),
+        changed,
+        matches: !q.is_empty() && (f.label.to_lowercase().contains(&q) || f.section.to_lowercase().contains(&q)),
+        swatch: show_settings::hex_rgb(value).map_or(slint::Color::from_argb_u8(0, 0, 0, 0), |v| hex_color(&format!("{v:06x}"))),
+    }
 }
 
 /// The Echo Show tab: a form built from the fields the Show reports. Edits collect here
@@ -373,44 +463,54 @@ fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
     let drafts: Rc<RefCell<BTreeMap<String, String>>> = Rc::default();
     // Fields as last drawn, so edits can be compared with the Show's value.
     let drawn: Rc<RefCell<Vec<show_settings::Field>>> = Rc::default();
+    let query: Rc<RefCell<String>> = Rc::default();
 
-    let redraw = {
-        let (rows, drawn, store, weak) = (rows.clone(), drawn.clone(), shared.settings.clone(), ui.as_weak());
+    // Section chips with how many unsaved changes each holds, plus the totals for the save bar.
+    let tally = {
+        let (rows, drawn, drafts, weak) = (rows.clone(), drawn.clone(), drafts.clone(), ui.as_weak());
         Rc::new(move || {
-            let fields = store.lock().unwrap().fields.clone();
-            let mut sections: Vec<SharedString> = Vec::new();
-            for f in &fields {
-                if sections.last().is_none_or(|s| s.as_str() != f.section) {
-                    sections.push(f.section.as_str().into());
+            let Some(ui) = weak.upgrade() else { return };
+            let (drawn, drafts) = (drawn.borrow(), drafts.borrow());
+            let mut sections: Vec<SectionRow> = Vec::new();
+            for f in drawn.iter() {
+                if sections.last().is_none_or(|s| s.name.as_str() != f.section) {
+                    sections.push(SectionRow { name: f.section.as_str().into(), changes: 0 });
+                }
+                if drafts.contains_key(&f.key) {
+                    sections.last_mut().unwrap().changes += 1;
                 }
             }
-            if let Some(ui) = weak.upgrade() {
-                ui.set_show_sections(ModelRc::new(VecModel::from(sections)));
+            ui.set_show_sections(ModelRc::new(VecModel::from(sections)));
+            ui.set_draft_count(drafts.len() as i32);
+            ui.set_invalid_count(rows.iter().filter(|r| r.invalid).count() as i32);
+            ui.set_match_count(rows.iter().filter(|r| r.matches).count() as i32);
+        })
+    };
+
+    let redraw = {
+        let (rows, drawn, drafts, query, store, tally) = (rows.clone(), drawn.clone(), drafts.clone(), query.clone(), shared.settings.clone(), tally.clone());
+        Rc::new(move || {
+            let fields = store.lock().unwrap().fields.clone();
+            {
+                let (drafts, q) = (drafts.borrow(), query.borrow());
+                rows.set_vec(
+                    fields
+                        .iter()
+                        .map(|f| match drafts.get(&f.key) {
+                            Some(v) => field_row(f, v, true, &q),
+                            None => field_row(f, &f.value, false, &q),
+                        })
+                        .collect::<Vec<_>>(),
+                );
             }
-            rows.set_vec(
-                fields
-                    .iter()
-                    .enumerate()
-                    .map(|(i, f)| FieldRow {
-                        section: f.section.as_str().into(),
-                        header: i == 0 || fields[i - 1].section != f.section,
-                        label: f.label.as_str().into(),
-                        kind: f.kind.as_str().into(),
-                        value: f.value.as_str().into(),
-                        unit: f.unit.as_str().into(),
-                        options: ModelRc::new(VecModel::from(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
-                        option_index: f.options.iter().position(|o| o.value == f.value).map_or(-1, |p| p as i32),
-                        changed: false,
-                    })
-                    .collect::<Vec<_>>(),
-            );
             *drawn.borrow_mut() = fields;
+            tally();
         })
     };
 
     // Records one edit; setting a field back to the Show's value drops it.
     let edit = {
-        let (rows, drawn, drafts, weak) = (rows.clone(), drawn.clone(), drafts.clone(), ui.as_weak());
+        let (rows, drawn, drafts, query, tally) = (rows.clone(), drawn.clone(), drafts.clone(), query.clone(), tally.clone());
         Rc::new(move |i: usize, value: String| {
             let Some(field) = drawn.borrow().get(i).cloned() else { return };
             let changed = value != field.value;
@@ -419,48 +519,68 @@ fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
             } else {
                 drafts.borrow_mut().remove(&field.key);
             }
-            if let Some(mut row) = rows.row_data(i) {
-                row.value = value.into();
-                row.changed = changed;
-                row.option_index = field.options.iter().position(|o| o.value == row.value.as_str()).map_or(-1, |p| p as i32);
-                rows.set_row_data(i, row);
-            }
-            if let Some(ui) = weak.upgrade() {
-                ui.set_draft_count(drafts.borrow().len() as i32);
-            }
+            rows.set_row_data(i, field_row(&field, &value, changed, &query.borrow()));
+            tally();
         })
     };
     let e = edit.clone();
     ui.on_field_edited(move |i, value| e(i as usize, value.to_string()));
-    let (e, drawn2) = (edit.clone(), drawn.clone());
+    let (e, d) = (edit.clone(), drawn.clone());
     ui.on_field_chosen(move |i, choice| {
-        let value = drawn2.borrow().get(i as usize).and_then(|f| f.options.get(choice as usize)).map(|o| o.value.clone());
+        let value = d.borrow().get(i as usize).and_then(|f| f.options.get(choice as usize)).map(|o| o.value.clone());
         if let Some(value) = value {
             e(i as usize, value);
         }
     });
+    let (e, d) = (edit.clone(), drawn.clone());
+    ui.on_field_reset(move |i| {
+        let value = d.borrow().get(i as usize).map(|f| f.value.clone());
+        if let Some(value) = value {
+            e(i as usize, value);
+        }
+    });
+    let (e, d, r) = (edit.clone(), drawn.clone(), rows.clone());
+    ui.on_field_step(move |i, up| {
+        let next = match (d.borrow().get(i as usize), r.row_data(i as usize)) {
+            (Some(f), Some(row)) => f.step(&row.value, up),
+            _ => None,
+        };
+        if let Some(value) = next {
+            e(i as usize, value);
+        }
+    });
+    let (r, d, q, t) = (rows.clone(), drawn.clone(), query.clone(), tally.clone());
+    ui.on_search_changed(move |text| {
+        *q.borrow_mut() = text.to_string();
+        for (i, f) in d.borrow().iter().enumerate() {
+            if let Some(mut row) = r.row_data(i) {
+                row.matches = field_row(f, &row.value, row.changed, &text).matches;
+                r.set_row_data(i, row);
+            }
+        }
+        t();
+    });
 
     let (weak, drafts2, store) = (ui.as_weak(), drafts.clone(), shared.settings.clone());
     ui.on_apply_show_settings(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_invalid_count() > 0 {
+            return;
+        }
         let edits = std::mem::take(&mut *drafts2.borrow_mut());
         store.lock().unwrap().submit(edits);
-        if let Some(ui) = weak.upgrade() {
-            ui.set_draft_count(0);
-            ui.set_show_settings_status("Sending to the Echo Show…".into());
-        }
+        ui.set_draft_count(0);
+        ui.set_show_settings_status("Sending to the Echo Show…".into());
     });
-    let (weak, drafts2, r) = (ui.as_weak(), drafts.clone(), redraw.clone());
+    let (drafts2, r) = (drafts.clone(), redraw.clone());
     ui.on_discard_show_settings(move || {
         drafts2.borrow_mut().clear();
         r();
-        if let Some(ui) = weak.upgrade() {
-            ui.set_draft_count(0);
-        }
     });
 
     // Redraws when the Show reports something new, unless that would throw away edits in progress.
     let (weak, store) = (ui.as_weak(), shared.settings.clone());
-    let mut seen = 0;
+    let (mut seen, mut announced) = (0, false);
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
         let Some(ui) = weak.upgrade() else { return };
@@ -472,9 +592,20 @@ fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
             seen = revision;
             redraw();
         }
+        // A save is announced once and then gets out of the way; a refusal stays until the next edit.
+        if waiting || outcome.is_none() {
+            announced = false;
+        }
         let status = match (waiting, outcome.as_deref()) {
-            (true, _) => "Sending to the Echo Show…".to_string(),
-            (false, Some("")) => "Saved on the Echo Show.".to_string(),
+            (true, _) if ui.get_show_connected() => "Sending to the Echo Show…".to_string(),
+            (true, _) => "Waiting for the Echo Show. It picks these up as soon as it's back.".to_string(),
+            (false, Some("")) => {
+                if !announced {
+                    announced = true;
+                    ui.set_toast("Saved on the Echo Show.".into());
+                }
+                String::new()
+            }
             (false, Some(reason)) => format!("The Echo Show did not save that: {reason}"),
             (false, None) => String::new(),
         };
@@ -616,9 +747,26 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
         ("button-editor", Box::new(|ui: &AppWindow| {
             ui.invoke_edit_button(0);
         })),
+        ("button-new", Box::new(|ui: &AppWindow| {
+            ui.invoke_add_button();
+            ui.set_edit_label("Mute mic".into());
+            ui.set_edit_kind(3);
+            ui.set_edit_value("ctrl+shift+m".into());
+            ui.set_edit_color(4);
+        })),
         ("show-settings", Box::new(|ui: &AppWindow| {
             ui.set_editing(false);
             ui.set_tab(0);
+        })),
+        ("show-settings-edited", Box::new(|ui: &AppWindow| {
+            ui.invoke_field_step(1, false);
+            ui.invoke_field_edited(3, "5x".into());
+            ui.invoke_field_edited(4, "FF9F0A".into());
+        })),
+        ("show-settings-search", Box::new(|ui: &AppWindow| {
+            ui.invoke_field_edited(3, "10".into());
+            ui.set_search("clock".into());
+            ui.invoke_search_changed("clock".into());
         })),
         ("settings", Box::new(|ui: &AppWindow| ui.set_tab(2))),
     ];

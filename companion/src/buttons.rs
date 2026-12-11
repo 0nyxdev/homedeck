@@ -91,7 +91,11 @@ impl Action {
 
     /// Short label for the Show, e.g. "Shortcut".
     pub fn caption(&self) -> &'static str {
-        match self.kind() {
+        Self::kind_caption(self.kind())
+    }
+
+    pub fn kind_caption(kind: &str) -> &'static str {
+        match kind {
             "launch" => "App",
             "url" => "Website",
             "command" => "Command",

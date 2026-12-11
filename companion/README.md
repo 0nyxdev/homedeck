@@ -16,7 +16,9 @@ cargo build --release
 target\release\homedeck-companion.exe
 ```
 
-Closing the window keeps it in the tray; double-click the tray icon to reopen it. Turn on **Start with Windows** to launch it minimised at sign-in.
+Closing the window keeps it in the tray; click the tray icon (or launch it again) to reopen it. Only one copy runs at a time. Turn on **Start with Windows** to launch it minimised at sign-in.
+
+Keyboard: **Ctrl+S** applies Echo Show settings or saves the button being edited, **Ctrl+F** searches settings, **Esc** closes the editor or setup guide.
 
 ## Pair
 
