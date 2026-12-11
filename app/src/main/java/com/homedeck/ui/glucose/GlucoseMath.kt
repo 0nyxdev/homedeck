@@ -195,6 +195,15 @@ class ChartMap(
 }
 
 /** Calculated change over five minutes in the user's unit, signed. Null when unknown. */
+/**
+ * Rate of change in mg/dL per minute, from [mgdl] at [at] back to the newest reading at least
+ * 5 minutes older (up to 15). A one-minute step would multiply sensor jitter into a false swing.
+ */
+fun ratePerMinute(points: List<GlucoseEntity>, at: Long, mgdl: Double): Double? {
+    val base = points.filter { it.timestamp in at - 15 * 60_000L..at - 5 * 60_000L }.maxByOrNull { it.timestamp } ?: return null
+    return (mgdl - base.mgdl) / ((at - base.timestamp) / 60_000.0)
+}
+
 fun formatDelta(perMinuteMgdl: Double?, units: GlucoseUnit): String? {
     if (perMinuteMgdl == null || !perMinuteMgdl.isFinite()) return null
     val per5 = perMinuteMgdl * 5

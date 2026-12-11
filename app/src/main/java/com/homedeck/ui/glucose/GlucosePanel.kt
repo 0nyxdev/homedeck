@@ -111,8 +111,7 @@ private const val MIN_MS = 60_000L
 private const val HISTORY_REFRESH_MS = 30_000L
 
 /**
- * One calm card: the current value and its change on top, a range tab row, then a 1/3/6/12/24h
- * chart with the target range as a soft band. Stale, delayed or missing readings are labelled and
+ * The current value and its 5-minute change on the left; a 1/3/6/12/24h chart on the right. Stale, delayed or missing readings are labelled and
  * never shown as current. Long-press and drag the chart to inspect a point.
  */
 @Composable
@@ -146,7 +145,7 @@ fun GlucosePanel(
         FreshnessState.NotConfigured -> "LibreLinkUp isn't set up · add it in Settings"
         FreshnessState.Error -> if (latest == null) "No glucose reading yet" else "Last reading $age min ago · not current"
     }
-    val delta = current?.let { formatDelta(glucose.deltaPerMinute(), units) }
+    val delta = current?.let { formatDelta(ratePerMinute(history, it.timestampMillis, it.mgdl), units) }
     val status = statusWord(current?.mgdl, latest != null, settings.lowMgDl, settings.highMgDl, settings.urgentLowMgDl)
 
     // Inside the target range per AGP (3.9–10 mmol/L), capped by the user's own high alarm.

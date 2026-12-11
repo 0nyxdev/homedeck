@@ -20,6 +20,7 @@ import com.homedeck.deck.splitService
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 /** Format version written to every export. Import accepts only this version until a migration exists. */
 const val CONFIG_VERSION = 1
@@ -31,44 +32,9 @@ data class ImportedConfig(val settings: Settings, val deckButtons: List<DeckButt
 private data class ConfigFile(
     val format: String = "homedeck-config",
     val version: Int,
-    val settings: SettingsDto = SettingsDto(),
+    /** Typed values keyed like [Settings]; see [exportSettings]. */
+    val settings: JsonObject = JsonObject(emptyMap()),
     val deckButtons: List<DeckButton> = emptyList(),
-)
-
-/**
- * Exported settings. Only fields listed here leave the device: no LibreLinkUp credentials or
- * patient ID, no Home Assistant token, no glucose thresholds or alarm settings, no onboarding flag.
- * Defaults come from [Settings], so a file that omits a field keeps the default.
- */
-@Serializable
-private data class SettingsDto(
-    val units: String = Settings().units.name,
-    val haBaseUrl: String = Settings().haBaseUrl,
-    val alarmPhoneBluetooth: String = Settings().alarmPhoneBluetooth,
-    val alarmPhoneCheckMinutes: Int = Settings().alarmPhoneCheckMinutes,
-    val clock24h: Boolean = Settings().clock24h,
-    val clockShowSeconds: Boolean = Settings().clockShowSeconds,
-    val clockLeadingZero: Boolean = Settings().clockLeadingZero,
-    val clockFont: String = Settings().clockFont.name,
-    val clockBold: Boolean = Settings().clockBold,
-    val clockBackdrop: String = Settings().clockBackdrop.name,
-    val clockColorRgb: Int? = null,
-    val clockShowGlucose: Boolean = Settings().clockShowGlucose,
-    val clockMediaControls: Boolean = Settings().clockMediaControls,
-    val showPageIndicators: Boolean = Settings().showPageIndicators,
-    val animationsEnabled: Boolean = Settings().animationsEnabled,
-    val themeMode: String = Settings().themeMode.name,
-    val nightStyle: String = Settings().nightStyle.name,
-    val defaultPanel: String = Settings().defaultPanel.name,
-    val autoReturnMinutes: Int = Settings().autoReturnMinutes,
-    val nightDimStartHour: Int = Settings().nightDimStartHour,
-    val nightDimEndHour: Int = Settings().nightDimEndHour,
-    val nightBrightness: Int = Settings().nightBrightness,
-    val dayBrightnessPercent: Int = Settings().dayBrightnessPercent,
-    val alarmBrightnessPercent: Int = Settings().alarmBrightnessPercent,
-    val inactivityDimMinutes: Int = Settings().inactivityDimMinutes,
-    val screenTimeoutMinutes: Int = Settings().screenTimeoutMinutes,
-    val blankDuringQuietHours: Boolean = Settings().blankDuringQuietHours,
 )
 
 private val json = Json {
@@ -81,35 +47,7 @@ private val json = Json {
 fun exportJson(settings: Settings, buttons: List<DeckButton>): String {
     val file = ConfigFile(
         version = CONFIG_VERSION,
-        settings = SettingsDto(
-            units = settings.units.name,
-            haBaseUrl = settings.haBaseUrl,
-            alarmPhoneBluetooth = settings.alarmPhoneBluetooth,
-            alarmPhoneCheckMinutes = settings.alarmPhoneCheckMinutes,
-            clock24h = settings.clock24h,
-            clockShowSeconds = settings.clockShowSeconds,
-            clockLeadingZero = settings.clockLeadingZero,
-            clockFont = settings.clockFont.name,
-            clockBold = settings.clockBold,
-            clockBackdrop = settings.clockBackdrop.name,
-            clockColorRgb = settings.clockColorRgb,
-            clockShowGlucose = settings.clockShowGlucose,
-            clockMediaControls = settings.clockMediaControls,
-            showPageIndicators = settings.showPageIndicators,
-            animationsEnabled = settings.animationsEnabled,
-            themeMode = settings.themeMode.name,
-            nightStyle = settings.nightStyle.name,
-            defaultPanel = settings.defaultPanel.name,
-            autoReturnMinutes = settings.autoReturnMinutes,
-            nightDimStartHour = settings.nightDimStartHour,
-            nightDimEndHour = settings.nightDimEndHour,
-            nightBrightness = settings.nightBrightness,
-            dayBrightnessPercent = settings.dayBrightnessPercent,
-            alarmBrightnessPercent = settings.alarmBrightnessPercent,
-            inactivityDimMinutes = settings.inactivityDimMinutes,
-            screenTimeoutMinutes = settings.screenTimeoutMinutes,
-            blankDuringQuietHours = settings.blankDuringQuietHours,
-        ),
+        settings = exportSettings(settings),
         // HTTP header values are often secrets (Authorization, API keys). Export keeps the URL and drops headers.
         deckButtons = buttons.map { b ->
             val action = b.action
@@ -139,44 +77,11 @@ fun importJson(text: String, current: Settings = Settings()): Result<ImportedCon
             else "Unsupported config version ${file.version}"
         }
         // ponytail: no migrations until version 2 exists; add a when(file.version) here when it does.
-        val s = file.settings
-        val merged = current.copy(
-            units = parseEnum(s.units, "units"),
-            haBaseUrl = s.haBaseUrl.trim(),
-            alarmPhoneBluetooth = s.alarmPhoneBluetooth.trim(),
-            alarmPhoneCheckMinutes = s.alarmPhoneCheckMinutes,
-            clock24h = s.clock24h,
-            clockShowSeconds = s.clockShowSeconds,
-            clockLeadingZero = s.clockLeadingZero,
-            clockFont = parseEnum(s.clockFont, "clock font"),
-            clockBold = s.clockBold,
-            clockBackdrop = parseEnum(s.clockBackdrop, "clock backdrop"),
-            clockColorRgb = s.clockColorRgb,
-            clockShowGlucose = s.clockShowGlucose,
-            clockMediaControls = s.clockMediaControls,
-            showPageIndicators = s.showPageIndicators,
-            animationsEnabled = s.animationsEnabled,
-            themeMode = parseEnum(s.themeMode, "theme"),
-            nightStyle = parseEnum(s.nightStyle, "night style"),
-            defaultPanel = parseEnum(s.defaultPanel, "default panel"),
-            autoReturnMinutes = s.autoReturnMinutes,
-            nightDimStartHour = s.nightDimStartHour,
-            nightDimEndHour = s.nightDimEndHour,
-            nightBrightness = s.nightBrightness,
-            dayBrightnessPercent = s.dayBrightnessPercent,
-            alarmBrightnessPercent = s.alarmBrightnessPercent,
-            inactivityDimMinutes = s.inactivityDimMinutes,
-            screenTimeoutMinutes = s.screenTimeoutMinutes,
-            blankDuringQuietHours = s.blankDuringQuietHours,
-        )
-        merged.validationError()?.let { throw IllegalArgumentException(it) }
+        val merged = importSettings(current, file.settings).getOrThrow()
         validateButtons(file.deckButtons)
         ImportedConfig(merged, file.deckButtons)
     }
 }
-
-private inline fun <reified E : Enum<E>> parseEnum(raw: String, field: String): E =
-    enumValues<E>().firstOrNull { it.name == raw } ?: throw IllegalArgumentException("Unknown $field: $raw")
 
 private fun validateButtons(buttons: List<DeckButton>) {
     require(buttons.size <= 200) { "Too many deck buttons (max 200)" }

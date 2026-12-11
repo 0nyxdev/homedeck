@@ -1,6 +1,12 @@
 package com.homedeck.settings
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
+import com.homedeck.web.newAccessCode
 
 /**
  * The settings the PC companion can edit, described once here so the companion renders them
@@ -136,6 +142,45 @@ internal fun remoteFields(s: Settings, pairedPhones: Map<String, String>): List<
 }
 
 /**
+ * What an exported config file carries. No logins, patient ID, thresholds, alarm behaviour or
+ * onboarding flag: a file shared between devices must not change who is monitored or how alarms sound.
+ */
+private val exportKeys = setOf(
+    "units", "haBaseUrl", "alarmPhoneBluetooth", "alarmPhoneCheckMinutes", "clock24h", "clockShowSeconds",
+    "clockLeadingZero", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
+    "clockMediaControls", "showPageIndicators", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
+    "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
+    "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
+)
+
+/** The exportable settings as typed JSON values. */
+internal fun exportSettings(s: Settings): JsonObject = buildJsonObject {
+    for (spec in specs) if (spec.key in exportKeys) {
+        val v = spec.get(s)
+        put(spec.key, when (spec.type) {
+            "bool" -> JsonPrimitive(v.toBoolean())
+            "number" -> JsonPrimitive(v.toInt())
+            else -> JsonPrimitive(v)
+        })
+    }
+}
+
+/** Applies an exported file over [current]; a field the file omits returns to its default. Other keys are ignored. */
+internal fun importSettings(current: Settings, file: JsonObject): Result<Settings> {
+    val defaults = specs.filter { it.key in exportKeys }.associate { it.key to it.get(Settings()) }
+    val values = file.filterKeys { it in exportKeys }.mapValues { (key, v) ->
+        val p = v as? JsonPrimitive ?: throw IllegalArgumentException("Bad value for $key")
+        when {
+            p is JsonNull -> ""
+            // Version 1 files wrote the clock colour as a number.
+            key == "clockColorRgb" && !p.isString -> p.longOrNull?.let { "%06X".format(it) } ?: p.content
+            else -> p.content
+        }
+    }
+    return applyRemoteEdits(current, defaults + values)
+}
+
+/**
  * Applies edits by key, all or nothing. Unknown keys are rejected; the result passes the same
  * validation as the settings screen. Units apply before thresholds, so "units + new low" reads the low in the new unit.
  */
@@ -143,7 +188,7 @@ internal fun applyRemoteEdits(current: Settings, edits: Map<String, String>): Re
     edits.keys.firstOrNull { key -> specs.none { it.key == key } }?.let { throw IllegalArgumentException("Unknown setting $it") }
     var s = current
     for (spec in specs) edits[spec.key]?.let { s = spec.set(s, it) }
-    if (s.webEnabled && s.webToken.isEmpty()) s = s.copy(webToken = com.homedeck.web.newAccessCode())
+    if (s.webEnabled && s.webToken.isEmpty()) s = s.copy(webToken = newAccessCode())
     s.validationError()?.let { throw IllegalArgumentException(it) }
     s
 }

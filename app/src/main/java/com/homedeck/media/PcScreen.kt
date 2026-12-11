@@ -161,6 +161,8 @@ internal class PcMediaState(private val client: PcClient) {
         if (busy) return
         busy = true
         commandFailed = false
+        // Flip play/pause at once; the refresh after the command confirms or corrects it.
+        if (action == PcMediaAction.Toggle) playback = playback?.let { it.copy(playing = !it.playing) }
         try {
             requests.withLock {
                 client.send(action)

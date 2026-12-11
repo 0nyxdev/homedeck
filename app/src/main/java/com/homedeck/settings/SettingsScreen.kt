@@ -72,6 +72,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
+import com.homedeck.web.newAccessCode
 
 private val TouchHeight = 56.dp
 
@@ -164,47 +165,12 @@ fun SettingsScreen(
     phoneStatus: String? = null,
 ) {
     val context = LocalContext.current
-    var units by remember(settings) { mutableStateOf(settings.units) }
+    // One draft of every plain value. The typed thresholds and colour keep their own text, so "3." survives typing.
+    var d by remember(settings) { mutableStateOf(settings) }
     var urgentLow by remember(settings) { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
     var low by remember(settings) { mutableStateOf(mgdlToDisplay(settings.lowMgDl, settings.units)) }
     var high by remember(settings) { mutableStateOf(mgdlToDisplay(settings.highMgDl, settings.units)) }
-    var clock24 by remember(settings) { mutableStateOf(settings.clock24h) }
-    var clockSeconds by remember(settings) { mutableStateOf(settings.clockShowSeconds) }
-    var clockLeadingZero by remember(settings) { mutableStateOf(settings.clockLeadingZero) }
-    var clockBold by remember(settings) { mutableStateOf(settings.clockBold) }
-    var clockFont by remember(settings) { mutableStateOf(settings.clockFont) }
-    var clockBackdrop by remember(settings) { mutableStateOf(settings.clockBackdrop) }
     var clockColorHex by remember(settings) { mutableStateOf(settings.clockColorRgb?.let { "%06X".format(it) } ?: "") }
-    var clockGlucose by remember(settings) { mutableStateOf(settings.clockShowGlucose) }
-    var clockMedia by remember(settings) { mutableStateOf(settings.clockMediaControls) }
-    var pageIndicators by remember(settings) { mutableStateOf(settings.showPageIndicators) }
-    var animations by remember(settings) { mutableStateOf(settings.animationsEnabled) }
-    var themeMode by remember(settings) { mutableStateOf(settings.themeMode) }
-    var nightStyle by remember(settings) { mutableStateOf(settings.nightStyle) }
-    var webEnabled by remember(settings) { mutableStateOf(settings.webEnabled) }
-    var webPort by remember(settings) { mutableStateOf(settings.webPort.toString()) }
-    var webToken by remember(settings) { mutableStateOf(settings.webToken) }
-    var defaultPanel by remember(settings) { mutableStateOf(settings.defaultPanel) }
-    var autoReturn by remember(settings) { mutableStateOf(settings.autoReturnMinutes.toString()) }
-    var alarmOn by remember(settings) { mutableStateOf(settings.alarmEnabled) }
-    var stale by remember(settings) { mutableStateOf(settings.staleMinutes.toString()) }
-    var hysteresis by remember(settings) { mutableStateOf(settings.hysteresisMgDl.toString()) }
-    var snooze by remember(settings) { mutableStateOf(settings.alarmSnoozeMinutes.toString()) }
-    var alarmVolume by remember(settings) { mutableStateOf(settings.alarmVolumePercent.toString()) }
-    var nightStart by remember(settings) { mutableStateOf(settings.nightDimStartHour.toString()) }
-    var nightEnd by remember(settings) { mutableStateOf(settings.nightDimEndHour.toString()) }
-    var nightBright by remember(settings) { mutableStateOf(settings.nightBrightness.toString()) }
-    var dayBright by remember(settings) { mutableStateOf(settings.dayBrightnessPercent.toString()) }
-    var alarmBright by remember(settings) { mutableStateOf(settings.alarmBrightnessPercent.toString()) }
-    var inactivityDim by remember(settings) { mutableStateOf(settings.inactivityDimMinutes.toString()) }
-    var screenTimeout by remember(settings) { mutableStateOf(settings.screenTimeoutMinutes.toString()) }
-    var quietHoursBlank by remember(settings) { mutableStateOf(settings.blankDuringQuietHours) }
-    var poll by remember(settings) { mutableStateOf(settings.pollIntervalSeconds.toString()) }
-    var history by remember(settings) { mutableStateOf(settings.historyRetentionDays.toString()) }
-    var haUrl by remember(settings) { mutableStateOf(settings.haBaseUrl) }
-    var phoneBluetooth by remember(settings) { mutableStateOf(settings.alarmPhoneBluetooth) }
-    var phoneCheck by remember(settings) { mutableStateOf(settings.alarmPhoneCheckMinutes.toString()) }
-    var lluPatient by remember(settings) { mutableStateOf(settings.lluPatientId) }
     var error by remember { mutableStateOf<String?>(null) }
     var connResult by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
@@ -213,57 +179,19 @@ fun SettingsScreen(
     var lluPassword by remember { mutableStateOf("") }
     var haToken by remember { mutableStateOf("") }
 
-    val unitLabel = if (units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
+    val unitLabel = if (d.units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
 
     var page by rememberSaveable { mutableStateOf(SettingsPage.DISPLAY) }
 
-    fun draft(): Settings {
-        val u = units
-        return settings.copy(
-            units = u,
-            urgentLowMgDl = displayToMgdl(urgentLow, u) ?: -1,
-            lowMgDl = displayToMgdl(low, u) ?: -1,
-            highMgDl = displayToMgdl(high, u) ?: -1,
-            staleMinutes = stale.toIntOrNull() ?: -1,
-            hysteresisMgDl = hysteresis.toIntOrNull() ?: -1,
-            pollIntervalSeconds = poll.toIntOrNull() ?: -1,
-            historyRetentionDays = history.toIntOrNull() ?: -1,
-            lluPatientId = lluPatient.trim(),
-            haBaseUrl = haUrl.trim(),
-            alarmPhoneBluetooth = phoneBluetooth.trim(),
-            alarmPhoneCheckMinutes = phoneCheck.toIntOrNull() ?: -1,
-            clock24h = clock24,
-            clockShowSeconds = clockSeconds,
-            clockLeadingZero = clockLeadingZero,
-            clockBold = clockBold,
-            clockFont = clockFont,
-            clockBackdrop = clockBackdrop,
-            clockColorRgb = clockColorHex.trim().takeIf { it.isNotEmpty() }
-                ?.let { it.removePrefix("#").toIntOrNull(16) ?: -1 },
-            clockShowGlucose = clockGlucose,
-            clockMediaControls = clockMedia,
-            showPageIndicators = pageIndicators,
-            animationsEnabled = animations,
-            themeMode = themeMode,
-            nightStyle = nightStyle,
-            webEnabled = webEnabled,
-            webPort = webPort.toIntOrNull() ?: -1,
-            webToken = webToken,
-            defaultPanel = defaultPanel,
-            autoReturnMinutes = autoReturn.toIntOrNull() ?: -1,
-            alarmEnabled = alarmOn,
-            nightDimStartHour = nightStart.toIntOrNull() ?: -1,
-            nightDimEndHour = nightEnd.toIntOrNull() ?: -1,
-            nightBrightness = nightBright.toIntOrNull() ?: -1,
-            dayBrightnessPercent = dayBright.toIntOrNull() ?: -1,
-            alarmBrightnessPercent = alarmBright.toIntOrNull() ?: -1,
-            inactivityDimMinutes = inactivityDim.toIntOrNull() ?: -1,
-            screenTimeoutMinutes = screenTimeout.toIntOrNull() ?: -1,
-            blankDuringQuietHours = quietHoursBlank,
-            alarmSnoozeMinutes = snooze.toIntOrNull() ?: -1,
-            alarmVolumePercent = alarmVolume.toIntOrNull() ?: -1,
-        )
-    }
+    fun draft() = d.copy(
+        urgentLowMgDl = displayToMgdl(urgentLow, d.units) ?: -1,
+        lowMgDl = displayToMgdl(low, d.units) ?: -1,
+        highMgDl = displayToMgdl(high, d.units) ?: -1,
+        clockColorRgb = clockColorHex.trim().takeIf { it.isNotEmpty() }?.let { it.removePrefix("#").toIntOrNull(16) ?: -1 },
+        lluPatientId = d.lluPatientId.trim(),
+        haBaseUrl = d.haBaseUrl.trim(),
+        alarmPhoneBluetooth = d.alarmPhoneBluetooth.trim(),
+    )
     // Compare against the untouched form, not [settings]: unit rounding (mmol/L) would otherwise read as a change.
     val initial = remember(settings) { draft() }
     val dirty = draft() != initial
@@ -360,53 +288,52 @@ fun SettingsScreen(
                     when (page) {
                         SettingsPage.DISPLAY -> {
                             Group("Appearance") {
-                                ChoiceRow("Theme", themeMode, ThemeMode.entries, { themeLabel(it) }) { themeMode = it }
-                                ChoiceRow("Night look", nightStyle, NightStyle.entries, {
+                                ChoiceRow("Theme", d.themeMode, ThemeMode.entries, ::themeLabel) { d = d.copy(themeMode = it) }
+                                ChoiceRow("Night look", d.nightStyle, NightStyle.entries, {
                                     if (it == NightStyle.RED) "Red" else "Dimmed colour"
-                                }) { nightStyle = it }
-                                NumberRow("Day brightness", dayBright, "%", stepBy = 5) { dayBright = it }
-                                NumberRow("Night brightness", nightBright, "%", stepBy = 5) { nightBright = it }
+                                }) { d = d.copy(nightStyle = it) }
+                                IntRow("Day brightness", d.dayBrightnessPercent, "%", 5) { d = d.copy(dayBrightnessPercent = it) }
+                                IntRow("Night brightness", d.nightBrightness, "%", 5) { d = d.copy(nightBrightness = it) }
                             }
                             Group(
                                 "Quiet hours",
-                                footer = if (quietHoursBlank) "The screen goes black during quiet hours. Tap once to wake it."
+                                footer = if (d.blankDuringQuietHours) "The screen goes black during quiet hours. Tap once to wake it."
                                 else "The screen dims to night brightness during quiet hours.",
                             ) {
-                                val hours = (0..23).map { it.toString() }
-                                val hourText = { h: String -> h.toIntOrNull()?.let { "%02d:00".format(it) } ?: h }
-                                ChoiceRow("Starts", nightStart, hours, hourText) { nightStart = it }
-                                ChoiceRow("Ends", nightEnd, hours, hourText) { nightEnd = it }
-                                ToggleRow("Turn screen off", quietHoursBlank) { quietHoursBlank = it }
+                                val hourText = { h: Int -> "%02d:00".format(h) }
+                                ChoiceRow("Starts", d.nightDimStartHour, (0..23).toList(), hourText) { d = d.copy(nightDimStartHour = it) }
+                                ChoiceRow("Ends", d.nightDimEndHour, (0..23).toList(), hourText) { d = d.copy(nightDimEndHour = it) }
+                                ToggleRow("Turn screen off", d.blankDuringQuietHours) { d = d.copy(blankDuringQuietHours = it) }
                             }
                             Group("When idle", footer = "0 turns a timer off.") {
-                                NumberRow("Dim after", inactivityDim, "min") { inactivityDim = it }
-                                NumberRow("Screen off after", screenTimeout, "min") { screenTimeout = it }
+                                IntRow("Dim after", d.inactivityDimMinutes, "min") { d = d.copy(inactivityDimMinutes = it) }
+                                IntRow("Screen off after", d.screenTimeoutMinutes, "min") { d = d.copy(screenTimeoutMinutes = it) }
                             }
                             Group("Clock") {
-                                ToggleRow("24-hour time", clock24) { clock24 = it }
-                                ToggleRow("Show seconds", clockSeconds) { clockSeconds = it }
-                                ToggleRow("Leading zero", clockLeadingZero) { clockLeadingZero = it }
-                                ToggleRow("Bold", clockBold) { clockBold = it }
-                                ChoiceRow("Font", clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { clockFont = it }
-                                ChoiceRow("Screensaver", clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { clockBackdrop = it }
+                                ToggleRow("24-hour time", d.clock24h) { d = d.copy(clock24h = it) }
+                                ToggleRow("Show seconds", d.clockShowSeconds) { d = d.copy(clockShowSeconds = it) }
+                                ToggleRow("Leading zero", d.clockLeadingZero) { d = d.copy(clockLeadingZero = it) }
+                                ToggleRow("Bold", d.clockBold) { d = d.copy(clockBold = it) }
+                                ChoiceRow("Font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
+                                ChoiceRow("Screensaver", d.clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { d = d.copy(clockBackdrop = it) }
                                 TextRow("Colour", clockColorHex, placeholder = "Theme (hex RRGGBB)") { clockColorHex = it }
-                                ToggleRow("Show glucose", clockGlucose) { clockGlucose = it }
+                                ToggleRow("Show glucose", d.clockShowGlucose) { d = d.copy(clockShowGlucose = it) }
                             }
                             Group("Interface") {
-                                ToggleRow("Page dots", pageIndicators) { pageIndicators = it }
-                                ToggleRow("Animations", animations) { animations = it }
+                                ToggleRow("Page dots", d.showPageIndicators) { d = d.copy(showPageIndicators = it) }
+                                ToggleRow("Animations", d.animationsEnabled) { d = d.copy(animationsEnabled = it) }
                             }
                         }
                         SettingsPage.GLUCOSE -> {
                             Group("Targets") {
-                                ChoiceRow("Units", units, GlucoseUnit.entries, {
+                                ChoiceRow("Units", d.units, GlucoseUnit.entries, {
                                     if (it == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
                                 }) { newUnits ->
                                     // Keep what the user has typed, converted to the new unit.
                                     fun convert(text: String): String =
-                                        displayToMgdl(text, units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+                                        displayToMgdl(text, d.units)?.let { mgdlToDisplay(it, newUnits) } ?: text
                                     urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
-                                    units = newUnits
+                                    d = d.copy(units = newUnits)
                                 }
                                 NumberRow("Urgent low", urgentLow, unitLabel, KeyboardType.Decimal) { urgentLow = it }
                                 NumberRow("Low", low, unitLabel, KeyboardType.Decimal) { low = it }
@@ -429,13 +356,13 @@ fun SettingsScreen(
                                         onTestConnection { connResult = it }
                                     }
                                 }
-                                TextRow("Patient ID", lluPatient, placeholder = "First connection") { lluPatient = it }
+                                TextRow("Patient ID", d.lluPatientId, placeholder = "First connection") { d = d.copy(lluPatientId = it) }
                             }
                             Group("Advanced") {
-                                NumberRow("Stale after", stale, "min") { stale = it }
-                                NumberRow("Hysteresis", hysteresis, "mg/dL") { hysteresis = it }
-                                NumberRow("Check every", poll, "sec", stepBy = 15) { poll = it }
-                                NumberRow("Keep history", history, "days") { history = it }
+                                IntRow("Stale after", d.staleMinutes, "min") { d = d.copy(staleMinutes = it) }
+                                IntRow("Hysteresis", d.hysteresisMgDl, "mg/dL") { d = d.copy(hysteresisMgDl = it) }
+                                IntRow("Check every", d.pollIntervalSeconds, "sec", 15) { d = d.copy(pollIntervalSeconds = it) }
+                                IntRow("Keep history", d.historyRetentionDays, "days") { d = d.copy(historyRetentionDays = it) }
                             }
                             Group(null) {
                                 if (onClearHistory != null) {
@@ -446,8 +373,8 @@ fun SettingsScreen(
                         }
                         SettingsPage.ALARMS -> {
                             Group("Alarms") {
-                                ToggleRow("Glucose alarms", alarmOn) { on ->
-                                    if (on) alarmOn = true else confirm = Confirm.DISABLE_ALARMS
+                                ToggleRow("Glucose alarms", d.alarmEnabled) { on ->
+                                    if (on) d = d.copy(alarmEnabled = true) else confirm = Confirm.DISABLE_ALARMS
                                 }
                             }
                             Group(
@@ -458,17 +385,17 @@ fun SettingsScreen(
                                 val paired = remember { com.homedeck.alarm.pairedDevices(context) }
                                 ChoiceRow(
                                     "Phone",
-                                    phoneBluetooth,
-                                    listOf("") + paired.keys.filter { it != phoneBluetooth } + listOfNotNull(phoneBluetooth.takeIf { it.isNotEmpty() }),
+                                    d.alarmPhoneBluetooth,
+                                    listOf("") + paired.keys.filter { it != d.alarmPhoneBluetooth } + listOfNotNull(d.alarmPhoneBluetooth.takeIf { it.isNotEmpty() }),
                                     { mac -> if (mac.isEmpty()) "Off (always alarm)" else paired[mac] ?: mac },
-                                ) { phoneBluetooth = it }
-                                if (phoneBluetooth.isNotEmpty()) NumberRow("Check every", phoneCheck, "min") { phoneCheck = it }
+                                ) { d = d.copy(alarmPhoneBluetooth = it) }
+                                if (d.alarmPhoneBluetooth.isNotEmpty()) IntRow("Check every", d.alarmPhoneCheckMinutes, "min") { d = d.copy(alarmPhoneCheckMinutes = it) }
                                 if (phoneStatus != null && settings.alarmPhoneBluetooth.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
                             Group("Sound and screen", footer = "The alarm loops until dismissed.") {
-                                NumberRow("Volume", alarmVolume, "%", stepBy = 5) { alarmVolume = it }
-                                NumberRow("Screen brightness", alarmBright, "%", stepBy = 5) { alarmBright = it }
-                                NumberRow("Snooze", snooze, "min") { snooze = it }
+                                IntRow("Volume", d.alarmVolumePercent, "%", 5) { d = d.copy(alarmVolumePercent = it) }
+                                IntRow("Screen brightness", d.alarmBrightnessPercent, "%", 5) { d = d.copy(alarmBrightnessPercent = it) }
+                                IntRow("Snooze", d.alarmSnoozeMinutes, "min") { d = d.copy(alarmSnoozeMinutes = it) }
                             }
                             if (onTestAlarm != null) {
                                 Group(null) { ActionRow("Test alarm", onClick = onTestAlarm) }
@@ -476,8 +403,8 @@ fun SettingsScreen(
                         }
                         SettingsPage.PANELS -> {
                             Group("Navigation", footer = "0 stays on the current screen.") {
-                                ChoiceRow("Start on", defaultPanel, Panel.entries, ::panelLabel) { defaultPanel = it }
-                                NumberRow("Return to start after", autoReturn, "min") { autoReturn = it }
+                                ChoiceRow("Start on", d.defaultPanel, Panel.entries, ::panelLabel) { d = d.copy(defaultPanel = it) }
+                                IntRow("Return to start after", d.autoReturnMinutes, "min") { d = d.copy(autoReturnMinutes = it) }
                             }
                         }
                         SettingsPage.CONNECTIONS -> {
@@ -485,26 +412,25 @@ fun SettingsScreen(
                                 "Web dashboard",
                                 footer = "Use from a browser on your home network. Plain HTTP, so never forward this port to the internet.",
                             ) {
-                                ToggleRow("Enable web dashboard", webEnabled) { on ->
-                                    webEnabled = on
-                                    if (on && webToken.isEmpty()) webToken = com.homedeck.web.newAccessCode()
+                                ToggleRow("Enable web dashboard", d.webEnabled) { on ->
+                                    d = d.copy(webEnabled = on, webToken = d.webToken.ifEmpty { if (on) newAccessCode() else "" })
                                 }
-                                if (webEnabled) {
-                                    NumberRow("Port", webPort, "") { webPort = it }
+                                if (d.webEnabled) {
+                                    IntRow("Port", d.webPort, "") { d = d.copy(webPort = it) }
                                     val ip = com.homedeck.web.localIpv4(LocalContext.current)
-                                    InfoRow("Address", "http://${ip ?: "device-ip"}:$webPort")
-                                    InfoRow("Access code", webToken, mono = true)
-                                    ActionRow("New code", trailing = "signs out browsers") { webToken = com.homedeck.web.newAccessCode() }
+                                    InfoRow("Address", "http://${ip ?: "device-ip"}:${d.webPort}")
+                                    InfoRow("Access code", d.webToken, mono = true)
+                                    ActionRow("New code", trailing = "signs out browsers") { d = d.copy(webToken = newAccessCode()) }
                                 }
                             }
                             Group("Home Assistant") {
-                                TextRow("URL", haUrl, placeholder = "https://ha.local:8123", keyboard = KeyboardType.Uri) { haUrl = it }
+                                TextRow("URL", d.haBaseUrl, placeholder = "https://ha.local:8123", keyboard = KeyboardType.Uri) { d = d.copy(haBaseUrl = it) }
                                 TextRow("Token", haToken, placeholder = "Long-lived access token", password = true) { haToken = it }
                                 ActionRow("Save token", enabled = haToken.isNotBlank()) {
                                     onSaveHaToken(haToken.trim()); haToken = ""
                                 }
                             }
-                            if (haUrl.trim().startsWith("http://", ignoreCase = true)) {
+                            if (d.haBaseUrl.trim().startsWith("http://", ignoreCase = true)) {
                                 Text(
                                     "http:// sends the token unencrypted. Use https:// unless this network is trusted.",
                                     color = MaterialTheme.colorScheme.error,
@@ -513,7 +439,7 @@ fun SettingsScreen(
                                 )
                             }
                             Group("PC companion", footer = "Controls whatever is playing on the PC: Spotify, browsers, VLC and more.") {
-                                ToggleRow("Media controls on clock", clockMedia) { clockMedia = it }
+                                ToggleRow("Media controls on clock", d.clockMediaControls) { d = d.copy(clockMediaControls = it) }
                                 Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSettings() } }
                             }
                         }
@@ -539,7 +465,7 @@ fun SettingsScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         when (c) {
-                            Confirm.DISABLE_ALARMS -> alarmOn = false
+                            Confirm.DISABLE_ALARMS -> d = d.copy(alarmEnabled = false)
                             Confirm.DELETE_CREDENTIALS -> onClearCredentials()
                             Confirm.CLEAR_HISTORY -> onClearHistory?.invoke()
                         }
@@ -758,6 +684,11 @@ private fun Stepper(symbol: String, description: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) { Text(symbol, fontSize = 22.sp, color = onSurface) }
 }
+
+/** [NumberRow] for a whole number; an empty field is -1, which validation rejects. */
+@Composable
+private fun IntRow(label: String, value: Int, suffix: String, stepBy: Int = 1, onChange: (Int) -> Unit) =
+    NumberRow(label, if (value < 0) "" else value.toString(), suffix, stepBy = stepBy) { onChange(it.toIntOrNull() ?: -1) }
 
 /** Label on the left, free text on the right taking the remaining width. */
 @Composable

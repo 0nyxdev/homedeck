@@ -173,6 +173,15 @@ class GlucoseMathTest {
 
     private fun assertTrue(b: Boolean) = assertEquals(true, b)
     private fun assertTrue(message: String, b: Boolean) = org.junit.Assert.assertTrue(message, b)
+
+    @Test
+    fun rateSpansAtLeastFiveMinutes() {
+        // A jump one minute ago must not count; the base is the reading 5+ minutes back.
+        val pts = listOf(r(0, 100.0), r(5, 110.0), r(9, 140.0))
+        assertEquals(2.0, ratePerMinute(pts, 10 * min, 120.0)!!, 1e-9)
+        assertNull(ratePerMinute(listOf(r(9)), 10 * min, 120.0))
+        assertNull(ratePerMinute(listOf(r(-10)), 10 * min, 120.0))
+    }
 }
 
 class FittedAxisTest {
