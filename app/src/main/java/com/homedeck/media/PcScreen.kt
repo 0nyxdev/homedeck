@@ -414,17 +414,22 @@ private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
                 if (playback == null) {
                     Text(state.message, color = p.text, fontSize = 21.sp)
                 } else {
-                    if (compact) state.art?.let {
-                        Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(88.dp).clip(RoundedCornerShape(12.dp)))
-                    }
-                    Text(playback.title.ifBlank { "Now playing" }, color = p.text,
-                        fontSize = if (compact) 26.sp else 42.sp, lineHeight = if (compact) 30.sp else 46.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    if (playback.artist.isNotBlank()) {
-                        Text(playback.artist, color = p.muted, fontSize = if (compact) 17.sp else 22.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Beside the buttons there's less height, so the art sits next to the title, not above it.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (compact) state.art?.let {
+                            Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)))
+                        }
+                        Column {
+                            Text(playback.title.ifBlank { "Now playing" }, color = p.text,
+                                fontSize = if (compact) 22.sp else 42.sp, lineHeight = if (compact) 26.sp else 46.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (playback.artist.isNotBlank()) {
+                                Text(playback.artist, color = p.muted, fontSize = if (compact) 16.sp else 22.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                     TransportRow(state, playback)
                     if (state.commandFailed) {
