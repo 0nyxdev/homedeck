@@ -422,7 +422,7 @@ export component AppWindow inherits Window {
                                 color: Theme.text;
                             }
                             Text {
-                                text: !root.serving ? "See Settings" : (root.show-connected ? root.show-ip : "Set up the Echo Show");
+                                text: !root.serving ? "See Settings" : root.show-connected ? root.show-ip : root.known ? "Waiting for it to check in" : "Set up the Echo Show";
                                 font-size: 11px;
                                 color: Theme.muted;
                             }
@@ -641,6 +641,7 @@ export component AppWindow inherits Window {
                             padding-bottom: 4px;
                             for f[i] in root.show-fields: VerticalLayout {
                                 if (root.search == "" ? f.section == root.show-sections[root.section].name : f.matches): Rectangle {
+                                    min-height: 56px;
                                     background: f.invalid ? #ff69611a : (f.changed ? #ff9f0a0f : transparent);
                                     animate background { duration: 150ms; }
                                     HorizontalLayout {
@@ -649,7 +650,6 @@ export component AppWindow inherits Window {
                                         padding-top: 7px;
                                         padding-bottom: 7px;
                                         spacing: 8px;
-                                        min-height: 52px;
                                         VerticalLayout {
                                             alignment: center;
                                             horizontal-stretch: 1;
