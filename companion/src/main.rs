@@ -1,13 +1,18 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod buttons;
+mod keys;
 mod media;
 mod pairing;
 mod server;
+mod updater;
 
+use buttons::{Action, Button, COLORS};
 use pairing::Pairing;
-use std::sync::mpsc;
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::rc::Rc;
+use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
 
@@ -16,101 +21,66 @@ slint::include_modules!();
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = "HomeDeck Companion";
 
+/// Runs `f` on the UI thread with the window, if it still exists.
+fn on_ui(weak: &slint::Weak<AppWindow>, f: impl FnOnce(AppWindow) + Send + 'static) {
+    let weak = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak.upgrade() {
+            f(ui)
+        }
+    });
+}
+
+fn hex_color(hex: &str) -> slint::Color {
+    let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x3a3a3c);
+    slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    updater::cleanup_old();
     let ip = local_ip_address::local_ip()?;
     let pairing = Pairing::load_or_create(ip)?;
-    let token = Arc::new(RwLock::new(pairing.token.clone()));
+    let shared = server::Shared {
+        token: Arc::new(RwLock::new(pairing.token.clone())),
+        buttons: Arc::new(RwLock::new(buttons::load())),
+        show_ip: Arc::new(Mutex::new(None)),
+        last_seen: Arc::new(Mutex::new(None)),
+    };
 
     let ui = AppWindow::new()?;
     ui.set_address(format!("{ip}:{}", pairing::PORT).into());
     ui.set_pairing_code(pairing::code(ip, &pairing.fingerprint, &pairing.token).into());
     ui.set_autostart(autostart_enabled());
-    if let Err(e) = server::spawn(ip, &pairing, token.clone()) {
+    ui.set_companion_version(updater::VERSION.into());
+    ui.set_show_version("Not checked yet".into());
+    ui.set_latest_version("Not checked yet".into());
+    let snapshot_dir = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
+    if snapshot_dir.is_some() {
+        // Docs and visual checks: no server, so it can run beside the real companion.
+    } else if let Err(e) = server::spawn(ip, &pairing, shared.clone()) {
         ui.set_serving(false);
         ui.set_server_error(format!("Could not listen on {ip}:{}: {e}", pairing::PORT).into());
     }
 
-    // Media preview: polled off the UI thread, buttons go back over a channel.
-    let (send_action, actions) = mpsc::channel::<String>();
-    let weak = ui.as_weak();
-    std::thread::spawn(move || {
-        let Ok(media) = media::Media::new() else { return };
-        let mut last = media::Playback { title: "\u{0}".into(), ..Default::default() };
-        let mut last_art = String::new();
-        loop {
-            while let Ok(action) = actions.try_recv() {
-                media.send(&action);
-            }
-            let now = media.playback();
-            let art = (now.art_id != last_art && !now.art_id.is_empty()).then(|| media.art()).flatten()
-                .and_then(|(bytes, _)| image::load_from_memory(&bytes).ok())
-                .map(|img| {
-                    let rgba = img.thumbnail(224, 224).to_rgba8();
-                    slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())
-                });
-            let art_changed = now.art_id != last_art;
-            if now != last || art_changed {
-                last_art = now.art_id.clone();
-                last = now.clone();
-                let weak = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak.upgrade() else { return };
-                    ui.set_available(now.available);
-                    ui.set_source(now.source.into());
-                    ui.set_track_title(now.title.into());
-                    ui.set_artist(now.artist.into());
-                    ui.set_playing(now.playing);
-                    ui.set_can_toggle(now.can_toggle);
-                    ui.set_can_previous(now.can_previous);
-                    ui.set_can_next(now.can_next);
-                    if art_changed {
-                        ui.set_has_art(art.is_some());
-                        if let Some(buffer) = art {
-                            ui.set_art(slint::Image::from_rgba8(buffer));
-                        }
-                    }
-                });
-            }
-            // Wake early for button presses so the preview updates promptly.
-            if let Ok(action) = actions.recv_timeout(Duration::from_millis(1_000)) {
-                media.send(&action);
-            }
-        }
-    });
-    ui.on_media(move |action| {
-        let _ = send_action.send(action.to_string());
-    });
+    media_preview(&ui);
+    pairing_controls(&ui, &shared, ip, &pairing.fingerprint);
+    button_editor(&ui, &shared);
+    update_controls(&ui, &shared);
 
+    // Connection status: the Show checks in every few seconds while it is paired.
     let weak = ui.as_weak();
-    let code_token = token.clone();
-    let code_fingerprint = pairing.fingerprint.clone();
-    ui.on_copy_code(move || {
-        let code = pairing::code(ip, &code_fingerprint, &code_token.read().unwrap());
-        let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(code)).is_ok();
+    let seen = shared.last_seen.clone();
+    let status = slint::Timer::default();
+    status.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
         if let Some(ui) = weak.upgrade() {
-            ui.set_toast(if ok { "Pairing code copied. Keep it private." } else { "Could not copy to the clipboard." }.into());
-        }
-    });
-
-    let weak = ui.as_weak();
-    let fingerprint = pairing.fingerprint.clone();
-    ui.on_reset_pairing(move || {
-        let Some(ui) = weak.upgrade() else { return };
-        match Pairing::write_new_token() {
-            Ok(new) => {
-                *token.write().unwrap() = new.clone();
-                ui.set_pairing_code(pairing::code(ip, &fingerprint, &new).into());
-                ui.set_toast("New code made. Paired devices must pair again.".into());
-            }
-            Err(e) => ui.set_toast(format!("Could not reset: {e}").into()),
+            ui.set_show_connected(seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30)));
         }
     });
 
     let weak = ui.as_weak();
     ui.on_autostart_toggled(move |on| {
-        let ok = set_autostart(on).is_ok();
-        if let Some(ui) = weak.upgrade() {
-            if !ok {
+        if set_autostart(on).is_err() {
+            if let Some(ui) = weak.upgrade() {
                 ui.set_autostart(!on);
                 ui.set_toast("Could not change the startup setting.".into());
             }
@@ -132,33 +102,387 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
     let weak = ui.as_weak();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        let weak = weak.clone();
-        let (open, quit) = (event.id == open_id, event.id == quit_id);
-        let _ = slint::invoke_from_event_loop(move || {
-            if quit {
+        if event.id == quit_id {
+            let _ = slint::invoke_from_event_loop(|| {
                 let _ = slint::quit_event_loop();
-            } else if open {
-                if let Some(ui) = weak.upgrade() {
-                    let _ = ui.show();
-                }
-            }
-        });
+            });
+        } else if event.id == open_id {
+            on_ui(&weak, |ui| {
+                let _ = ui.show();
+            });
+        }
     }));
     let weak = ui.as_weak();
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
         if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
-            let weak = weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = weak.upgrade() {
-                    let _ = ui.show();
-                }
+            on_ui(&weak, |ui| {
+                let _ = ui.show();
             });
         }
     }));
 
+    if let Some(dir) = snapshot_dir {
+        return snapshots(&ui, std::path::Path::new(&dir));
+    }
     if !std::env::args().any(|a| a == "--minimized") {
         ui.show()?;
     }
+    slint::run_event_loop_until_quit()?;
+    Ok(())
+}
+
+/// Polls the Windows media session off the UI thread; the window's buttons go back over a channel.
+fn media_preview(ui: &AppWindow) {
+    let (send, actions) = mpsc::channel::<String>();
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let Ok(media) = media::Media::new() else { return };
+        let mut last: Option<media::Playback> = None;
+        loop {
+            let now = media.playback();
+            if last.as_ref() != Some(&now) {
+                let art_changed = last.as_ref().is_none_or(|l| l.art_id != now.art_id);
+                let art = art_changed.then(|| art_pixels(&media)).flatten();
+                last = Some(now.clone());
+                on_ui(&weak, move |ui| {
+                    ui.set_available(now.available);
+                    ui.set_source(now.source.into());
+                    ui.set_track_title(now.title.into());
+                    ui.set_artist(now.artist.into());
+                    ui.set_playing(now.playing);
+                    ui.set_can_toggle(now.can_toggle);
+                    ui.set_can_previous(now.can_previous);
+                    ui.set_can_next(now.can_next);
+                    if art_changed {
+                        ui.set_has_art(art.is_some());
+                        if let Some(buffer) = art {
+                            ui.set_art(slint::Image::from_rgba8(buffer));
+                        }
+                    }
+                });
+            }
+            // Wake early for presses so the preview updates promptly.
+            if let Ok(action) = actions.recv_timeout(Duration::from_secs(1)) {
+                media.send(&action);
+            }
+        }
+    });
+    ui.on_media(move |action| {
+        let _ = send.send(action.to_string());
+    });
+}
+
+fn art_pixels(media: &media::Media) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
+    let (bytes, _) = media.art()?;
+    let rgba = image::load_from_memory(&bytes).ok()?.thumbnail(224, 224).to_rgba8();
+    Some(slint::SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+}
+
+fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAddr, fingerprint: &str) {
+    let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
+    ui.on_copy_code(move || {
+        let code = pairing::code(ip, &fp, &token.read().unwrap());
+        let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(code)).is_ok();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_toast(if ok { "Pairing code copied. Keep it private." } else { "Could not copy to the clipboard." }.into());
+        }
+    });
+    let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
+    ui.on_reset_pairing(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        match Pairing::write_new_token() {
+            Ok(new) => {
+                *token.write().unwrap() = new.clone();
+                ui.set_pairing_code(pairing::code(ip, &fp, &new).into());
+                ui.set_toast("New code made. Paired devices must pair again.".into());
+            }
+            Err(e) => ui.set_toast(format!("Could not reset: {e}").into()),
+        }
+    });
+}
+
+/// The Buttons tab: list, reorder, add, edit, delete and try. Every change is saved at once
+/// and the Show picks it up on its next refresh.
+fn button_editor(ui: &AppWindow, shared: &server::Shared) {
+    let rows: Rc<VecModel<ButtonRow>> = Rc::new(VecModel::default());
+    ui.set_buttons(ModelRc::from(rows.clone()));
+    ui.set_kinds(ModelRc::new(VecModel::from(Action::KINDS.iter().map(|(_, l)| SharedString::from(*l)).collect::<Vec<_>>())));
+    ui.set_placeholders(ModelRc::new(VecModel::from(
+        ["C:\\Windows\\System32\\notepad.exe", "https://example.com", "shutdown /a", "ctrl+shift+m"].map(SharedString::from).to_vec(),
+    )));
+    ui.set_colors(ModelRc::new(VecModel::from(COLORS.iter().map(|c| hex_color(c)).collect::<Vec<_>>())));
+
+    let refresh = {
+        let (rows, store) = (rows.clone(), shared.buttons.clone());
+        move || {
+            let list = store.read().unwrap();
+            rows.set_vec(
+                list.iter()
+                    .map(|b| ButtonRow {
+                        id: b.id.as_str().into(),
+                        label: b.label.as_str().into(),
+                        color: hex_color(&b.color),
+                        caption: b.action.caption().into(),
+                        value: b.action.value().into(),
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        }
+    };
+    refresh();
+    let refresh = Rc::new(refresh);
+
+    // Applies a change to the list, saves it and redraws.
+    let change = {
+        let (store, refresh, weak) = (shared.buttons.clone(), refresh.clone(), ui.as_weak());
+        Rc::new(move |f: &dyn Fn(&mut Vec<Button>)| {
+            let saved = {
+                let mut list = store.write().unwrap();
+                f(&mut list);
+                buttons::save(&list)
+            };
+            refresh();
+            if let (Err(e), Some(ui)) = (saved, weak.upgrade()) {
+                ui.set_toast(format!("Could not save buttons: {e}").into());
+            }
+        })
+    };
+
+    let weak = ui.as_weak();
+    ui.on_add_button(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_edit_index(-1);
+        ui.set_edit_label("".into());
+        ui.set_edit_kind(0);
+        ui.set_edit_value("".into());
+        ui.set_edit_color(0);
+        ui.set_edit_error("".into());
+        ui.set_editing(true);
+    });
+
+    let (weak, store) = (ui.as_weak(), shared.buttons.clone());
+    ui.on_edit_button(move |i| {
+        let (Some(ui), Some(b)) = (weak.upgrade(), store.read().unwrap().get(i as usize).cloned()) else { return };
+        ui.set_edit_index(i);
+        ui.set_edit_label(b.label.into());
+        ui.set_edit_kind(Action::KINDS.iter().position(|(k, _)| *k == b.action.kind()).unwrap_or(0) as i32);
+        ui.set_edit_value(b.action.value().into());
+        ui.set_edit_color(COLORS.iter().position(|c| *c == b.color).unwrap_or(0) as i32);
+        ui.set_edit_error("".into());
+        ui.set_editing(true);
+    });
+
+    let c = change.clone();
+    ui.on_delete_button(move |i| c(&|list| {
+        if (i as usize) < list.len() {
+            list.remove(i as usize);
+        }
+    }));
+
+    let c = change.clone();
+    ui.on_move_button(move |i, delta| c(&|list| {
+        let (from, to) = (i as usize, (i + delta) as usize);
+        if from < list.len() && to < list.len() {
+            list.swap(from, to);
+        }
+    }));
+
+    // The editor's fields as an action, or the error to show.
+    fn edited(ui: &AppWindow) -> Result<(String, Action, String), String> {
+        let label = ui.get_edit_label().trim().to_string();
+        if label.is_empty() {
+            return Err("Give the button a label.".into());
+        }
+        let kind = Action::KINDS.get(ui.get_edit_kind() as usize).map(|(k, _)| *k).unwrap_or("");
+        let action = Action::from_editor(kind, &ui.get_edit_value())?;
+        Ok((label, action, COLORS.get(ui.get_edit_color() as usize).unwrap_or(&COLORS[0]).to_string()))
+    }
+
+    let (weak, c, store) = (ui.as_weak(), change.clone(), shared.buttons.clone());
+    ui.on_save_button(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        match edited(&ui) {
+            Err(e) => ui.set_edit_error(e.into()),
+            Ok((label, action, color)) => {
+                let index = ui.get_edit_index();
+                let id = if index >= 0 {
+                    store.read().unwrap().get(index as usize).map(|b| b.id.clone())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| buttons::new_id(&store.read().unwrap()));
+                let button = Button { id, label, color, action };
+                c(&|list| match list.get_mut(index.max(0) as usize) {
+                    Some(slot) if index >= 0 => *slot = button.clone(),
+                    _ => list.push(button.clone()),
+                });
+                ui.set_editing(false);
+            }
+        }
+    });
+
+    let weak = ui.as_weak();
+    ui.on_try_button(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        match edited(&ui).and_then(|(_, action, _)| buttons::run(&action)) {
+            Ok(()) => ui.set_edit_error("".into()),
+            Err(e) => ui.set_edit_error(e.into()),
+        }
+    });
+}
+
+/// The Settings tab's update rows. Checks at start and every 6 hours; installs only on request.
+fn update_controls(ui: &AppWindow, shared: &server::Shared) {
+    let release: Arc<Mutex<Option<updater::Release>>> = Arc::new(Mutex::new(None));
+    let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    // Runs `job` off the UI thread with the update rows locked, then shows its message.
+    let start = {
+        let (weak, busy) = (ui.as_weak(), busy.clone());
+        move |job: Box<dyn FnOnce() -> String + Send>| {
+            if busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            on_ui(&weak, |ui| ui.set_updating(true));
+            let (weak, busy) = (weak.clone(), busy.clone());
+            std::thread::spawn(move || {
+                let message = job();
+                busy.store(false, std::sync::atomic::Ordering::SeqCst);
+                on_ui(&weak, move |ui| {
+                    ui.set_updating(false);
+                    ui.set_update_status(message.into());
+                });
+            });
+        }
+    };
+    let start = Rc::new(start);
+
+    let check = {
+        let (start, weak, release, show_ip) = (start.clone(), ui.as_weak(), release.clone(), shared.show_ip.clone());
+        Rc::new(move || {
+            let (weak, release, show_ip) = (weak.clone(), release.clone(), show_ip.clone());
+            start(Box::new(move || {
+                let latest = updater::latest();
+                let show = show_ip.lock().unwrap().map(updater::show_version);
+                let (latest_text, companion_update, mut message) = match &latest {
+                    Ok(r) => (r.version.clone(), updater::newer(&r.version, updater::VERSION) && r.exe.is_some(), String::new()),
+                    Err(e) => ("Unknown".to_string(), false, e.clone()),
+                };
+                let (show_text, show_update) = match (&show, &latest) {
+                    (None, _) => ("Waiting for the Echo Show to connect".to_string(), false),
+                    (Some(Ok(v)), Ok(r)) => (v.clone(), updater::newer(&r.version, v) && r.apk.is_some()),
+                    (Some(Ok(v)), Err(_)) => (v.clone(), false),
+                    (Some(Err(e)), _) => {
+                        message = e.clone();
+                        ("Unknown".to_string(), false)
+                    }
+                };
+                *release.lock().unwrap() = latest.ok();
+                if message.is_empty() {
+                    message = if companion_update || show_update { "An update is ready." } else { "Everything is up to date." }.into();
+                }
+                on_ui(&weak, move |ui| {
+                    ui.set_latest_version(latest_text.into());
+                    ui.set_show_version(show_text.into());
+                    ui.set_companion_update(companion_update);
+                    ui.set_show_update(show_update);
+                });
+                message
+            }));
+        })
+    };
+    let c = check.clone();
+    ui.on_check_updates(move || c());
+
+    let (start2, weak, rel) = (start.clone(), ui.as_weak(), release.clone());
+    ui.on_update_companion(move || {
+        let Some(r) = rel.lock().unwrap().clone() else { return };
+        let weak = weak.clone();
+        start2(Box::new(move || match updater::replace_self(&r) {
+            Ok(exe) => {
+                // Restart into the new version; it waits for this process to free the port.
+                let _ = std::process::Command::new(exe).arg("--updated").spawn();
+                on_ui(&weak, |_| {
+                    let _ = slint::quit_event_loop();
+                });
+                format!("Updated to {}. Restarting…", r.version)
+            }
+            Err(e) => format!("Companion update failed: {e}"),
+        }));
+    });
+
+    let (start3, rel, show_ip) = (start.clone(), release.clone(), shared.show_ip.clone());
+    let weak = ui.as_weak();
+    ui.on_update_show(move || {
+        let (Some(r), Some(ip)) = (rel.lock().unwrap().clone(), *show_ip.lock().unwrap()) else { return };
+        let weak = weak.clone();
+        start3(Box::new(move || match updater::install_on_show(ip, &r) {
+            Ok(()) => {
+                on_ui(&weak, |ui| {
+                    ui.set_show_update(false);
+                    ui.set_show_version("Reinstalled, checking…".into());
+                });
+                format!("Echo Show updated to {}.", r.version)
+            }
+            Err(e) => format!("Echo Show update failed: {e}"),
+        }));
+    });
+
+    // First check shortly after start (the Show has usually connected by then), then every 6 h.
+    let first = Instant::now();
+    let timer = slint::Timer::default();
+    let c = check.clone();
+    let mut last: Option<Instant> = None;
+    timer.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
+        let due = match last {
+            None => first.elapsed() > Duration::from_secs(10),
+            Some(t) => t.elapsed() > Duration::from_secs(6 * 3600),
+        };
+        if due {
+            last = Some(Instant::now());
+            c();
+        }
+    });
+    std::mem::forget(timer); // lives for the whole run
+}
+
+/// `--snapshot DIR`: renders each tab (and the button editor) to PNGs, then exits.
+fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(dir)?;
+    ui.window().set_size(slint::LogicalSize::new(480.0, 660.0));
+    ui.show()?;
+    let steps: Vec<(&str, Box<dyn Fn(&AppWindow)>)> = vec![
+        ("now-playing", Box::new(|ui: &AppWindow| ui.set_tab(0))),
+        ("buttons", Box::new(|ui: &AppWindow| ui.set_tab(1))),
+        ("button-editor", Box::new(|ui: &AppWindow| {
+            ui.invoke_edit_button(0);
+        })),
+        ("settings", Box::new(|ui: &AppWindow| {
+            ui.set_editing(false);
+            ui.set_tab(2);
+        })),
+    ];
+    let (weak, dir) = (ui.as_weak(), dir.to_path_buf());
+    let step = std::cell::Cell::new(0usize);
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(700), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let i = step.get();
+        // Each tick saves the previous step's frame, then sets up the next.
+        if i > 0 {
+            if let Ok(shot) = ui.window().take_snapshot() {
+                let name = steps[i - 1].0;
+                let _ = image::save_buffer(dir.join(format!("{name}.png")), shot.as_bytes(), shot.width(), shot.height(), image::ExtendedColorType::Rgba8);
+            }
+        }
+        match steps.get(i) {
+            Some((_, setup)) => setup(&ui),
+            None => {
+                let _ = slint::quit_event_loop();
+            }
+        }
+        step.set(i + 1);
+    });
     slint::run_event_loop_until_quit()?;
     Ok(())
 }
@@ -174,7 +498,7 @@ fn tray_icon_image() -> Icon {
             let dx = (corner - fx).max(fx - (N as f32 - corner)).max(0.0);
             let dy = (corner - fy).max(fy - (N as f32 - corner)).max(0.0);
             let inside = dx * dx + dy * dy <= corner * corner;
-            let play = fx >= 12.0 && fx <= 23.0 && (fy - 16.0).abs() <= (23.0 - fx) * 0.6;
+            let play = (12.0..=23.0).contains(&fx) && (fy - 16.0).abs() <= (23.0 - fx) * 0.6;
             let i = ((y * N + x) * 4) as usize;
             if inside {
                 let v = if play { 24 } else { 245 };

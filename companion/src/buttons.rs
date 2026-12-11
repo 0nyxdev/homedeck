@@ -1,0 +1,244 @@
+//! Custom buttons: defined on the PC, shown on the Echo Show's PC page, run on the PC.
+//! The Show only ever sees id, label, colour and a short kind; what a button does stays here.
+
+use crate::keys;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Action {
+    /// Opens a program, document or shortcut (ShellExecute "open").
+    Launch { target: String, #[serde(default)] args: String },
+    Url { url: String },
+    /// Runs through `cmd /C`, without a console window.
+    Command { command: String },
+    /// Key chord such as `ctrl+shift+m`, `win+d` or `volumeup`.
+    Hotkey { keys: String },
+    Lock,
+    Sleep,
+}
+
+impl Action {
+    /// Kinds offered in the editor, in order, with the label shown for each.
+    pub const KINDS: [(&'static str, &'static str); 9] = [
+        ("launch", "Open app or file"),
+        ("url", "Open website"),
+        ("command", "Run command"),
+        ("hotkey", "Keyboard shortcut"),
+        ("volume_up", "Volume up"),
+        ("volume_down", "Volume down"),
+        ("mute", "Mute"),
+        ("lock", "Lock PC"),
+        ("sleep", "Sleep PC"),
+    ];
+
+    /// Editor kind for this action; volume keys are hotkeys under the hood.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Action::Launch { .. } => "launch",
+            Action::Url { .. } => "url",
+            Action::Command { .. } => "command",
+            Action::Hotkey { keys } if keys == "volumeup" => "volume_up",
+            Action::Hotkey { keys } if keys == "volumedown" => "volume_down",
+            Action::Hotkey { keys } if keys == "volumemute" => "mute",
+            Action::Hotkey { .. } => "hotkey",
+            Action::Lock => "lock",
+            Action::Sleep => "sleep",
+        }
+    }
+
+    pub fn value(&self) -> String {
+        match self {
+            Action::Launch { target, .. } => target.clone(),
+            Action::Url { url } => url.clone(),
+            Action::Command { command } => command.clone(),
+            Action::Hotkey { keys } if self.kind() == "hotkey" => keys.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// Builds an action from the editor's kind and value, or says what is wrong.
+    pub fn from_editor(kind: &str, value: &str) -> Result<Action, String> {
+        let value = value.trim();
+        let need = |what: &str| if value.is_empty() { Err(format!("Enter {what}.")) } else { Ok(value.to_string()) };
+        Ok(match kind {
+            "launch" => Action::Launch { target: need("the app or file path")?, args: String::new() },
+            "url" => {
+                let url = need("the website address")?;
+                let url = if url.contains("://") { url } else { format!("https://{url}") };
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return Err("Websites must start with http:// or https://.".into());
+                }
+                Action::Url { url }
+            }
+            "command" => Action::Command { command: need("the command")? },
+            "hotkey" => {
+                let keys = need("the shortcut, like ctrl+shift+m")?.to_ascii_lowercase();
+                keys::parse(&keys)?;
+                Action::Hotkey { keys }
+            }
+            "volume_up" => Action::Hotkey { keys: "volumeup".into() },
+            "volume_down" => Action::Hotkey { keys: "volumedown".into() },
+            "mute" => Action::Hotkey { keys: "volumemute".into() },
+            "lock" => Action::Lock,
+            "sleep" => Action::Sleep,
+            _ => return Err("Choose what the button does.".into()),
+        })
+    }
+
+    /// Short label for the Show, e.g. "Shortcut".
+    pub fn caption(&self) -> &'static str {
+        match self.kind() {
+            "launch" => "App",
+            "url" => "Website",
+            "command" => "Command",
+            "hotkey" => "Shortcut",
+            "volume_up" | "volume_down" | "mute" => "Volume",
+            "lock" => "Lock",
+            _ => "Sleep",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Button {
+    pub id: String,
+    pub label: String,
+    /// `#rrggbb`.
+    pub color: String,
+    pub action: Action,
+}
+
+/// What the Show receives for each button.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PublicButton<'a> {
+    pub id: &'a str,
+    pub label: &'a str,
+    pub color: &'a str,
+    pub caption: &'static str,
+}
+
+pub const COLORS: [&str; 6] = ["#3a3a3c", "#0a84ff", "#30d158", "#ff9f0a", "#ff453a", "#bf5af2"];
+
+pub fn defaults() -> Vec<Button> {
+    let b = |id: &str, label: &str, keys: &str| Button {
+        id: id.into(),
+        label: label.into(),
+        color: COLORS[0].into(),
+        action: Action::Hotkey { keys: keys.into() },
+    };
+    vec![
+        b("vol-down", "Volume down", "volumedown"),
+        b("mute", "Mute", "volumemute"),
+        b("vol-up", "Volume up", "volumeup"),
+        Button { id: "lock".into(), label: "Lock PC".into(), color: COLORS[1].into(), action: Action::Lock },
+    ]
+}
+
+pub fn public(buttons: &[Button]) -> Vec<PublicButton<'_>> {
+    buttons.iter().map(|b| PublicButton { id: &b.id, label: &b.label, color: &b.color, caption: b.action.caption() }).collect()
+}
+
+pub fn new_id(buttons: &[Button]) -> String {
+    (1..).map(|n| format!("b{n}")).find(|id| buttons.iter().all(|b| &b.id != id)).unwrap()
+}
+
+fn file() -> PathBuf {
+    crate::pairing::data_dir().join("buttons.json")
+}
+
+pub fn load() -> Vec<Button> {
+    fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(defaults)
+}
+
+pub fn save(buttons: &[Button]) -> io::Result<()> {
+    fs::create_dir_all(crate::pairing::data_dir())?;
+    fs::write(file(), serde_json::to_string_pretty(buttons)?)
+}
+
+/// Runs a button's action on this PC.
+#[cfg(windows)]
+pub fn run(action: &Action) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let open = |target: &str, args: &str| -> Result<(), String> {
+        let (target, args) = (HSTRING::from(target), HSTRING::from(args));
+        // ShellExecute returns a value > 32 on success.
+        let r = unsafe { ShellExecuteW(None, &HSTRING::from("open"), &target, if args.is_empty() { PCWSTR::null() } else { PCWSTR(args.as_ptr()) }, PCWSTR::null(), SW_SHOWNORMAL) };
+        if r.0 as isize > 32 { Ok(()) } else { Err(format!("Windows could not open it (code {})", r.0 as isize)) }
+    };
+    match action {
+        Action::Launch { target, args } => open(target, args),
+        Action::Url { url } => open(url, ""),
+        Action::Command { command } => {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            std::process::Command::new("cmd")
+                .args(["/C", command])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
+        Action::Hotkey { keys } => keys::send(&keys::parse(keys)?),
+        Action::Lock => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| e.to_string()),
+        Action::Sleep => {
+            let ok = unsafe { windows::Win32::System::Power::SetSuspendState(false, false, false) };
+            if ok { Ok(()) } else { Err("Windows refused to sleep".into()) }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_round_trips_every_kind() {
+        for (kind, _) in Action::KINDS {
+            let value = match kind {
+                "launch" => "notepad.exe",
+                "url" => "https://example.com",
+                "command" => "echo hi",
+                "hotkey" => "ctrl+shift+m",
+                _ => "",
+            };
+            let action = Action::from_editor(kind, value).unwrap();
+            assert_eq!(action.kind(), kind);
+            assert_eq!(action.value(), value);
+        }
+    }
+
+    #[test]
+    fn editor_rejects_bad_input() {
+        assert!(Action::from_editor("launch", "  ").is_err());
+        assert!(Action::from_editor("hotkey", "ctrl+banana").is_err());
+        assert!(Action::from_editor("url", "ftp://x").is_err());
+        assert!(Action::from_editor("nope", "x").is_err());
+        assert_eq!(Action::from_editor("url", "example.com").unwrap(), Action::Url { url: "https://example.com".into() });
+    }
+
+    #[test]
+    fn show_never_sees_the_action() {
+        let buttons = vec![Button { id: "b1".into(), label: "Secret".into(), color: COLORS[0].into(), action: Action::Command { command: "del important".into() } }];
+        let json = serde_json::to_string(&public(&buttons)).unwrap();
+        assert_eq!(json, r##"[{"id":"b1","label":"Secret","color":"#3a3a3c","caption":"Command"}]"##);
+        assert!(!json.contains("del important"));
+    }
+
+    #[test]
+    fn saved_buttons_round_trip_and_ids_are_unique() {
+        let json = serde_json::to_string(&defaults()).unwrap();
+        let back: Vec<Button> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, defaults());
+        assert_eq!(new_id(&back), "b1");
+        let mut more = back.clone();
+        more.push(Button { id: "b1".into(), ..back[0].clone() });
+        assert_eq!(new_id(&more), "b2");
+    }
+}
