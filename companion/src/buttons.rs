@@ -130,17 +130,8 @@ pub struct PublicButton<'a> {
 pub const COLORS: [&str; 6] = ["#3a3a3c", "#0a84ff", "#30d158", "#ff9f0a", "#ff453a", "#bf5af2"];
 
 pub fn defaults() -> Vec<Button> {
-    let b = |id: &str, label: &str, keys: &str| Button {
-        id: id.into(),
-        label: label.into(),
-        color: COLORS[0].into(),
-        action: Action::Hotkey { keys: keys.into() },
-        image: None,
-    };
+    // Volume is built into the Show's PC page, so it isn't a default button.
     vec![
-        b("vol-down", "Volume down", "volumedown"),
-        b("mute", "Mute", "volumemute"),
-        b("vol-up", "Volume up", "volumeup"),
         Button { id: "lock".into(), label: "Lock PC".into(), color: COLORS[1].into(), action: Action::Lock, image: None },
     ]
 }

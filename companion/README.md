@@ -1,12 +1,12 @@
 # HomeDeck Companion (Windows)
 
-A small tray app (Rust + Slint, about 35 MB RAM) that lets the Echo Show control whatever is playing on the PC: Spotify, browsers, VLC and anything else that shows up in the Windows media overlay. HomeDeck shows the track, the album art and Previous / Play-Pause / Next on the clock and on a full media screen.
+A small tray app (Rust + Slint, about 35 MB RAM) that lets the Echo Show control whatever is playing on the PC: Spotify, browsers, VLC and anything else that shows up in the Windows media overlay. HomeDeck shows the track, the album art, Previous / Play-Pause / Next and the PC volume on the clock and on its PC page, left of the clock.
 
 It also:
 
-- **Buttons**: custom buttons for the Show's PC screen (open an app, file or website, run a command, send a shortcut, change the volume, lock or sleep). The Show only sees each button's label and colour; what it does stays on the PC.
-- **Echo Show**: every HomeDeck setting, editable from the PC. The Show shares its settings every 2 seconds and applies your changes with the same checks as its own settings screen. Logins and tokens are never sent; enter those on the Show.
-- **Companion**: start with Windows, and updates. It checks GitHub releases at start and every 6 hours, updates itself, and installs the matching HomeDeck on the Show over wireless adb (it refuses while an alarm is showing).
+- **Echo Show**: pairing, and every HomeDeck setting, editable from the PC. The Show shares its settings every 2 seconds and applies your changes with the same checks as its own settings screen. Logins and tokens are never sent; enter those on the Show.
+- **Buttons**: custom buttons for the Show's PC page (open an app, file or website, run a command, send a shortcut, change the volume, lock or sleep), each with a colour and an optional picture. Drag tiles to reorder them. The Show only sees each button's label, colour, picture and a short caption; what it does stays on the PC.
+- **Settings**: start with Windows, and updates. It checks GitHub releases at start and every 6 hours, updates itself, and installs the matching HomeDeck on the Show over wireless adb (it refuses while an alarm is showing).
 
 ## Build and run
 
@@ -20,10 +20,12 @@ Closing the window keeps it in the tray; double-click the tray icon to reopen it
 
 ## Pair
 
-1. In the companion, select **Copy code**.
-2. On the Echo Show, hold the clock to open Settings → Connections → PC companion, paste the code and select **Pair PC**.
+1. On the Echo Show, swipe right from the clock. The PC page shows the Show's address.
+2. In the companion's **Echo Show** page, enter that address and select **Pair**. The companion hands the code to HomeDeck over wireless adb (the same connection updates use).
 
-The code holds the HTTPS address, the certificate's SHA-256 fingerprint and a 256-bit token. HomeDeck pins the certificate and sends the token on every request. **Reset** issues a new token, so every paired device must pair again. If the PC's LAN address changes, a new certificate is made and you pair again.
+Without wireless adb: **Settings → Pairing code → Copy** in the companion, then paste the code on the Show's PC page.
+
+The code holds the HTTPS address, the certificate's SHA-256 fingerprint and a 256-bit token. HomeDeck pins the certificate and sends the token on every request. **New code** issues a new token, so every paired device must pair again. If the PC's LAN address changes, a new certificate is made and you pair again.
 
 Credentials live in `%LOCALAPPDATA%\HomeDeck\Companion`.
 
@@ -46,7 +48,9 @@ All requests need `Authorization: Bearer <token>`.
 | GET | `/v1/media` | `{available, source, title, artist, playing, canToggle, canPrevious, canNext, artId}` |
 | GET | `/v1/media/art` | Album art bytes, 404 when none |
 | POST | `/v1/media/{toggle,previous,next}` | 204 done, 409 refused by the player |
-| GET | `/v1/buttons` | `[{id, label, color, caption}]` |
+| POST | `/v1/media/{volume-up,volume-down,mute}` | 204 done, 500 `{error}` |
+| GET | `/v1/buttons` | `[{id, label, color, caption, image?}]`; `image` is a hash that changes with the picture |
+| GET | `/v1/buttons/{id}/image` | The button's picture as PNG, 404 when none |
 | POST | `/v1/buttons/{id}` | 204 ran, 404 unknown, 500 `{error}` |
 | POST | `/v1/settings` | Body `{fields, applied, error}` from the Show; replies `{id, edits}` (id 0: nothing to apply) |
 

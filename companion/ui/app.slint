@@ -36,31 +36,6 @@ component Caption inherits Text {
     letter-spacing: 0.8px;
 }
 
-component RoundButton inherits Rectangle {
-    in property <string> glyph;
-    in property <bool> primary;
-    in property <bool> enabled: true;
-    in property <length> size: root.primary ? 52px : 40px;
-    callback clicked;
-    width: root.size;
-    height: root.size;
-    border-radius: self.width / 2;
-    background: root.primary ? (ta.pressed ? #d4d4d8 : Theme.text) : (ta.has-hover ? #ffffff1f : #ffffff0f);
-    opacity: root.enabled ? 1 : 0.3;
-    animate background { duration: 120ms; }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    Text {
-        text: root.glyph;
-        font-family: Theme.icons;
-        font-size: root.primary ? 20px : 14px;
-        color: root.primary ? #111113 : Theme.text;
-    }
-}
-
 component PillButton inherits Rectangle {
     in property <string> label;
     in property <bool> destructive;
@@ -128,24 +103,6 @@ component NavItem inherits Rectangle {
     }
 }
 
-component Row inherits Rectangle {
-    in property <string> label;
-    in property <string> detail;
-    height: 52px;
-    HorizontalLayout {
-        padding-left: 18px;
-        padding-right: 18px;
-        spacing: 12px;
-        VerticalLayout {
-            alignment: center;
-            Text { text: root.label; font-size: 14px; color: Theme.text; }
-            if root.detail != "": Text { text: root.detail; font-size: 12px; color: Theme.muted; overflow: elide; }
-        }
-        Rectangle { horizontal-stretch: 1; }
-        @children
-    }
-}
-
 export struct FieldRow {
     section: string,
     header: bool,
@@ -158,27 +115,96 @@ export struct FieldRow {
     changed: bool,
 }
 
+// A settings row in the Windows 11 style: title and description on the left, control on the right.
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> divider;
+    min-height: 60px;
+    if root.divider: Rectangle { y: 0; x: 18px; width: parent.width - 36px; height: 1px; background: Theme.hairline; }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.title; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+            if root.description != "": Text { text: root.description; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+        }
+        VerticalLayout { alignment: center; HorizontalLayout { spacing: 8px; @children } }
+    }
+}
+
+// A numbered step in the setup guide.
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> done;
+    spacing: 14px;
+    Rectangle {
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.done ? Theme.ok : #ffffff14;
+        Text {
+            text: root.done ? "\u{E73E}" : root.number;
+            font-family: root.done ? Theme.icons : "Segoe UI";
+            font-size: 13px;
+            font-weight: 700;
+            color: root.done ? #0b0b0c : Theme.text;
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        horizontal-stretch: 1;
+        Text { text: root.title; font-size: 14px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+        if root.description != "": Text { text: root.description; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+        @children
+    }
+}
+
+// A chip in a row of choices, e.g. settings sections.
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+    height: 30px;
+    width: t.preferred-width + 24px;
+    border-radius: 15px;
+    background: root.selected ? Theme.text : (ta.has-hover ? #ffffff1a : #ffffff0d);
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    t := Text { text: root.label; font-size: 12px; font-weight: 600; color: root.selected ? #111113 : Theme.text; }
+}
+
 export component AppWindow inherits Window {
     title: "HomeDeck Companion";
-    preferred-width: 840px;
+    preferred-width: 880px;
     preferred-height: 640px;
-    min-width: 640px;
-    min-height: 480px;
+    min-width: 780px;
+    min-height: 500px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
 
-    // Header
+    // Connection
     in property <bool> serving: true;
     in property <bool> show-connected;
     in property <string> address;
-
-    // Pairing
     in property <string> server-error;
     in property <string> show-ip;
     in property <bool> pairing;
     in property <string> pair-status;
-    property <bool> pair-open: false;
+    // 0 nothing yet, 1 working, 2 paired, 3 failed
+    in property <int> pair-state;
+    in-out property <bool> pair-open: false;
+    property <bool> other-ways: false;
     callback pair-show(string);
+    callback copy-code();
+    callback reset-pairing();
 
     // Buttons
     in property <[ButtonRow]> buttons;
@@ -196,8 +222,19 @@ export component AppWindow inherits Window {
     in property <bool> edit-has-picture;
     callback choose-picture();
     callback clear-picture();
+    callback add-button();
+    callback edit-button(int);
+    callback delete-button(int);
+    callback move-button(int, int);
+    // Dragging a tile: which one, and where the pointer is in the grid.
+    property <int> drag-from: -1;
+    property <length> drag-x;
+    property <length> drag-y;
+    property <bool> dragged;
+    callback save-button();
+    callback try-button();
 
-    // Settings and updates
+    // Companion settings and updates
     in-out property <bool> autostart;
     in property <string> companion-version;
     in property <string> show-version;
@@ -206,9 +243,15 @@ export component AppWindow inherits Window {
     in property <bool> show-update;
     in property <bool> updating;
     in property <string> update-status;
+    callback autostart-toggled(bool);
+    callback check-updates();
+    callback update-companion();
+    callback update-show();
 
     // Echo Show settings
     in property <[FieldRow]> show-fields;
+    in property <[string]> show-sections;
+    property <int> section: 0;
     in property <int> draft-count;
     in property <string> show-settings-status;
     callback field-edited(int, string);
@@ -216,454 +259,597 @@ export component AppWindow inherits Window {
     callback apply-show-settings();
     callback discard-show-settings();
 
-    in property <string> toast;
+    in-out property <string> toast;
     in-out property <int> tab: 0;
 
-    callback copy-code();
-    callback reset-pairing();
-    callback autostart-toggled(bool);
-    callback add-button();
-    callback edit-button(int);
-    callback delete-button(int);
-    callback move-button(int, int);
-    callback save-button();
-    callback try-button();
-    callback check-updates();
-    callback update-companion();
-    callback update-show();
+    // The Echo Show counts as set up once it is checking in or its settings have arrived.
+    property <bool> known: root.show-connected || root.show-fields.length > 0;
+    property <bool> setup: root.tab == 0 && (!root.known || root.pair-open);
 
     HorizontalLayout {
-    // ---- Sidebar ----
-    Rectangle {
-        width: 196px;
-        background: #111113;
-        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.hairline; }
-        VerticalLayout {
-            padding: 14px;
-            padding-top: 22px;
-            spacing: 4px;
+        // ---- Sidebar ----
+        Rectangle {
+            width: 210px;
+            background: #111113;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.hairline; }
             VerticalLayout {
-                padding-left: 10px;
-                padding-bottom: 18px;
-                Text { text: "HomeDeck"; font-size: 20px; font-weight: 700; color: Theme.text; }
-                Text { text: "Companion"; font-size: 13px; color: Theme.muted; }
-            }
-            NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 0; clicked => { root.tab = 0; } }
-            NavItem { glyph: "\u{F0E2}"; label: "PC buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
-            NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 2; clicked => { root.tab = 2; } }
-            Rectangle { vertical-stretch: 1; }
-            // Connection status; when not connected it leads to pairing.
-            Rectangle {
-                height: 44px;
-                border-radius: 10px;
-                background: sta.has-hover && !root.show-connected ? #ffffff0f : transparent;
-                sta := TouchArea {
-                    mouse-cursor: root.show-connected ? default : pointer;
-                    clicked => { if !root.show-connected { root.tab = 0; } }
+                padding: 14px;
+                padding-top: 22px;
+                spacing: 4px;
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-bottom: 18px;
+                    Text { text: "HomeDeck"; font-size: 20px; font-weight: 700; color: Theme.text; }
+                    Text { text: "Companion"; font-size: 13px; color: Theme.muted; }
                 }
-                HorizontalLayout {
-                    padding-left: 12px;
-                    spacing: 10px;
-                    Rectangle {
-                        y: (parent.height - 8px) / 2;
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: !root.serving ? Theme.danger : (root.show-connected ? Theme.ok : Theme.warn);
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: !root.serving ? "Not listening" : (root.show-connected ? "Echo Show connected" : "Echo Show not connected");
-                            font-size: 12px;
-                            color: Theme.text;
+                NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 0; clicked => { root.tab = 0; } }
+                NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
+                Rectangle { vertical-stretch: 1; }
+                // Status, which leads to setup when the Show isn't connected.
+                Rectangle {
+                    height: 48px;
+                    border-radius: 10px;
+                    background: sta.has-hover && !root.show-connected ? #ffffff0f : transparent;
+                    sta := TouchArea {
+                        mouse-cursor: root.show-connected ? default : pointer;
+                        clicked => {
+                            if !root.show-connected {
+                                root.tab = 0;
+                                root.pair-open = true;
+                            }
                         }
-                        if root.serving && !root.show-connected: Text { text: "Set up pairing"; font-size: 11px; color: Theme.muted; }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        spacing: 10px;
+                        Rectangle {
+                            y: (parent.height - 8px) / 2;
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: !root.serving ? Theme.danger : (root.show-connected ? Theme.ok : Theme.warn);
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: !root.serving ? "Not listening" : (root.show-connected ? "Connected" : "Not connected");
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: !root.serving ? "See Settings" : (root.show-connected ? root.show-ip : "Set up the Echo Show");
+                                font-size: 11px;
+                                color: Theme.muted;
+                            }
+                        }
                     }
                 }
+                NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 2; clicked => { root.tab = 2; } }
             }
         }
-    }
 
-    VerticalLayout {
-        padding: 26px;
-        padding-bottom: 14px;
-        spacing: 14px;
-        horizontal-stretch: 1;
-
+        // ---- Content ----
         VerticalLayout {
-            spacing: 2px;
+            horizontal-stretch: 1;
+            padding: 26px;
+            padding-bottom: 18px;
+            spacing: 16px;
+
             Text {
-                text: ["Echo Show", "PC buttons", "Settings"][root.tab];
-                font-size: 24px;
+                text: root.setup ? "Connect your Echo Show" : (root.tab == 0 ? "Echo Show" : (root.tab == 1 ? "Buttons" : "Settings"));
+                font-size: 26px;
                 font-weight: 700;
                 color: Theme.text;
             }
-            Text {
-                text: [
-                    "Pair the Echo Show and change its settings from here.",
-                    "Buttons on the PC page of the Echo Show, left of the clock. They run on this PC.",
-                    "How the companion runs on this PC, and updates.",
-                ][root.tab];
-                font-size: 13px;
-                color: Theme.muted;
-                wrap: word-wrap;
-            }
-        }
 
-        // ---- Buttons ----
-        if root.tab == 1 && !root.editing: VerticalLayout {
-            spacing: 10px;
-            Card {
-                vertical-stretch: 1;
-                ScrollView {
+            // ---- Setup guide ----
+            if root.setup: VerticalLayout {
+                spacing: 14px;
+                Text {
+                    text: "Pair once and the Echo Show can control music on this PC, run your buttons, and be set up from here.";
+                    font-size: 13px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                Card {
                     VerticalLayout {
-                        for b[i] in root.buttons: Rectangle {
-                            height: 56px;
-                            Rectangle {
-                                y: 0;
-                                x: 18px;
-                                width: parent.width - 36px;
-                                height: 1px;
-                                background: i == 0 ? transparent : Theme.hairline;
-                            }
+                        padding: 22px;
+                        spacing: 20px;
+                        Step {
+                            number: "1";
+                            title: "On the Echo Show, swipe right from the clock";
+                            description: "The PC page shows the Echo Show's address, like 192.168.1.50.";
+                        }
+                        Step {
+                            number: "2";
+                            title: "Enter that address here and select Pair";
+                            done: root.pair-state == 2;
                             HorizontalLayout {
-                                padding-left: 18px;
-                                padding-right: 10px;
-                                spacing: 12px;
-                                Rectangle {
-                                    y: (parent.height - 32px) / 2;
-                                    width: 32px;
-                                    height: 32px;
-                                    border-radius: 8px;
-                                    clip: true;
-                                    background: b.has-picture ? transparent : b.color;
-                                    if b.has-picture: Image { width: parent.width; height: parent.height; source: b.picture; image-fit: contain; }
+                                spacing: 8px;
+                                address := LineEdit {
+                                    text: root.show-ip;
+                                    placeholder-text: "Echo Show address";
+                                    enabled: !root.pairing;
+                                    accepted => { root.pair-show(self.text); }
                                 }
-                                VerticalLayout {
-                                    alignment: center;
-                                    Text { text: b.label; font-size: 14px; color: Theme.text; overflow: elide; }
-                                    Text { text: b.value != "" ? b.caption + " · " + b.value : b.caption; font-size: 12px; color: Theme.muted; overflow: elide; }
+                                PillButton {
+                                    y: 2px;
+                                    label: root.pairing ? "Pairing…" : "Pair";
+                                    primary: true;
+                                    enabled: !root.pairing && address.text != "";
+                                    clicked => { root.pair-show(address.text); }
                                 }
-                                Rectangle { horizontal-stretch: 1; }
-                                HorizontalLayout {
-                                    spacing: 4px;
-                                    alignment: end;
-                                    RoundButton { y: 10px; size: 34px; glyph: "\u{E70E}"; enabled: i > 0; clicked => { root.move-button(i, -1); } }
-                                    RoundButton { y: 10px; size: 34px; glyph: "\u{E70D}"; enabled: i < root.buttons.length - 1; clicked => { root.move-button(i, 1); } }
-                                    RoundButton { y: 10px; size: 34px; glyph: "\u{E70F}"; clicked => { root.edit-button(i); } }
-                                    RoundButton { y: 10px; size: 34px; glyph: "\u{E74D}"; clicked => { root.delete-button(i); } }
+                            }
+                            if root.pair-status != "": HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.pair-state == 2 ? "\u{E73E}" : (root.pair-state == 3 ? "\u{E7BA}" : "\u{E895}");
+                                    font-family: Theme.icons;
+                                    font-size: 13px;
+                                    color: root.pair-state == 2 ? Theme.ok : (root.pair-state == 3 ? Theme.warn : Theme.muted);
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.pair-status;
+                                    font-size: 12px;
+                                    color: root.pair-state == 3 ? Theme.warn : Theme.text;
+                                    wrap: word-wrap;
                                 }
                             }
                         }
-                        if root.buttons.length == 0: Text {
-                            height: 80px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            text: "No buttons yet.";
-                            color: Theme.muted;
-                            font-size: 13px;
+                        Step {
+                            number: "3";
+                            title: root.show-connected ? "Connected" : "Wait a few seconds";
+                            done: root.show-connected && root.pair-state == 2;
+                            description: root.show-connected ? "The Echo Show is connected. Its settings and your buttons are ready." : "The Echo Show connects by itself shortly after pairing.";
                         }
                     }
                 }
-            }
-            HorizontalLayout {
-                alignment: start;
-                PillButton { label: "Add button"; primary: true; clicked => { root.add-button(); } }
-            }
-        }
-
-        if root.tab == 1 && root.editing: Card {
-            vertical-stretch: 0;
-            VerticalLayout {
-                padding: 18px;
-                spacing: 12px;
-                Caption { text: root.edit-index < 0 ? "NEW BUTTON" : "EDIT BUTTON"; }
-                Text { text: "Label"; font-size: 12px; color: Theme.muted; height: 14px; }
-                LineEdit {
-                    text <=> root.edit-label;
-                    placeholder-text: "What the Echo Show shows";
-                }
-                Text { text: "Does"; font-size: 12px; color: Theme.muted; }
-                ComboBox {
-                    model: root.kinds;
-                    current-index <=> root.edit-kind;
-                }
-                if root.edit-kind < 4: VerticalLayout {
-                    spacing: 12px;
-                    Text { text: ["App or file", "Website", "Command", "Shortcut"][root.edit-kind]; font-size: 12px; color: Theme.muted; }
-                    LineEdit {
-                        text <=> root.edit-value;
-                        placeholder-text: root.placeholders[root.edit-kind];
-                    }
-                }
-                Text { text: "Colour"; font-size: 12px; color: Theme.muted; }
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    for c[i] in root.colors: Rectangle {
-                        width: 30px;
-                        height: 30px;
-                        border-radius: 15px;
-                        background: c;
-                        border-width: root.edit-color == i ? 3px : 1px;
-                        border-color: root.edit-color == i ? Theme.text : Theme.hairline;
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.edit-color = i; }
-                        }
-                    }
-                }
-                Text { text: "Picture"; font-size: 12px; color: Theme.muted; }
-                HorizontalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    Rectangle {
-                        width: 48px;
-                        height: 48px;
-                        border-radius: 10px;
-                        clip: true;
-                        background: #0b0b0c;
-                        border-width: 1px;
-                        border-color: Theme.hairline;
-                        if root.edit-has-picture: Image { width: parent.width; height: parent.height; source: root.edit-picture; image-fit: contain; }
-                        if !root.edit-has-picture: Text { text: "\u{EB9F}"; font-family: Theme.icons; font-size: 18px; color: #ffffff40; }
-                    }
-                    PillButton { y: 8px; label: root.edit-has-picture ? "Change…" : "Choose…"; clicked => { root.choose-picture(); } }
-                    if root.edit-has-picture: PillButton { y: 8px; label: "Remove"; clicked => { root.clear-picture(); } }
-                }
-                if root.edit-error != "": Text { text: root.edit-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
                 HorizontalLayout {
                     spacing: 8px;
-                    
-                    PillButton { label: "Save"; primary: true; clicked => { root.save-button(); } }
-                    PillButton { label: "Try it"; clicked => { root.try-button(); } }
-                    Rectangle { horizontal-stretch: 1; }
-                    PillButton { label: "Cancel"; clicked => { root.editing = false; } }
-                }
-            }
-        }
-
-        // ---- Echo Show settings ----
-        if root.tab == 0: VerticalLayout {
-            spacing: 10px;
-            vertical-stretch: 1;
-            Card {
-                vertical-stretch: 0;
-                VerticalLayout {
-                    padding: 18px;
-                    spacing: 10px;
-                    HorizontalLayout {
-                        spacing: 10px;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            Caption { text: "CONNECTION"; }
-                            Text {
-                                text: root.show-connected ? "Connected to the Echo Show at " + root.show-ip + "." : "Not connected. Pair the Echo Show to use it with this PC.";
-                                font-size: 13px;
-                                color: Theme.text;
-                                wrap: word-wrap;
-                            }
-                        }
-                        if root.show-connected: PillButton {
-                            label: root.pair-open ? "Done" : "Pair again";
-                            clicked => { root.pair-open = !root.pair-open; }
-                        }
+                    alignment: start;
+                    PillButton {
+                        label: root.other-ways ? "Hide other ways" : "Can't pair this way?";
+                        clicked => { root.other-ways = !root.other-ways; }
                     }
-                    if !root.show-connected || root.pair-open: VerticalLayout {
+                    if root.known: PillButton {
+                        label: "Back to Echo Show";
+                        clicked => { root.pair-open = false; }
+                    }
+                }
+                if root.other-ways: Card {
+                    VerticalLayout {
+                        padding: 18px;
                         spacing: 10px;
                         Text {
-                            text: "Enter the Echo Show's IP address and select Pair. It uses the same wireless connection (adb on port 5555) as Echo Show updates.";
+                            text: "Pair uses the Echo Show's wireless debugging, the same connection updates use. If that's off, copy the pairing code and paste it on the Echo Show's PC page instead. Keep the code private: it lets a device run this PC's buttons.";
                             font-size: 12px;
                             color: Theme.muted;
                             wrap: word-wrap;
                         }
                         HorizontalLayout {
-                            spacing: 8px;
-                            address := LineEdit {
-                                text: root.show-ip;
-                                placeholder-text: "Echo Show IP, e.g. 192.168.1.50";
-                                accepted => { root.pair-show(self.text); }
-                            }
-                            PillButton {
-                                y: 2px;
-                                label: root.pairing ? "Pairing…" : "Pair";
-                                primary: true;
-                                enabled: !root.pairing;
-                                clicked => { root.pair-show(address.text); }
-                            }
+                            alignment: start;
+                            PillButton { label: "Copy pairing code"; clicked => { root.copy-code(); } }
                         }
-                        if root.pair-status != "": Text { text: root.pair-status; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: 8px;
+                    }
+                }
+            }
+
+            // ---- Echo Show: the device and its settings ----
+            if root.tab == 0 && !root.setup: VerticalLayout {
+                spacing: 14px;
+                vertical-stretch: 1;
+                Card {
+                    height: 76px;
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 16px;
+                        spacing: 14px;
+                        Rectangle {
+                            y: (parent.height - 44px) / 2;
+                            width: 44px;
+                            height: 44px;
+                            border-radius: 12px;
+                            background: #ffffff0f;
+                            Text { text: "\u{E7F4}"; font-family: Theme.icons; font-size: 20px; color: Theme.text; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
                             Text {
-                                vertical-alignment: center;
-                                text: "No adb? Paste the code on the Show in Settings → Connections:";
+                                text: root.show-connected ? "Connected" : "Not connected right now";
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: root.show-connected ? Theme.text : Theme.warn;
+                            }
+                            Text {
+                                text: (root.show-ip != "" ? root.show-ip : "Address not known yet") + (root.show-version != "" ? " · HomeDeck " + root.show-version : "");
                                 font-size: 12px;
                                 color: Theme.muted;
-                                wrap: word-wrap;
-                                horizontal-stretch: 1;
-                            }
-                            PillButton { label: "Copy code"; clicked => { root.copy-code(); } }
-                            PillButton { label: "New code"; destructive: true; clicked => { root.reset-pairing(); } }
-                        }
-                    }
-                    if root.server-error != "": Text { text: root.server-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
-                }
-            }
-            if root.show-fields.length == 0: Card {
-                height: 120px;
-                Text {
-                    x: 18px;
-                    width: parent.width - 36px;
-                    text: root.show-connected ? "Waiting for the Echo Show to share its settings…" : "Its settings appear here once it is paired.";
-                    font-size: 13px;
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                }
-            }
-            if root.show-fields.length > 0: Card {
-                vertical-stretch: 1;
-                ScrollView {
-                    VerticalLayout {
-                        alignment: start;
-                        padding-bottom: 8px;
-                        for f[i] in root.show-fields: VerticalLayout {
-                            if f.header: HorizontalLayout {
-                                padding-left: 18px;
-                                padding-top: 16px;
-                                padding-bottom: 2px;
-                                Caption { text: f.section.to-uppercase(); }
-                            }
-                            HorizontalLayout {
-                                padding-left: 18px;
-                                padding-right: 14px;
-                                spacing: 10px;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
-                                height: 48px;
-                                Rectangle {
-                                    width: 6px;
-                                    Rectangle {
-                                        width: 6px;
-                                        height: 6px;
-                                        border-radius: 3px;
-                                        background: f.changed ? Theme.warn : transparent;
-                                    }
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    text: f.unit != "" ? f.label + " (" + f.unit + ")" : f.label;
-                                    font-size: 13px;
-                                    color: Theme.text;
-                                    wrap: word-wrap;
-                                }
-                                if f.kind == "bool": Switch {
-                                    checked: f.value == "true";
-                                    toggled => { root.field-edited(i, self.checked ? "true" : "false"); }
-                                }
-                                if f.kind == "choice": ComboBox {
-                                    width: 180px;
-                                    model: f.options;
-                                    current-index: f.option-index;
-                                    selected => { root.field-chosen(i, self.current-index); }
-                                }
-                                if f.kind == "number" || f.kind == "text": LineEdit {
-                                    width: 180px;
-                                    text: f.value;
-                                    edited(t) => { root.field-edited(i, t); }
-                                }
+                                overflow: elide;
                             }
                         }
-                    }
-                }
-            }
-            if root.draft-count > 0 || root.show-settings-status != "": HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    text: root.draft-count > 0 ? (root.draft-count == 1 ? "1 change" : root.draft-count + " changes") : root.show-settings-status;
-                    font-size: 12px;
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                }
-                if root.draft-count > 0: PillButton { label: "Discard"; clicked => { root.discard-show-settings(); } }
-                if root.draft-count > 0: PillButton { label: "Apply to Echo Show"; primary: true; clicked => { root.apply-show-settings(); } }
-            }
-        }
-
-        // ---- Companion settings ----
-        if root.tab == 2: VerticalLayout {
-            vertical-stretch: 0;
-            spacing: 14px;
-            Card {
-                height: 56px;
-                Row {
-                    label: "Start with Windows";
-                    Switch {
-                        checked <=> root.autostart;
-                        toggled => { root.autostart-toggled(self.checked); }
-                    }
-                }
-            }
-            Card {
-                VerticalLayout {
-                    padding-top: 14px;
-                    padding-bottom: 14px;
-                    HorizontalLayout { padding-left: 18px; Caption { text: "UPDATES"; } }
-                    Row {
-                        label: "Companion";
-                        detail: root.companion-version;
-                        if root.companion-update: PillButton {
-                            y: 10px;
-                            label: "Update";
-                            primary: true;
-                            enabled: !root.updating;
-                            clicked => { root.update-companion(); }
-                        }
-                    }
-                    Row {
-                        label: "Echo Show";
-                        detail: root.show-version;
                         if root.show-update: PillButton {
-                            y: 10px;
-                            label: "Install";
+                            y: 22px;
+                            label: "Install update";
                             primary: true;
                             enabled: !root.updating;
                             clicked => { root.update-show(); }
                         }
-                    }
-                    Row {
-                        label: "Latest release";
-                        detail: root.latest-version;
                         PillButton {
-                            y: 10px;
-                            label: root.updating ? "Working…" : "Check now";
-                            enabled: !root.updating;
-                            clicked => { root.check-updates(); }
+                            y: 22px;
+                            label: "Pair again";
+                            clicked => { root.pair-open = true; }
                         }
                     }
-                    if root.update-status != "": HorizontalLayout {
-                        padding-left: 18px;
-                        padding-right: 18px;
-                        Text { text: root.update-status; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+                }
+                if root.updating && root.update-status != "": Text { text: root.update-status; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+
+                if root.show-fields.length == 0: Card {
+                    height: 90px;
+                    Text {
+                        x: 18px;
+                        width: parent.width - 36px;
+                        text: "Waiting for the Echo Show to share its settings…";
+                        font-size: 13px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.show-fields.length > 0: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for s[i] in root.show-sections: Chip {
+                        label: s;
+                        selected: root.section == i;
+                        clicked => { root.section = i; }
+                    }
+                }
+                if root.show-fields.length > 0: Card {
+                    vertical-stretch: 1;
+                    ScrollView {
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            for f[i] in root.show-fields: VerticalLayout {
+                                if f.section == root.show-sections[root.section]: HorizontalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 14px;
+                                    padding-top: 6px;
+                                    padding-bottom: 6px;
+                                    spacing: 10px;
+                                    height: 52px;
+                                    Rectangle {
+                                        width: 6px;
+                                        Rectangle {
+                                            width: 6px;
+                                            height: 6px;
+                                            border-radius: 3px;
+                                            background: f.changed ? Theme.warn : transparent;
+                                        }
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        text: f.unit != "" ? f.label + " (" + f.unit + ")" : f.label;
+                                        font-size: 13px;
+                                        color: Theme.text;
+                                        wrap: word-wrap;
+                                    }
+                                    if f.kind == "bool": Switch {
+                                        checked: f.value == "true";
+                                        toggled => { root.field-edited(i, self.checked ? "true" : "false"); }
+                                    }
+                                    if f.kind == "choice": ComboBox {
+                                        width: 200px;
+                                        model: f.options;
+                                        current-index: f.option-index;
+                                        selected => { root.field-chosen(i, self.current-index); }
+                                    }
+                                    if f.kind == "number" || f.kind == "text": LineEdit {
+                                        width: 200px;
+                                        text: f.value;
+                                        edited(t) => { root.field-edited(i, t); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Changes go together, so a set that only makes sense whole (units and thresholds) arrives whole.
+                if root.draft-count > 0 || root.show-settings-status != "": Rectangle {
+                    height: 52px;
+                    border-radius: 14px;
+                    background: root.draft-count > 0 ? #ff9f0a1f : transparent;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.draft-count > 0 ? (root.draft-count == 1 ? "1 unsaved change" : root.draft-count + " unsaved changes") : root.show-settings-status;
+                            font-size: 13px;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                        if root.draft-count > 0: PillButton { y: 10px; label: "Discard"; clicked => { root.discard-show-settings(); } }
+                        if root.draft-count > 0: PillButton { y: 10px; label: "Apply to Echo Show"; primary: true; clicked => { root.apply-show-settings(); } }
                     }
                 }
             }
-        }
 
-        Rectangle { vertical-stretch: root.tab == 0 ? 0 : 1; }
+            // ---- Buttons: a preview of the Show's PC page, with the editor beside it ----
+            if root.tab == 1: HorizontalLayout {
+                spacing: 16px;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 10px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "As they appear on the Echo Show's PC page. Select one to change it, or drag to reorder.";
+                        font-size: 13px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    Card {
+                        vertical-stretch: 1;
+                        background: #050506;
+                        grid := Rectangle {
+                            x: 14px;
+                            y: 14px;
+                            width: parent.width - 28px;
+                            height: parent.height - 28px;
+                            property <length> gap: 8px;
+                            property <length> tile-w: (self.width - self.gap) / 2;
+                            property <length> tile-h: 66px;
+                            // The slot a dragged tile would land in.
+                            property <int> drop-to: min(root.buttons.length - 1,
+                                max(0, floor(root.drag-y / (self.tile-h + self.gap))) * 2 + (root.drag-x > self.tile-w + self.gap / 2 ? 1 : 0));
+                            if root.drag-from >= 0: Rectangle {
+                                x: mod(grid.drop-to, 2) * (grid.tile-w + grid.gap);
+                                y: floor(grid.drop-to / 2) * (grid.tile-h + grid.gap);
+                                width: grid.tile-w;
+                                height: grid.tile-h;
+                                border-radius: 14px;
+                                border-width: 2px;
+                                border-color: #ffffff60;
+                            }
+                            for b[i] in root.buttons: Rectangle {
+                                x: root.drag-from == i ? root.drag-x - tile.pressed-x : mod(i, 2) * (grid.tile-w + grid.gap);
+                                y: root.drag-from == i ? root.drag-y - tile.pressed-y : floor(i / 2) * (grid.tile-h + grid.gap);
+                                opacity: root.drag-from == i ? 0.85 : 1;
+                                drop-shadow-blur: root.drag-from == i ? 16px : 0;
+                                drop-shadow-color: #000000a0;
+                                width: grid.tile-w;
+                                height: grid.tile-h;
+                                border-radius: 14px;
+                                background: b.color.with-alpha(tile.has-hover ? 0.4 : 0.28);
+                                border-width: root.editing && root.edit-index == i ? 2px : 1px;
+                                border-color: root.editing && root.edit-index == i ? Theme.text : b.color.with-alpha(0.6);
+                                // Click edits; dragging more than a few pixels reorders.
+                                tile := TouchArea {
+                                    mouse-cursor: root.drag-from == i ? MouseCursor.grabbing : MouseCursor.pointer;
+                                    moved => {
+                                        if self.pressed && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px) {
+                                            root.drag-from = i;
+                                        }
+                                        if root.drag-from == i {
+                                            root.drag-x = parent.x + self.mouse-x;
+                                            root.drag-y = parent.y + self.mouse-y;
+                                        }
+                                    }
+                                    pointer-event(e) => {
+                                        if e.kind == PointerEventKind.up && root.drag-from == i {
+                                            root.dragged = true;
+                                            if grid.drop-to != i {
+                                                root.move-button(i, grid.drop-to - i);
+                                                if root.edit-index == i { root.edit-index = grid.drop-to; } else { root.editing = false; }
+                                            }
+                                            root.drag-from = -1;
+                                        }
+                                    }
+                                    clicked => {
+                                        if root.dragged { root.dragged = false; } else { root.edit-button(i); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    if b.has-picture: Image {
+                                        y: (parent.height - 34px) / 2;
+                                        width: 34px;
+                                        height: 34px;
+                                        source: b.picture;
+                                        image-fit: contain;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: b.label; font-size: 14px; font-weight: 600; color: Theme.text; overflow: elide; }
+                                        Text { text: b.caption; font-size: 11px; color: Theme.muted; overflow: elide; }
+                                    }
+                                }
+                            }
+                            // The add tile, in the next free slot.
+                            Rectangle {
+                                x: mod(root.buttons.length, 2) * (grid.tile-w + grid.gap);
+                                y: floor(root.buttons.length / 2) * (grid.tile-h + grid.gap);
+                                width: grid.tile-w;
+                                height: grid.tile-h;
+                                border-radius: 14px;
+                                border-width: 1px;
+                                border-color: add.has-hover ? #ffffff40 : #ffffff1f;
+                                background: root.editing && root.edit-index < 0 ? #ffffff14 : transparent;
+                                add := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.add-button(); }
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 8px;
+                                    Text { vertical-alignment: center; text: "\u{E710}"; font-family: Theme.icons; font-size: 13px; color: Theme.muted; }
+                                    Text { vertical-alignment: center; text: "Add button"; font-size: 13px; color: Theme.muted; }
+                                }
+                            }
+                        }
+                    }
+                }
 
-        Text {
-            horizontal-alignment: center;
-            text: root.toast != "" ? root.toast : "Closing this window keeps the companion running in the tray.";
-            font-size: 12px;
-            color: Theme.muted;
-            wrap: word-wrap;
+                // Editor
+                Card {
+                    width: 300px;
+                    if !root.editing: VerticalLayout {
+                        padding: 22px;
+                        alignment: center;
+                        spacing: 8px;
+                        Text { text: "\u{F0E2}"; font-family: Theme.icons; font-size: 28px; color: #ffffff40; horizontal-alignment: center; }
+                        Text {
+                            text: "Select a button to change it, or add one. Buttons run on this PC when tapped on the Echo Show.";
+                            font-size: 13px;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    if root.editing: VerticalLayout {
+                        padding: 18px;
+                        spacing: 8px;
+                        alignment: start;
+                        Caption { text: root.edit-index < 0 ? "NEW BUTTON" : "BUTTON"; }
+                        Text { text: "Label"; font-size: 12px; color: Theme.muted; }
+                        LineEdit { text <=> root.edit-label; placeholder-text: "What the Echo Show shows"; }
+                        Text { text: "When tapped"; font-size: 12px; color: Theme.muted; }
+                        ComboBox { model: root.kinds; current-index <=> root.edit-kind; }
+                        if root.edit-kind < 4: LineEdit { text <=> root.edit-value; placeholder-text: root.placeholders[root.edit-kind]; }
+                        Text { text: "Look"; font-size: 12px; color: Theme.muted; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for c[i] in root.colors: Rectangle {
+                                width: 26px;
+                                height: 26px;
+                                border-radius: 13px;
+                                background: c;
+                                border-width: root.edit-color == i ? 3px : 1px;
+                                border-color: root.edit-color == i ? Theme.text : Theme.hairline;
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.edit-color = i; }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                border-radius: 10px;
+                                clip: true;
+                                background: #0b0b0c;
+                                border-width: 1px;
+                                border-color: Theme.hairline;
+                                if root.edit-has-picture: Image { width: parent.width; height: parent.height; source: root.edit-picture; image-fit: contain; }
+                                if !root.edit-has-picture: Text { text: "\u{EB9F}"; font-family: Theme.icons; font-size: 16px; color: #ffffff40; }
+                            }
+                            PillButton { y: 4px; label: root.edit-has-picture ? "Change picture" : "Add picture"; clicked => { root.choose-picture(); } }
+                            if root.edit-has-picture: PillButton { y: 4px; label: "Remove"; clicked => { root.clear-picture(); } }
+                        }
+                        if root.edit-error != "": Text { text: root.edit-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
+                        Rectangle { height: 6px; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            PillButton { label: "Save"; primary: true; clicked => { root.save-button(); } }
+                            PillButton { label: "Try it"; clicked => { root.try-button(); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            PillButton { label: "Cancel"; clicked => { root.editing = false; } }
+                        }
+                        if root.edit-index >= 0: HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle { horizontal-stretch: 1; }
+                            PillButton {
+                                label: "Delete";
+                                destructive: true;
+                                clicked => {
+                                    root.delete-button(root.edit-index);
+                                    root.editing = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Companion settings ----
+            if root.tab == 2: VerticalLayout {
+                spacing: 8px;
+                Caption { text: "GENERAL"; }
+                Card {
+                    VerticalLayout {
+                        SettingRow {
+                            title: "Start with Windows";
+                            description: "Closing the window keeps HomeDeck running in the tray. Right-click the tray icon to quit.";
+                            Switch {
+                                checked <=> root.autostart;
+                                toggled => { root.autostart-toggled(self.checked); }
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 8px; }
+                Caption { text: "UPDATES"; }
+                Card {
+                    VerticalLayout {
+                        SettingRow {
+                            title: "HomeDeck Companion " + root.companion-version;
+                            description: root.companion-update ? "Version " + root.latest-version + " is ready to install." : "Latest release: " + root.latest-version;
+                            if root.companion-update: PillButton { label: "Update"; primary: true; enabled: !root.updating; clicked => { root.update-companion(); } }
+                            PillButton { label: root.updating ? "Working…" : "Check now"; enabled: !root.updating; clicked => { root.check-updates(); } }
+                        }
+                        if root.update-status != "": SettingRow { divider: true; title: root.update-status; }
+                    }
+                }
+                Rectangle { height: 8px; }
+                Caption { text: "CONNECTION"; }
+                Card {
+                    VerticalLayout {
+                        SettingRow {
+                            title: "This PC";
+                            description: root.server-error != "" ? root.server-error : "The Echo Show reaches the companion at " + root.address + ".";
+                        }
+                        SettingRow {
+                            divider: true;
+                            title: "Pairing code";
+                            description: "Only needed to pair by hand. A new code disconnects the Echo Show until it is paired again.";
+                            PillButton { label: "Copy"; clicked => { root.copy-code(); } }
+                            PillButton { label: "New code"; destructive: true; clicked => { root.reset-pairing(); } }
+                        }
+                    }
+                }
+            }
+
+            if root.tab == 2 || root.setup: Rectangle { vertical-stretch: 1; }
         }
     }
+
+    // Toast, cleared after a few seconds.
+    if root.toast != "": Rectangle {
+        x: 210px + (parent.width - 210px - self.width) / 2;
+        y: parent.height - self.height - 18px;
+        width: min(tt.preferred-width + 32px, parent.width - 260px);
+        height: tt.preferred-height + 20px;
+        border-radius: 12px;
+        background: #2c2c2e;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000080;
+        tt := Text { width: parent.width - 32px; text: root.toast; font-size: 13px; color: Theme.text; wrap: word-wrap; horizontal-alignment: center; }
+        Timer {
+            interval: 4s;
+            running: root.toast != "";
+            triggered => { root.toast = ""; }
+        }
     }
 }

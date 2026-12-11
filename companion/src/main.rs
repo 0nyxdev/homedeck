@@ -54,7 +54,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_address(format!("{ip}:{}", pairing::PORT).into());
     ui.set_autostart(autostart_enabled());
     ui.set_companion_version(updater::VERSION.into());
-    ui.set_show_version("Not checked yet".into());
     ui.set_latest_version("Not checked yet".into());
     let snapshot_dir = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
     if snapshot_dir.is_some() {
@@ -171,18 +170,21 @@ fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAdd
     ui.on_pair_show(move |address| {
         let Some(ui) = weak.upgrade() else { return };
         let Ok(show) = address.trim().parse::<std::net::IpAddr>() else {
-            ui.set_pair_status("Enter the Echo Show's IP address, like 192.168.1.50.".into());
+            ui.set_pair_state(3);
+            ui.set_pair_status("That isn't an address. It looks like 192.168.1.50 and is shown on the Echo Show's PC page.".into());
             return;
         };
         ui.set_pairing(true);
-        ui.set_pair_status("Pairing…".into());
+        ui.set_pair_state(1);
+        ui.set_pair_status("Connecting to the Echo Show…".into());
         let (weak, code) = (weak.clone(), pairing::code(ip, &fp, &token.read().unwrap()));
         std::thread::spawn(move || {
             let result = updater::pair_show(show, &code);
             on_ui(&weak, move |ui| {
                 ui.set_pairing(false);
+                ui.set_pair_state(if result.is_ok() { 2 } else { 3 });
                 ui.set_pair_status(match result {
-                    Ok(()) => "Paired. The Echo Show connects within a few seconds.".into(),
+                    Ok(()) => "Paired.".into(),
                     Err(e) => e.into(),
                 });
             });
@@ -307,10 +309,12 @@ fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     }));
 
     let c = change.clone();
+    // Moves a button `delta` places, as when a tile is dragged to a new slot.
     ui.on_move_button(move |i, delta| c(&|list| {
         let (from, to) = (i as usize, (i + delta) as usize);
         if from < list.len() && to < list.len() {
-            list.swap(from, to);
+            let b = list.remove(from);
+            list.insert(to, b);
         }
     }));
 
@@ -369,9 +373,18 @@ fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
     let drawn: Rc<RefCell<Vec<show_settings::Field>>> = Rc::default();
 
     let redraw = {
-        let (rows, drawn, store) = (rows.clone(), drawn.clone(), shared.settings.clone());
+        let (rows, drawn, store, weak) = (rows.clone(), drawn.clone(), shared.settings.clone(), ui.as_weak());
         Rc::new(move || {
             let fields = store.lock().unwrap().fields.clone();
+            let mut sections: Vec<SharedString> = Vec::new();
+            for f in &fields {
+                if sections.last().is_none_or(|s| s.as_str() != f.section) {
+                    sections.push(f.section.as_str().into());
+                }
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.set_show_sections(ModelRc::new(VecModel::from(sections)));
+            }
             rows.set_vec(
                 fields
                     .iter()
@@ -506,12 +519,12 @@ fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                     Err(e) => ("Unknown".to_string(), false, e.clone()),
                 };
                 let (show_text, show_update) = match (&show, &latest) {
-                    (None, _) => ("Waiting for the Echo Show to connect".to_string(), false),
+                    (None, _) => (String::new(), false),
                     (Some(Ok(v)), Ok(r)) => (v.clone(), updater::newer(&r.version, v) && r.apk.is_some()),
                     (Some(Ok(v)), Err(_)) => (v.clone(), false),
                     (Some(Err(e)), _) => {
                         message = e.clone();
-                        ("Unknown".to_string(), false)
+                        (String::new(), false)
                     }
                 };
                 *release.lock().unwrap() = latest.ok();
@@ -557,7 +570,7 @@ fn update_controls(ui: &AppWindow, shared: &server::Shared) {
             Ok(()) => {
                 on_ui(&weak, |ui| {
                     ui.set_show_update(false);
-                    ui.set_show_version("Reinstalled, checking…".into());
+                    ui.set_show_version("".into());
                 });
                 format!("Echo Show updated to {}.", r.version)
             }
@@ -589,7 +602,15 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
     ui.window().set_size(slint::LogicalSize::new(840.0, 640.0));
     ui.show()?;
     let steps: Vec<(&str, Box<dyn Fn(&AppWindow)>)> = vec![
-        ("buttons", Box::new(|ui: &AppWindow| ui.set_tab(1))),
+        ("setup", Box::new(|ui: &AppWindow| {
+            ui.set_pair_open(true);
+            ui.set_pair_state(3);
+            ui.set_pair_status("Couldn't reach the Echo Show at 192.168.1.50. Check the address, that it's on and on the network, and that its wireless debugging is on.".into());
+        })),
+        ("buttons", Box::new(|ui: &AppWindow| {
+            ui.set_pair_open(false);
+            ui.set_tab(1);
+        })),
         ("button-editor", Box::new(|ui: &AppWindow| {
             ui.invoke_edit_button(0);
         })),

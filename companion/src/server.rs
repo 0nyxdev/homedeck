@@ -2,13 +2,13 @@
 //!
 //! GET  /v1/media                 -> Playback JSON
 //! GET  /v1/media/art             -> album art bytes (404 when none)
-//! POST /v1/media/{toggle|previous|next}
+//! POST /v1/media/{toggle|previous|next|volume-up|volume-down|mute}
 //! GET  /v1/buttons               -> [{id, label, color, caption}]
 //! GET  /v1/buttons/{id}/image    -> the button's picture as PNG (404 if none)
 //! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 {error})
 //! POST /v1/settings              -> Show reports its settings; replies with edits to apply
 
-use crate::buttons::{self, Button};
+use crate::buttons::{self, Action, Button};
 use crate::media::{Media, Playback};
 use crate::pairing::{Pairing, PORT};
 use std::net::{IpAddr, SocketAddr};
@@ -32,7 +32,7 @@ pub trait Pc {
     fn playback(&self) -> Playback;
     fn art(&self) -> Option<(Vec<u8>, String)>;
     fn media(&self, action: &str) -> bool;
-    fn run(&self, button: &Button) -> Result<(), String>;
+    fn run(&self, action: &Action) -> Result<(), String>;
 }
 
 struct Windows(Media);
@@ -48,8 +48,8 @@ impl Pc for Windows {
     fn media(&self, action: &str) -> bool {
         self.0.send(action)
     }
-    fn run(&self, button: &Button) -> Result<(), String> {
-        buttons::run(&button.action)
+    fn run(&self, action: &Action) -> Result<(), String> {
+        buttons::run(action)
     }
 }
 
@@ -92,6 +92,14 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[
         },
         (Method::Post, p) if p.starts_with("/v1/media/") => match &p["/v1/media/".len()..] {
             a @ ("toggle" | "previous" | "next") => Reply::empty(if pc.media(a) { 204 } else { 409 }),
+            // Built-in volume on the Show's PC page, through the same Core Audio path as volume buttons.
+            v @ ("volume-up" | "volume-down" | "mute") => {
+                let keys = match v { "volume-up" => "volumeup", "volume-down" => "volumedown", _ => "volumemute" };
+                match pc.run(&Action::Hotkey { keys: keys.into() }) {
+                    Ok(()) => Reply::empty(204),
+                    Err(error) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
+                }
+            }
             _ => Reply::empty(404),
         },
         (Method::Get, "/v1/buttons") => Reply::json(&buttons::public(&shared.buttons.read().unwrap())),
@@ -106,7 +114,7 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[
         (Method::Post, p) if p.starts_with("/v1/buttons/") => {
             let id = &p["/v1/buttons/".len()..];
             let button = shared.buttons.read().unwrap().iter().find(|b| b.id == id).cloned();
-            match button.map(|b| pc.run(&b)) {
+            match button.map(|b| pc.run(&b.action)) {
                 None => Reply::empty(404),
                 Some(Ok(())) => Reply::empty(204),
                 Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
@@ -190,8 +198,8 @@ mod tests {
             self.media.borrow_mut().push(action.into());
             !self.fail
         }
-        fn run(&self, button: &Button) -> Result<(), String> {
-            self.ran.borrow_mut().push(button.id.clone());
+        fn run(&self, action: &Action) -> Result<(), String> {
+            self.ran.borrow_mut().push(action.kind().into());
             if self.fail { Err("no".into()) } else { Ok(()) }
         }
     }
@@ -233,13 +241,16 @@ mod tests {
         let (pc, s) = (Fake::default(), shared());
         let r = route(&pc, &s, &Method::Get, "/v1/buttons", b"");
         let list: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-        assert_eq!(list.as_array().unwrap().len(), 4);
-        assert_eq!(list[0]["label"], "Volume down");
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list[0]["label"], "Lock PC");
         assert!(list[0].get("action").is_none());
-        assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/mute", b"").status, 204);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/lock", b"").status, 204);
         assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/nope", b"").status, 404);
-        assert_eq!(route(&pc, &s, &Method::Get, "/v1/buttons/mute", b"").status, 404);
-        assert_eq!(*pc.ran.borrow(), vec!["mute"]);
+        assert_eq!(route(&pc, &s, &Method::Get, "/v1/buttons/lock", b"").status, 404);
+        assert_eq!(route(&pc, &s, &Method::Get, "/v1/buttons/lock/image", b"").status, 404);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/volume-up", b"").status, 204);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/mute", b"").status, 204);
+        assert_eq!(*pc.ran.borrow(), vec!["lock", "volume_up", "mute"]);
         s.buttons.write().unwrap().push(Button { id: "b1".into(), label: "x".into(), color: "#000000".into(), action: Action::Lock, image: None });
         let failing = Fake { fail: true, ..Default::default() };
         let r = route(&failing, &s, &Method::Post, "/v1/buttons/b1", b"");

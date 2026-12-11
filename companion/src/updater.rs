@@ -191,7 +191,9 @@ fn connect(ip: IpAddr) -> Result<(PathBuf, String), String> {
     let serial = format!("{ip}:5555");
     let out = run_adb(&adb, &["connect", &serial])?;
     if !out.contains("connected") {
-        return Err(format!("adb could not connect to the Echo Show: {}", out.trim()));
+        return Err(format!(
+            "Couldn't reach the Echo Show at {ip}. Check the address, that it's on and on the network, and that its wireless debugging is on."
+        ));
     }
     Ok((adb, serial))
 }

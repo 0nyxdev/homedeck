@@ -79,6 +79,7 @@ private class PcError(val error: String = "")
 
 internal enum class PcMediaAction(val path: String) {
     Previous("previous"), Toggle("toggle"), Next("next"),
+    VolumeDown("volume-down"), Mute("mute"), VolumeUp("volume-up"),
 }
 
 internal class PcClient(private val pairing: PcPairing) {

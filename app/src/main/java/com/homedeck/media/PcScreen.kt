@@ -360,12 +360,15 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
         Modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("PC", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text("Connect a PC", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "Pair HomeDeck Companion to control your PC's media and run its buttons from here. " +
-                "In the companion, open Echo Show and select Pair, or paste its code below.",
+            "Control your PC's music and run its buttons from here. Open HomeDeck Companion on the PC, " +
+                "enter this Echo Show's address and select Pair.",
             color = p.muted, fontSize = 16.sp,
         )
+        val ip = com.homedeck.web.localIpv4(LocalContext.current)
+        Text(ip ?: "Not on a network", color = p.text, fontSize = 40.sp, fontWeight = FontWeight.SemiBold)
+        Text("Or paste the companion's pairing code:", color = p.muted, fontSize = 14.sp)
         PcSettings(code, onSave)
     }
 }
@@ -428,6 +431,7 @@ private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
                         Text("The player did not accept the command.", color = p.chartHigh, fontSize = 16.sp)
                     }
                 }
+                VolumeRow(state)
             }
           }
         }
@@ -448,24 +452,24 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
                     .getOrDefault(p.text.copy(alpha = .12f))
                 val shape = RoundedCornerShape(18.dp)
                 Column(
-                    Modifier.heightIn(min = 76.dp).clip(shape)
+                    Modifier.heightIn(min = 60.dp).clip(shape)
                         .background(tint.copy(alpha = if (state.pressing == button.id) .55f else .28f))
                         .border(1.dp, tint.copy(alpha = .6f), shape)
                         .clickable(enabled = state.pressing == null, role = Role.Button,
                             onClick = { scope.launch { state.press(button) } })
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         button.image?.let { state.pictures[it] }?.let {
                             Image(it, contentDescription = null, contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
+                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
                         }
                         Column {
-                            Text(button.label, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                            Text(button.label, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (button.caption.isNotBlank()) {
-                                Text(button.caption, color = p.muted, fontSize = 13.sp, maxLines = 1)
+                                Text(button.caption, color = p.muted, fontSize = 12.sp, maxLines = 1)
                             }
                         }
                     }
@@ -473,6 +477,24 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
             }
         }
         state.buttonError?.let { Text(it, color = p.chartHigh, fontSize = 15.sp) }
+    }
+}
+
+/** PC volume, built in so it works whatever is playing, or with nothing playing. */
+@Composable
+private fun VolumeRow(state: PcMediaState) {
+    val scope = rememberCoroutineScope()
+    val p = LocalPalette.current
+    val border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f))
+    val colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Volume", color = p.muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        for ((label, action) in listOf("−" to PcMediaAction.VolumeDown, "Mute" to PcMediaAction.Mute, "+" to PcMediaAction.VolumeUp)) {
+            OutlinedButton(onClick = { scope.launch { state.send(action) } }, enabled = !state.busy, border = border, colors = colors,
+                contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(label, fontSize = if (label == "Mute") 15.sp else 22.sp)
+            }
+        }
     }
 }
 

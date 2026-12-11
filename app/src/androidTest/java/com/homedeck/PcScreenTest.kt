@@ -45,6 +45,7 @@ class PcScreenTest {
         val previous = AtomicInteger()
         val rejectNext = AtomicBoolean(false)
         val pressed = AtomicInteger()
+        val volumeUps = AtomicInteger()
 
         fun expect(text: String) = assertTrue("Missing screen text: $text",
             device.wait(Until.hasObject(By.text(text)), 10_000))
@@ -72,7 +73,7 @@ class PcScreenTest {
                         }
                         if (request.method == "GET" && request.path == "/v1/buttons") {
                             return MockResponse().setBody(
-                                """[{"id":"mute","label":"Mute","color":"#0a84ff","caption":"Mute"},{"id":"broken","label":"Broken","color":"bad","caption":"Command"}]""",
+                                """[{"id":"mute","label":"Mic off","color":"#0a84ff","caption":"Shortcut"},{"id":"broken","label":"Broken","color":"bad","caption":"Command"}]""",
                             )
                         }
                         if (request.method != "POST") return MockResponse().setResponseCode(404)
@@ -83,6 +84,7 @@ class PcScreenTest {
                                 next.incrementAndGet()
                             }
                             "/v1/media/previous" -> previous.incrementAndGet()
+                            "/v1/media/volume-up" -> volumeUps.incrementAndGet()
                             "/v1/buttons/mute" -> pressed.incrementAndGet()
                             "/v1/buttons/broken" -> return MockResponse().setResponseCode(500).setBody("""{"error":"No speakers or headphones are connected."}""")
                             else -> return MockResponse().setResponseCode(404)
@@ -130,15 +132,19 @@ class PcScreenTest {
                     expect("Pause")
                     assertEquals(2, next.get())
                     assertEquals(2, previous.get())
-                    tap("Mute")
+                    tap("Mic off")
                     val until = SystemClock.uptimeMillis() + 5_000
                     while (pressed.get() < 1 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
                     assertEquals(1, pressed.get())
                     tap("Broken")
                     expect("Broken did not run on the PC. No speakers or headphones are connected.")
-                    tap("Mute")
+                    tap("Mic off")
                     assertTrue(device.wait(Until.gone(By.text("Broken did not run on the PC. No speakers or headphones are connected.")), 5_000))
                     assertEquals(2, pressed.get())
+                    tap("+")
+                    val volumeBy = SystemClock.uptimeMillis() + 5_000
+                    while (volumeUps.get() < 1 && SystemClock.uptimeMillis() < volumeBy) SystemClock.sleep(50)
+                    assertEquals(1, volumeUps.get())
                     // The PC page sits left of the clock: swipe back to the clock.
                     device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 20)
                     expect("First demo track")
@@ -147,7 +153,8 @@ class PcScreenTest {
                         app.settingsRepo.setPcPairing("https://localhost:${mock.port}|${"0".repeat(64)}|$token")
                     }
                     assertTrue(device.wait(Until.gone(By.desc("Pause")), 8_000))
-                    tap("PC media")
+                    expect("PC media")
+                    device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 20)
                     expect("PC unavailable. Check that the companion is running and the pairing code is current.")
                     SystemClock.sleep(300)
                     assertEquals("A wrong pin must prevent requests reaching the PC", requests, mock.requestCount)
