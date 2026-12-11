@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +108,8 @@ fun QuickPanel(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (paused) {
                     Chip("Resume", filled = true, onClick = onResume)
+                } else if (off) {
+                    Chip("Resume", filled = true, fill = p.warn) { onAlarmsOn(true) }
                 } else {
                     listOf(30 to "30 min", 60 to "1 h", 120 to "2 h").forEach { (m, label) ->
                         Chip(label, enabled = alarmsOn) { onPause(m) }
@@ -143,17 +146,17 @@ fun QuickPanel(
 }
 
 @Composable
-private fun Chip(label: String, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Chip(label: String, filled: Boolean = false, enabled: Boolean = true, fill: Color? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(
         Modifier.height(56.dp).width(if (filled) 140.dp else 92.dp).clip(RoundedCornerShape(28.dp))
-            .background(if (filled) p.text else p.text.copy(alpha = if (enabled) 0.12f else 0.05f))
+            .background(if (filled) fill ?: p.text else p.text.copy(alpha = if (enabled) 0.12f else 0.05f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-            color = when { filled -> p.background; enabled -> p.text; else -> p.muted.copy(alpha = 0.5f) },
+            color = when { filled -> if (fill != null) Color.Black else p.background; enabled -> p.text; else -> p.muted.copy(alpha = 0.5f) },
         )
     }
 }
