@@ -1,6 +1,7 @@
 package com.homedeck.ui.quick
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -28,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,22 +69,27 @@ fun QuickPanel(
 ) {
     val p = LocalPalette.current
     val paused = alarmsOn && pausedUntil > nowMillis
+    // Alarms off is a state to notice: the card turns to the warning colour.
+    val off = !alarmsOn
     Column(modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Alarm card: state on the left, pause/resume on the right.
         Row(
-            Modifier.fillMaxWidth().weight(1.25f).clip(Corner).background(p.text.copy(alpha = 0.07f)).padding(horizontal = 24.dp),
+            Modifier.fillMaxWidth().weight(1.25f).clip(Corner)
+                .background(if (off) p.warn.copy(alpha = 0.16f) else p.text.copy(alpha = 0.07f))
+                .then(if (off) Modifier.border(1.dp, p.warn.copy(alpha = 0.6f), Corner) else Modifier)
+                .padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val dot = when {
-                        !alarmsOn -> p.muted
+                        !alarmsOn -> p.warn
                         paused || phoneAway -> p.warn
                         else -> p.ok
                     }
                     Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
                     Spacer(Modifier.width(10.dp))
-                    Text("GLUCOSE ALARMS", fontSize = 13.sp, color = p.muted, letterSpacing = 1.sp)
+                    Text("GLUCOSE ALARMS", fontSize = 13.sp, color = if (off) p.warn else p.muted, letterSpacing = 1.sp)
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -89,7 +99,7 @@ fun QuickPanel(
                         phoneAway -> "Paused · phone away"
                         else -> "On"
                     },
-                    fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = if (off) p.warn else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text("Urgent low always sounds", fontSize = 13.sp, color = p.muted)
@@ -109,7 +119,7 @@ fun QuickPanel(
             Tile("Alarms", if (alarmsOn) "On" else "Off", active = alarmsOn) { onAlarmsOn(!alarmsOn) }
             Tile("Night mode", if (nightOn) "On" else "Auto", active = nightOn) { onNight(!nightOn) }
             Tile("Screen off", "Tap to wake", active = false, onClick = onScreenOff)
-            Tile("Settings", "Hold clock too", active = false, onClick = onSettings)
+            Tile("Settings", "Hold clock too", active = false, icon = Icons.Filled.Settings, onClick = onSettings)
         }
 
         // Brightness: previews live while dragging, saves on release.
@@ -149,7 +159,7 @@ private fun Chip(label: String, filled: Boolean = false, enabled: Boolean = true
 }
 
 @Composable
-private fun RowScope.Tile(label: String, status: String, active: Boolean, onClick: () -> Unit) {
+private fun RowScope.Tile(label: String, status: String, active: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
         Modifier.weight(1f).fillMaxHeight().clip(Corner)
@@ -158,7 +168,13 @@ private fun RowScope.Tile(label: String, status: String, active: Boolean, onClic
             .padding(20.dp),
         verticalArrangement = Arrangement.Bottom,
     ) {
-        Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.background else p.text, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = if (active) p.background else p.text, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.background else p.text, maxLines = 1)
+        }
         Text(status, fontSize = 14.sp, color = if (active) p.background.copy(alpha = 0.65f) else p.muted, maxLines = 1)
     }
 }
