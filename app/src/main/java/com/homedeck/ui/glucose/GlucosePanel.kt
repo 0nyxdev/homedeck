@@ -204,7 +204,7 @@ fun GlucosePanel(
             )
             glucose.error?.let { Text(it, style = CaptionStyle.copy(color = p.chartHigh, fontSize = 16.sp), maxLines = 2) }
             Spacer(Modifier.weight(1f))
-            TimeInRangeBar(tir, hours)
+            TimeInRangeBar(tir, "${formatGlucose(settings.lowMgDl.toDouble(), units)}–${formatGlucose(minOf(settings.highMgDl, 180).toDouble(), units)}", hours)
         }
         Spacer(Modifier.width(24.dp))
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -232,12 +232,12 @@ fun GlucosePanel(
 
 /** AGP-style stacked bar: below / in / above target over the visible window, with the in-range %. */
 @Composable
-private fun TimeInRangeBar(tir: TimeInRange?, hours: Int) {
+private fun TimeInRangeBar(tir: TimeInRange?, range: String, hours: Int) {
     val p = LocalPalette.current
     Column {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(tir?.let { "${(it.inRange * 100).roundToInt()}%" } ?: "––", style = SecondaryStyle.copy(color = p.text, fontWeight = FontWeight.SemiBold))
-            Text("  in target · ${hours}h", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
+            Text("  in $range · ${hours}h", style = CaptionStyle.copy(color = p.muted, fontSize = 18.sp), modifier = Modifier.padding(bottom = 3.dp))
         }
         Spacer(Modifier.height(10.dp))
         val bar = Modifier.fillMaxWidth().height(8.dp)
@@ -410,6 +410,9 @@ private class ChartGeometry(
     val xLabels: List<PlacedText>,
     val emptyLabel: PlacedText?,
     val current: CurrentDot?,
+    /** Alarm thresholds as y positions, or null when outside the plotted range. */
+    val lowY: Float?,
+    val highY: Float?,
 )
 
 private fun buildGeometry(
@@ -525,6 +528,8 @@ private fun buildGeometry(
         xLabels = xLabels,
         emptyLabel = emptyLabel,
         current = current,
+        lowY = map.y(lowMgdl.toDouble()).takeIf { it in map.top..map.bottom },
+        highY = map.y(highMgdl.toDouble()).takeIf { it in map.top..map.bottom },
     )
 }
 
@@ -609,12 +614,16 @@ private fun GlucoseChart(
         val map = g.map
         val hairline = 1.dp.toPx()
 
-        // Faint gridline per Y label and a baseline. No target band: line colour carries the range.
+        // Faint gridline per Y label and a baseline. No target band: line colour carries the range,
+        // with faint dashes where it changes so the thresholds read without colour.
         for (label in g.yLabels) {
             val y = label.y + label.layout.size.height / 2f
             drawLine(p.text.copy(alpha = 0.06f), Offset(map.left, y), Offset(map.right, y), hairline)
         }
         drawLine(p.text.copy(alpha = 0.12f), Offset(map.left, map.bottom), Offset(map.right, map.bottom), hairline)
+        val dashes = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+        g.lowY?.let { drawLine(p.chartLow.copy(alpha = 0.4f), Offset(map.left, it), Offset(map.right, it), hairline, pathEffect = dashes) }
+        g.highY?.let { drawLine(p.chartHigh.copy(alpha = 0.4f), Offset(map.left, it), Offset(map.right, it), hairline, pathEffect = dashes) }
 
         g.emptyLabel?.let { drawText(it.layout, topLeft = Offset(it.x, it.y)) }
 

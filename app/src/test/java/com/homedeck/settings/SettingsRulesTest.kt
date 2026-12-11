@@ -64,4 +64,12 @@ class SettingsRulesTest {
         assertNotNull(Settings(clockColorRgb = -1).validationError())
     }
 
+    @Test fun stepperSnapsAndStopsAtZero() {
+        assertEquals("50", step("47", 1, 5))
+        assertEquals("45", step("47", -1, 5))
+        assertEquals("55", step("50", 1, 5))
+        assertEquals("0", step("0", -1, 1))
+        assertEquals("4.0", step("3.9", 1, 1))
+        assertEquals("abc", step("abc", 1, 1))
+    }
 }

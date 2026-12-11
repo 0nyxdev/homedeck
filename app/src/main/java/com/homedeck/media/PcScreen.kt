@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -97,6 +98,9 @@ internal class PcMediaState(private val client: PcClient) {
         private set
     var buttonError by mutableStateOf<String?>(null)
         private set
+    /** Id of the button that just ran, shown as done for a moment. */
+    var done by mutableStateOf<String?>(null)
+        private set
     /** Button pictures by hash, so each is fetched once and a changed picture is fetched again. */
     val pictures = mutableStateMapOf<String, ImageBitmap>()
 
@@ -125,9 +129,13 @@ internal class PcMediaState(private val client: PcClient) {
             throw e
         } catch (e: Exception) {
             buttonError = "${button.label} did not run on the PC. ${e.message.orEmpty()}".trim()
+            return
         } finally {
             pressing = null
         }
+        done = button.id
+        delay(1_200)
+        if (done == button.id) done = null
     }
 
     suspend fun refresh() = requests.withLock { refreshPlayback() }
@@ -266,9 +274,8 @@ internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
         return
     }
 
-    val scope = rememberCoroutineScope()
     Row(
-        modifier = Modifier.width(344.dp)
+        modifier = Modifier.width(440.dp)
             .background(p.text.copy(alpha = 0.055f), ClockMediaShape)
             .border(1.dp, p.text.copy(alpha = .12f), ClockMediaShape)
             .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -297,18 +304,23 @@ internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
             }
           }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious && !state.busy) {
-                scope.launch { state.send(PcMediaAction.Previous) }
-            }
-            ClockTransportButton(if (playback.playing) "Pause" else "Play", PcMediaAction.Toggle,
-                playback.canToggle && !state.busy, pausedGlyph = playback.playing) {
-                scope.launch { state.send(PcMediaAction.Toggle) }
-            }
-            ClockTransportButton("Next", PcMediaAction.Next, playback.canNext && !state.busy) {
-                scope.launch { state.send(PcMediaAction.Next) }
-            }
-        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Transport(state, playback) }
+    }
+}
+
+/** Previous, play/pause and next for [playback]. */
+@Composable
+private fun Transport(state: PcMediaState, playback: PcPlayback) {
+    val scope = rememberCoroutineScope()
+    ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious && !state.busy) {
+        scope.launch { state.send(PcMediaAction.Previous) }
+    }
+    ClockTransportButton(if (playback.playing) "Pause" else "Play", PcMediaAction.Toggle,
+        playback.canToggle && !state.busy, pausedGlyph = playback.playing) {
+        scope.launch { state.send(PcMediaAction.Toggle) }
+    }
+    ClockTransportButton("Next", PcMediaAction.Next, playback.canNext && !state.busy) {
+        scope.launch { state.send(PcMediaAction.Next) }
     }
 }
 
@@ -383,21 +395,51 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
 private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Column(
-        modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 20.dp),
+        // Bottom padding clears the page dots.
+        modifier.fillMaxSize().background(p.background).padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 34.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("PC", Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             VolumeControl(state)
         }
-        // Playback is only polled to know the PC is reachable; the music itself is on the clock.
-        if (state.playback == null) Text(state.message, color = p.muted, fontSize = 17.sp)
-        if (state.buttons.isEmpty()) {
-            Text("Add buttons in HomeDeck Companion on the PC. They appear here.", color = p.muted, fontSize = 17.sp)
-        } else {
-            PcButtonGrid(state, Modifier.weight(1f).fillMaxWidth())
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            NowPlaying(state, Modifier.width(300.dp).fillMaxHeight())
+            if (state.buttons.isEmpty()) {
+                Text("Add buttons in HomeDeck Companion on the PC. They appear here.", color = p.muted, fontSize = 17.sp,
+                    modifier = Modifier.weight(1f).padding(top = 8.dp))
+            } else {
+                PcButtonGrid(state, Modifier.weight(1f).fillMaxHeight())
+            }
         }
-        if (state.commandFailed) Text("The PC did not change the volume.", color = p.chartHigh, fontSize = 15.sp)
+        if (state.commandFailed) Text("The PC did not respond to that.", color = p.chartHigh, fontSize = 15.sp)
+    }
+}
+
+/** What the PC is playing, large, with its controls; or why nothing shows. */
+@Composable
+private fun NowPlaying(state: PcMediaState, modifier: Modifier) {
+    val p = LocalPalette.current
+    val playback = state.playback?.takeIf { it.available }
+    Column(
+        modifier.clip(RoundedCornerShape(24.dp)).background(p.text.copy(alpha = .06f)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(104.dp).clip(RoundedCornerShape(16.dp)).background(p.text.copy(alpha = .08f)),
+            contentAlignment = Alignment.Center) {
+            val art = state.art
+            if (playback != null && art != null) {
+                Image(art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Text("♪", color = p.muted, fontSize = 48.sp)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(playback?.title?.ifBlank { "${playback.source.ifBlank { "PC" }} media" } ?: "Nothing playing",
+                color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(playback?.artist ?: state.message, color = p.muted, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        if (playback != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { Transport(state, playback) }
     }
 }
 
@@ -406,14 +448,14 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f),
+        LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.buttons, key = { it.id }) { button ->
                 val tint = runCatching { Color(android.graphics.Color.parseColor(button.color)) }
                     .getOrDefault(p.text.copy(alpha = .12f))
                 val shape = RoundedCornerShape(16.dp)
                 Row(
-                    Modifier.heightIn(min = 64.dp).clip(shape)
+                    Modifier.heightIn(min = 84.dp).clip(shape)
                         .background(tint.copy(alpha = if (state.pressing == button.id) .55f else .28f))
                         .border(1.dp, tint.copy(alpha = .6f), shape)
                         .clickable(enabled = state.pressing == null, role = Role.Button,
@@ -427,11 +469,15 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
                             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
                     }
                     Column {
-                        Text(button.label, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        Text(button.label, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (button.caption.isNotBlank()) {
-                            Text(button.caption, color = p.muted, fontSize = 12.sp, maxLines = 1)
+                        // Feedback in place of the caption: running, then a tick once the PC confirms.
+                        val (caption, colour) = when (button.id) {
+                            state.pressing -> "Running…" to p.text
+                            state.done -> "Done ✓" to p.ok
+                            else -> button.caption to p.muted
                         }
+                        if (caption.isNotBlank()) Text(caption, color = colour, fontSize = 13.sp, maxLines = 1)
                     }
                 }
             }

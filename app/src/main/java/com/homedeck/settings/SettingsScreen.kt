@@ -71,6 +71,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
 
 private val TouchHeight = 56.dp
 
@@ -267,6 +268,27 @@ fun SettingsScreen(
     val initial = remember(settings) { draft() }
     val dirty = draft() != initial
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f)
+    fun save(): Boolean {
+        val d = draft()
+        error = d.validationError()
+        if (error == null) onSave(d)
+        return error == null
+    }
+    // Leaving with unsaved edits asks first, from the Back button or the system back gesture.
+    var confirmLeave by remember { mutableStateOf(false) }
+    fun leave() {
+        if (dirty) confirmLeave = true else onBack()
+    }
+    BackHandler(enabled = dirty) { confirmLeave = true }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Save changes?") },
+            text = { Text("You changed settings without saving them.") },
+            confirmButton = { Button(onClick = { confirmLeave = false; if (save()) onBack() }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard") } },
+        )
+    }
 
     Column(modifier = modifier.fillMaxSize().padding(start = 12.dp, end = 24.dp, top = 8.dp)) {
         // Header: back, title, overflow, save. Save is only live when something changed.
@@ -274,7 +296,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = ::leave, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Back", fontSize = BodySize)
@@ -288,11 +310,7 @@ fun SettingsScreen(
             AndroidSettingsMenu()
             Spacer(Modifier.width(8.dp))
             Button(
-                onClick = {
-                    val d = draft()
-                    error = d.validationError()
-                    if (error == null) onSave(d)
-                },
+                onClick = { save() },
                 enabled = dirty,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
@@ -346,8 +364,8 @@ fun SettingsScreen(
                                 ChoiceRow("Night look", nightStyle, NightStyle.entries, {
                                     if (it == NightStyle.RED) "Red" else "Dimmed colour"
                                 }) { nightStyle = it }
-                                NumberRow("Day brightness", dayBright, "%") { dayBright = it }
-                                NumberRow("Night brightness", nightBright, "%") { nightBright = it }
+                                NumberRow("Day brightness", dayBright, "%", stepBy = 5) { dayBright = it }
+                                NumberRow("Night brightness", nightBright, "%", stepBy = 5) { nightBright = it }
                             }
                             Group(
                                 "Quiet hours",
@@ -416,7 +434,7 @@ fun SettingsScreen(
                             Group("Advanced") {
                                 NumberRow("Stale after", stale, "min") { stale = it }
                                 NumberRow("Hysteresis", hysteresis, "mg/dL") { hysteresis = it }
-                                NumberRow("Check every", poll, "sec") { poll = it }
+                                NumberRow("Check every", poll, "sec", stepBy = 15) { poll = it }
                                 NumberRow("Keep history", history, "days") { history = it }
                             }
                             Group(null) {
@@ -448,8 +466,8 @@ fun SettingsScreen(
                                 if (phoneStatus != null && settings.alarmPhoneBluetooth.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
                             Group("Sound and screen", footer = "The alarm loops until dismissed.") {
-                                NumberRow("Volume", alarmVolume, "%") { alarmVolume = it }
-                                NumberRow("Screen brightness", alarmBright, "%") { alarmBright = it }
+                                NumberRow("Volume", alarmVolume, "%", stepBy = 5) { alarmVolume = it }
+                                NumberRow("Screen brightness", alarmBright, "%", stepBy = 5) { alarmBright = it }
                                 NumberRow("Snooze", snooze, "min") { snooze = it }
                             }
                             if (onTestAlarm != null) {
@@ -704,11 +722,15 @@ private fun NumberRow(
     value: String,
     suffix: String,
     keyboard: KeyboardType = KeyboardType.Number,
+    stepBy: Int = 1,
     onChange: (String) -> Unit,
 ) {
     RowShell {
         Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
-        InlineField(value, onChange, Modifier.width(84.dp), keyboard = keyboard, align = TextAlign.End)
+        // Steppers so a value can be nudged without the keyboard; typing still works.
+        Stepper("−", "Decrease $label") { onChange(step(value, -1, stepBy)) }
+        InlineField(value, onChange, Modifier.width(84.dp).padding(horizontal = 6.dp), keyboard = keyboard, align = TextAlign.End)
+        Stepper("+", "Increase $label") { onChange(step(value, 1, stepBy)) }
         // Fixed unit column so every field lines up down the page, with or without a unit.
         Text(
             suffix,
@@ -716,6 +738,25 @@ private fun NumberRow(
             modifier = Modifier.padding(start = 10.dp).width(60.dp),
         )
     }
+}
+
+/** Adds [dir] steps to a typed number: tenths when it has a decimal point, otherwise [by]. Never below 0. */
+internal fun step(value: String, dir: Int, by: Int): String {
+    val v = value.trim().toDoubleOrNull() ?: return value
+    if ('.' in value) return "%.1f".format(java.util.Locale.ROOT, (v + dir * 0.1).coerceAtLeast(0.0))
+    // Snaps to the step: 47 goes up to 50 and down to 45.
+    val n = if (dir > 0) kotlin.math.floor(v / by) + 1 else kotlin.math.ceil(v / by) - 1
+    return (n * by).toInt().coerceAtLeast(0).toString()
+}
+
+@Composable
+private fun Stepper(symbol: String, description: String, onClick: () -> Unit) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(onSurface.copy(alpha = .07f))
+            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(symbol, fontSize = 22.sp, color = onSurface) }
 }
 
 /** Label on the left, free text on the right taking the remaining width. */

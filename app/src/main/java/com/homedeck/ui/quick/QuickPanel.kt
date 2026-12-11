@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -32,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +47,13 @@ import java.util.Date
 import kotlin.math.roundToInt
 
 private val Corner = RoundedCornerShape(24.dp)
+
+/** Material Symbols outlines the core icon set lacks. */
+private fun glyph(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+    .addPath(PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.Black)).build()
+
+private val Moon = glyph("Moon", "M12,3c-4.97,0 -9,4.03 -9,9s4.03,9 9,9s9,-4.03 9,-9c0,-0.46 -0.04,-0.92 -0.1,-1.36c-0.98,1.37 -2.58,2.26 -4.4,2.26c-2.98,0 -5.4,-2.42 -5.4,-5.4c0,-1.81 0.89,-3.42 2.26,-4.4C12.92,3.04 12.46,3 12,3z")
+private val Power = glyph("Power", "M13,3h-2v10h2L13,3zM17.83,5.17l-1.42,1.42C17.99,7.86 19,9.81 19,12c0,3.87 -3.13,7 -7,7s-7,-3.13 -7,-7c0,-2.19 1.01,-4.14 2.58,-5.42L6.17,5.17C4.23,6.82 3,9.26 3,12c0,4.97 4.03,9 9,9s9,-4.03 9,-9c0,-2.74 -1.23,-5.18 -3.17,-6.83z")
 
 /**
  * Quick actions page. Alarm pausing is time-limited on purpose: urgent low always sounds and a
@@ -118,9 +128,9 @@ fun QuickPanel(
         }
 
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("Alarms", if (alarmsOn) "On" else "Off", active = alarmsOn) { onAlarmsOn(!alarmsOn) }
-            Tile("Night mode", if (nightOn) "On" else "Auto", active = nightOn) { onNight(!nightOn) }
-            Tile("Screen off", "Tap to wake", active = false, onClick = onScreenOff)
+            Tile("Alarms", if (alarmsOn) "On" else "Off", active = alarmsOn, icon = Icons.Filled.Notifications) { onAlarmsOn(!alarmsOn) }
+            Tile("Night mode", if (nightOn) "On" else "Auto", active = nightOn, icon = Moon) { onNight(!nightOn) }
+            Tile("Screen off", "Tap to wake", active = false, icon = Power, onClick = onScreenOff)
             Tile("Settings", "Hold clock too", active = false, icon = Icons.Filled.Settings, onClick = onSettings)
         }
 
@@ -167,16 +177,12 @@ private fun RowScope.Tile(label: String, status: String, active: Boolean, icon: 
         Modifier.weight(1f).fillMaxHeight().clip(Corner)
             .background(if (active) p.text else p.text.copy(alpha = 0.07f))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.Bottom,
+            .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, tint = if (active) p.background else p.text, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.background else p.text, maxLines = 1)
-        }
+        // Icon top-left, label and state at the bottom, so a long label keeps the full width.
+        if (icon != null) Icon(icon, contentDescription = null, tint = if (active) p.background else p.text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.weight(1f))
+        Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.background else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(status, fontSize = 14.sp, color = if (active) p.background.copy(alpha = 0.65f) else p.muted, maxLines = 1)
     }
 }

@@ -128,10 +128,10 @@ class PcScreenTest {
                     assertEquals(2, next.get())
                     assertEquals(2, previous.get())
 
-                    // Tapping the clock's media opens the PC page: buttons and volume, no music.
+                    // Tapping the clock's media opens the PC page: the same track, buttons and volume.
                     tap("First demo track")
                     expect("Mic off")
-                    assertTrue("The PC page shows no music", device.wait(Until.gone(By.text("First demo track")), 5_000))
+                    expect("First demo track")
                     tap("Mic off")
                     val until = SystemClock.uptimeMillis() + 5_000
                     while (pressed.get() < 1 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)
