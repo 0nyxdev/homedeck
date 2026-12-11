@@ -1,6 +1,5 @@
 package com.homedeck.media
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import android.graphics.BitmapFactory
@@ -13,9 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -28,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -351,7 +347,7 @@ private fun ClockTransportButton(
     }
 }
 
-/** The page left of the clock: PC media and buttons once paired, otherwise how to pair. */
+/** The page left of the clock: PC buttons and volume once paired, otherwise how to pair. */
 @Composable
 internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String?) -> Unit) {
     if (state != null) return PcScreen(state)
@@ -362,7 +358,7 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
     ) {
         Text("Connect a PC", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "Control your PC's music and run its buttons from here. Open HomeDeck Companion on the PC, " +
+            "Run your PC's buttons and change its volume from here. Open HomeDeck Companion on the PC, " +
                 "enter this Echo Show's address and select Pair.",
             color = p.muted, fontSize = 16.sp,
         )
@@ -376,72 +372,23 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
 @Composable
 private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val playback = state.playback?.takeIf { it.available }
     LaunchedEffect(state) { state.refreshButtons() }
-    val compact = state.buttons.isNotEmpty()
     Column(
         modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(playback?.source?.takeIf { it.isNotBlank() }?.let { "$it on PC" } ?: "PC media",
-                Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-            if (playback != null) {
-                Text(if (playback.playing) "Playing" else "Paused",
-                    color = if (playback.playing) p.chartInRange else p.muted, fontSize = 16.sp)
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("PC", Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            VolumeControl(state)
         }
-        val panel = RoundedCornerShape(24.dp)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
-            Modifier.weight(1f).fillMaxHeight()
-                .background(p.text.copy(alpha = 0.05f), panel)
-                .border(1.dp, p.text.copy(alpha = 0.12f), panel)
-                .padding(horizontal = if (compact) 22.dp else 32.dp, vertical = 22.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 18.dp else 28.dp),
-              verticalAlignment = Alignment.CenterVertically) {
-            if (playback != null && !compact) state.art?.let {
-                Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(220.dp).clip(RoundedCornerShape(18.dp)))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (playback == null) {
-                    Text(state.message, color = p.text, fontSize = 21.sp)
-                } else {
-                    // Beside the buttons there's less height, so the art sits next to the title, not above it.
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        if (compact) state.art?.let {
-                            Image(it, contentDescription = "Album art", contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)))
-                        }
-                        Column {
-                            Text(playback.title.ifBlank { "Now playing" }, color = p.text,
-                                fontSize = if (compact) 22.sp else 42.sp, lineHeight = if (compact) 26.sp else 46.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (playback.artist.isNotBlank()) {
-                                Text(playback.artist, color = p.muted, fontSize = if (compact) 16.sp else 22.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    TransportRow(state, playback)
-                    if (state.commandFailed) {
-                        Text("The player did not accept the command.", color = p.chartHigh, fontSize = 16.sp)
-                    }
-                }
-                VolumeRow(state)
-            }
-          }
+        // Playback is only polled to know the PC is reachable; the music itself is on the clock.
+        if (state.playback == null) Text(state.message, color = p.muted, fontSize = 17.sp)
+        if (state.buttons.isEmpty()) {
+            Text("Add buttons in HomeDeck Companion on the PC. They appear here.", color = p.muted, fontSize = 17.sp)
+        } else {
+            PcButtonGrid(state, Modifier.weight(1f).fillMaxWidth())
         }
-        if (compact) PcButtonGrid(state, Modifier.weight(1f).fillMaxHeight())
-        }
+        if (state.commandFailed) Text("The PC did not change the volume.", color = p.chartHigh, fontSize = 15.sp)
     }
 }
 
@@ -450,32 +397,31 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.buttons, key = { it.id }) { button ->
                 val tint = runCatching { Color(android.graphics.Color.parseColor(button.color)) }
                     .getOrDefault(p.text.copy(alpha = .12f))
-                val shape = RoundedCornerShape(18.dp)
-                Column(
-                    Modifier.heightIn(min = 60.dp).clip(shape)
+                val shape = RoundedCornerShape(16.dp)
+                Row(
+                    Modifier.heightIn(min = 64.dp).clip(shape)
                         .background(tint.copy(alpha = if (state.pressing == button.id) .55f else .28f))
                         .border(1.dp, tint.copy(alpha = .6f), shape)
                         .clickable(enabled = state.pressing == null, role = Role.Button,
                             onClick = { scope.launch { state.press(button) } })
                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        button.image?.let { state.pictures[it] }?.let {
-                            Image(it, contentDescription = null, contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
-                        }
-                        Column {
-                            Text(button.label, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (button.caption.isNotBlank()) {
-                                Text(button.caption, color = p.muted, fontSize = 12.sp, maxLines = 1)
-                            }
+                    button.image?.let { state.pictures[it] }?.let {
+                        Image(it, contentDescription = null, contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+                    }
+                    Column {
+                        Text(button.label, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (button.caption.isNotBlank()) {
+                            Text(button.caption, color = p.muted, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -485,45 +431,27 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
     }
 }
 
-/** PC volume, built in so it works whatever is playing, or with nothing playing. */
+/** PC volume: mute, and a − / + pair. Works whatever is playing. */
 @Composable
-private fun VolumeRow(state: PcMediaState) {
+private fun VolumeControl(state: PcMediaState) {
     val scope = rememberCoroutineScope()
     val p = LocalPalette.current
-    val border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f))
-    val colors = ButtonDefaults.outlinedButtonColors(contentColor = p.text)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Volume", color = p.muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        for ((label, action) in listOf("−" to PcMediaAction.VolumeDown, "Mute" to PcMediaAction.Mute, "+" to PcMediaAction.VolumeUp)) {
-            OutlinedButton(onClick = { scope.launch { state.send(action) } }, enabled = !state.busy, border = border, colors = colors,
-                contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(label, fontSize = if (label == "Mute") 15.sp else 22.sp)
-            }
+    val shape = RoundedCornerShape(24.dp)
+    @Composable
+    fun Key(label: String, description: String, action: PcMediaAction, width: androidx.compose.ui.unit.Dp) = Box(
+        Modifier.size(width, 48.dp)
+            .clickable(enabled = !state.busy, role = Role.Button, onClick = { scope.launch { state.send(action) } })
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = p.text, fontSize = if (label.length > 1) 15.sp else 24.sp) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.clip(shape).border(1.dp, p.text.copy(alpha = .24f), shape)) {
+            Key("Mute", "Mute", PcMediaAction.Mute, 76.dp)
         }
-    }
-}
-
-@Composable
-private fun TransportRow(state: PcMediaState, playback: PcPlayback) {
-    val scope = rememberCoroutineScope()
-    val p = LocalPalette.current
-    val padding = PaddingValues(horizontal = 8.dp)
-    val border = BorderStroke(1.dp, p.text.copy(alpha = 0.24f))
-    val secondary = ButtonDefaults.outlinedButtonColors(contentColor = p.text)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Equal widths, so all three fit beside the button grid as well as on their own.
-        val button = Modifier.weight(1f).heightIn(min = 60.dp)
-        OutlinedButton(contentPadding = padding, enabled = playback.canPrevious && !state.busy,
-            onClick = { scope.launch { state.send(PcMediaAction.Previous) } },
-            border = border, colors = secondary, modifier = button) { Text("Previous") }
-        Button(enabled = playback.canToggle && !state.busy,
-            onClick = { scope.launch { state.send(PcMediaAction.Toggle) } },
-            colors = ButtonDefaults.buttonColors(containerColor = p.chartInRange, contentColor = p.background),
-            contentPadding = padding, modifier = button) {
-            Text(if (playback.playing) "Pause" else "Play", fontWeight = FontWeight.Bold)
+        Row(Modifier.clip(shape).border(1.dp, p.text.copy(alpha = .24f), shape), verticalAlignment = Alignment.CenterVertically) {
+            Key("−", "Volume down", PcMediaAction.VolumeDown, 56.dp)
+            Box(Modifier.size(1.dp, 28.dp).background(p.text.copy(alpha = .24f)))
+            Key("+", "Volume up", PcMediaAction.VolumeUp, 56.dp)
         }
-        OutlinedButton(contentPadding = padding, enabled = playback.canNext && !state.busy,
-            onClick = { scope.launch { state.send(PcMediaAction.Next) } },
-            border = border, colors = secondary, modifier = button) { Text("Next") }
     }
 }
