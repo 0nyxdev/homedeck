@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>HomeDeck quick start</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.45 "Segoe UI", system-ui, sans-serif; color: #1b1b1f; margin: 0; }
+  h1 { font-size: 22pt; margin: 0 0 2pt; letter-spacing: -0.3pt; }
+  .sub { color: #5a5a66; margin: 0 0 10pt; }
+  .warn { border: 1.5pt solid #d33; border-radius: 8pt; padding: 7pt 10pt; margin-bottom: 12pt; }
+  .warn b { color: #c22; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt 14pt; }
+  section { border: 1pt solid #ddd; border-radius: 8pt; padding: 8pt 11pt; break-inside: avoid; }
+  h2 { font-size: 12pt; margin: 0 0 4pt; }
+  ul { margin: 0; padding-left: 14pt; }
+  li { margin: 2pt 0; }
+  .wide { grid-column: 1 / -1; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 2.5pt 6pt 2.5pt 0; vertical-align: top; }
+  td:first-child { font-weight: 600; white-space: nowrap; width: 1%; }
+  .red { color: #c22; } .amber { color: #b26b00; } .grey { color: #666; }
+  .help { margin-top: 12pt; font-size: 11pt; }
+  .line { display: inline-block; border-bottom: 1pt solid #999; min-width: 70mm; }
+</style>
+</head>
+<body>
+<h1>HomeDeck</h1>
+<p class="sub">Your bedside clock with your glucose reading, on the Echo Show.</p>
+
+<div class="warn"><b>Not a medical device.</b> HomeDeck is an unofficial extra screen. Keep the alarms in your Libre app switched on and trust them first. HomeDeck needs Wi-Fi and the internet to get readings.</div>
+
+<div class="grid">
+  <section>
+    <h2>Getting around</h2>
+    <ul>
+      <li><b>Swipe left or right</b> to change page: PC controls, clock, glucose graph and quick settings.</li>
+      <li>Tap <b>1h 3h 6h 12h 24h</b> on the graph to see more history. Touch the line for a time and reading.</li>
+      <li><b>Hold the clock</b> to open Settings.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Quick settings (last page)</h2>
+    <ul>
+      <li><b>Pause alarms</b> for 30 min, 1 h or 2 h.</li>
+      <li><b>Screen off</b>: tap the screen to wake it. Alarms still wake it.</li>
+      <li><b>Night mode</b> and <b>brightness</b>.</li>
+    </ul>
+  </section>
+
+  <section class="wide">
+    <h2>Alarms</h2>
+    <table>
+      <tr><td class="red">Urgent low</td><td>Always sounds, even when alarms are off, paused or muted. Dismissing it only quietens it for 15 minutes.</td></tr>
+      <tr><td class="red">Low</td><td rowspan="2">Sound when the reading crosses your limits (set them with your care team in Settings → Glucose).</td></tr>
+      <tr><td class="amber">High</td></tr>
+      <tr><td class="grey">No recent data</td><td>No reading for 20 minutes. Check the sensor, the phone and the Wi-Fi.</td></tr>
+    </table>
+    <ul style="margin-top:4pt">
+      <li><b>Snooze</b> quietens it for 15 minutes. <b>Dismiss</b> quietens it until the reading is back in range.</li>
+      <li>The alarm starts quiet and gets louder. Set the loudest it goes in Settings → Alarms → Volume, and use <b>Test alarm</b> there to hear it.</li>
+      <li><b>Mute</b>: press the button on top of the Show. A red frame shows it's muted; press again to unmute. If a reading is still out of range when you unmute, its alarm sounds again.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>PC companion (optional)</h2>
+    <ul>
+      <li>On a Windows PC on the same Wi-Fi, run <b>HomeDeckCompanionSetup</b>. If Windows warns about it, choose <b>More info → Run anyway</b>.</li>
+      <li>It finds the Show by itself. Click <b>Allow</b> when it asks to pair.</li>
+      <li>It adds music controls and PC buttons to the Show, and keeps HomeDeck up to date.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>If something's wrong</h2>
+    <ul>
+      <li><b>No reading:</b> check the Libre app shows readings and the phone has internet. Then Settings → Glucose → Test connection.</li>
+      <li><b>New Wi-Fi:</b> Settings → ⋮ (top right) → System settings → Network and Internet → Wi-Fi.</li>
+      <li><b>Frozen:</b> unplug the Show for 10 seconds. HomeDeck starts again by itself.</li>
+    </ul>
+  </section>
+</div>
+
+<p class="help"><b>Help:</b> <span class="line"></span></p>
+</body>
+</html>
