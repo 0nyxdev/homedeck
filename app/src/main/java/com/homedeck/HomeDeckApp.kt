@@ -128,7 +128,6 @@ open class HomeDeckApp : Application() {
                     } catch (_: Exception) {
                         null
                     }
-                    pcOnAir.value = reply?.onAir == true
                     // The companion keeps asking until the status it gets back matches.
                     reply?.mute?.let { if (it != muteButton.value) setMute(it) }
                     if (reply != null && reply.id != 0L && reply.id != applied) {
@@ -143,9 +142,6 @@ open class HomeDeckApp : Application() {
             }
         }
     }
-
-    /** The PC's microphone or camera is in use, as last reported by the companion. */
-    val pcOnAir = MutableStateFlow(false)
 
     /** Screen brightness 0-1 as last set by the home screen, or -1 before it has. */
     @Volatile var screenBrightness = -1f

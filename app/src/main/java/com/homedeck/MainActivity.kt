@@ -320,8 +320,6 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                             Onboarding(app, settings)
                         }
                     }
-                    val onAir by app.pcOnAir.collectAsState()
-                    if (onAir && !off) OnAirBadge(Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
                     if (muted && !off) {
                         val scope = rememberCoroutineScope()
                         val until by app.mutedUntil.collectAsState()
@@ -349,21 +347,6 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                 }
             }
         }
-    }
-}
-
-/** The PC's microphone or camera is in use: a sign for anyone about to walk in. */
-@Composable
-private fun OnAirBadge(modifier: Modifier) {
-    val p = LocalPalette.current
-    Row(
-        modifier.clip(CircleShape).background(p.alarm).padding(horizontal = 16.dp, vertical = 6.dp)
-            .semantics { contentDescription = "On a call: the PC's microphone or camera is in use" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
-        Spacer(Modifier.width(8.dp))
-        Text("ON AIR", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     }
 }
 

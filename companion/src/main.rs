@@ -114,13 +114,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_menu_on_left_click(false)
         .build()?;
 
-    // "On air": the Show puts up a sign while an app here uses the microphone or camera.
-    let settings = shared.settings.clone();
-    std::thread::spawn(move || loop {
-        let on = tray_status::on_air();
-        settings.lock().unwrap().on_air = on;
-        std::thread::sleep(Duration::from_secs(3));
-    });
     let settings = shared.settings.clone();
     ui.on_toggle_mute(move || {
         let mut s = settings.lock().unwrap();
@@ -140,11 +133,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let Some(ui) = weak.upgrade().filter(|_| live) else { return };
         let connected = seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         ui.set_show_connected(connected);
-        let (st, on_air, asked) = {
+        let (st, asked) = {
             let s = settings.lock().unwrap();
-            (s.status.clone().filter(|_| connected), s.on_air, s.mute)
+            (s.status.clone().filter(|_| connected), s.mute)
         };
-        ui.set_on_air(on_air);
         ui.set_st_known(st.is_some());
         let reading = st.as_ref().filter(|s| !s.glucose.is_empty()).map(|s| (s.glucose.clone(), s.level.clone()));
         if let Some(s) = &st {
@@ -835,7 +827,6 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
             ui.set_st_alarms("Alarms paused · urgent low still sounds".into());
             ui.set_st_glucose("3.6 mmol/L ↓".into());
             ui.set_st_level("low".into());
-            ui.set_on_air(true);
         })),
         ("show-settings-edited", Box::new(|ui: &AppWindow| {
             ui.invoke_field_step(1, false);

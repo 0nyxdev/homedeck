@@ -20,7 +20,7 @@ Closing the window keeps it in the tray (turn off **Close to tray** to make clos
 
 While the Show is connected, the **Echo Show** page shows its reading, alarm and mute state, screen brightness and room light, with a **Mute** / **Unmute** button. The tray icon shows the reading (red when low, orange when high), and the tooltip spells it out with the trend.
 
-When an app on the PC is using the microphone or camera, the Show puts up an **ON AIR** sign. A **Mute microphone** button mutes the PC's default microphone; its tile on the Show turns red while it is muted.
+A **Mute microphone** button mutes the PC's default microphone; its tile on the Show turns red while it is muted.
 
 Keyboard: **Ctrl+S** applies Echo Show settings or saves the button being edited, **Ctrl+F** searches settings, **Esc** closes the editor or setup guide.
 
@@ -58,7 +58,7 @@ All requests need `Authorization: Bearer <token>`.
 | GET | `/v1/buttons` | `[{id, label, color, caption, image?, active?}]`; `image` is a hash that changes with the picture, `active` is true while a microphone button's mic is muted |
 | GET | `/v1/buttons/{id}/image` | The button's picture as PNG, 404 when none |
 | POST | `/v1/buttons/{id}` | 204 ran, 404 unknown, 500 `{error}` |
-| POST | `/v1/settings` | Body `{fields, applied, error, status?}` from the Show; replies `{id, edits, onAir, mute?}` (id 0: nothing to apply; `mute` until the Show's status matches) |
+| POST | `/v1/settings` | Body `{fields, applied, error, status?}` from the Show; replies `{id, edits, mute?}` (id 0: nothing to apply; `mute` until the Show's status matches) |
 
 ## Releases
 

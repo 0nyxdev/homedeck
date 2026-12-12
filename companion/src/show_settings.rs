@@ -113,8 +113,6 @@ pub struct Status {
 pub struct Edits {
     pub id: u64,
     pub edits: BTreeMap<String, String>,
-    /// This PC's microphone or camera is in use; the Show puts up an "On air" sign.
-    pub on_air: bool,
     /// Mute mode asked for here, until the Show reports it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mute: Option<bool>,
@@ -130,8 +128,6 @@ pub struct ShowSettings {
     /// Bumped whenever fields, outcome or status change, so the window knows to redraw.
     pub revision: u64,
     pub status: Option<Status>,
-    /// Set by the window from the microphone and camera watcher.
-    pub on_air: bool,
     /// Mute mode the user asked for here; cleared once the Show reports it.
     pub mute: Option<bool>,
 }
@@ -142,7 +138,7 @@ impl ShowSettings {
         // Time-based, so ids never repeat across restarts; the Show skips ids it has already applied.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         self.next_id = now.max(self.next_id + 1);
-        self.pending = Some(Edits { id: self.next_id, edits, on_air: false, mute: None });
+        self.pending = Some(Edits { id: self.next_id, edits, mute: None });
         self.outcome = None;
     }
 
@@ -172,7 +168,7 @@ impl ShowSettings {
             Some(p) => (p.id, p.edits.clone()),
             None => (0, BTreeMap::new()),
         };
-        Edits { id, edits, on_air: self.on_air, mute: self.mute }
+        Edits { id, edits, mute: self.mute }
     }
 }
 
@@ -262,13 +258,13 @@ mod tests {
 
     #[test]
     fn mute_requests_last_until_the_show_reports_them() {
-        let mut s = ShowSettings { on_air: true, mute: Some(true), ..Default::default() };
+        let mut s = ShowSettings { mute: Some(true), ..Default::default() };
         let status = |muted| Some(Status { muted, glucose: "5.2".into(), ..Default::default() });
         let mut r = report(0, None, "true");
         r.status = status(false);
         let reply = s.report(r);
-        assert_eq!((reply.on_air, reply.mute), (true, Some(true)));
-        assert_eq!(serde_json::to_value(&reply).unwrap()["onAir"], true);
+        assert_eq!(reply.mute, Some(true));
+        assert_eq!(serde_json::to_value(&reply).unwrap()["mute"], true);
         let mut r = report(0, None, "true");
         r.status = status(true);
         assert_eq!(s.report(r).mute, None);

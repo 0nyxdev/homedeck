@@ -1,28 +1,4 @@
-//! The Echo Show's status on the PC: glucose drawn into the tray icon, and whether the PC is "on air".
-
-use winreg::enums::HKEY_CURRENT_USER;
-use winreg::RegKey;
-
-const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
-
-/// Whether an app is using the microphone or camera right now. Windows records each app's last use under
-/// the privacy consent store; an entry that started and has no stop time is still in use.
-pub fn on_air() -> bool {
-    let Ok(store) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(CONSENT) else { return false };
-    ["microphone", "webcam"].iter().any(|cap| store.open_subkey(cap).is_ok_and(|k| in_use(&k, true)))
-}
-
-fn in_use(key: &RegKey, top: bool) -> bool {
-    key.enum_keys().flatten().any(|name| {
-        let Ok(app) = key.open_subkey(&name) else { return false };
-        // Desktop apps sit one level down, under NonPackaged.
-        if top && name == "NonPackaged" {
-            return in_use(&app, false);
-        }
-        let value = |n: &str| app.get_value::<u64, _>(n).ok();
-        value("LastUsedTimeStop") == Some(0) && value("LastUsedTimeStart").is_some_and(|v| v != 0)
-    })
-}
+//! The Echo Show's glucose reading drawn into the tray icon.
 
 /// 3x5 digits, each row 3 bits wide, most significant bit on the left.
 const DIGITS: [[u8; 5]; 10] = [

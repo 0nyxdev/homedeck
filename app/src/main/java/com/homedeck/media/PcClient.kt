@@ -98,8 +98,6 @@ internal data class SettingsReport(
 internal data class SettingsEdits(
     val id: Long = 0,
     val edits: Map<String, String> = emptyMap(),
-    /** The PC's microphone or camera is in use. */
-    val onAir: Boolean = false,
     /** Mute mode as asked for on the PC; null when it asked for nothing. */
     val mute: Boolean? = null,
 )
