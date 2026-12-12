@@ -109,7 +109,7 @@ pub fn pairing_route(shared: &Shared, method: &Method, path: &str, body: &[u8], 
         // The Show cancelled: take the Allow prompt off the PC's screen.
         (Method::Delete, p) if p.starts_with("/v1/pair/") => {
             let mut pair = shared.pair.lock().unwrap();
-            if pair.as_ref().is_some_and(|r| constant_time_eq(r.id.as_bytes(), p["/v1/pair/".len()..].as_bytes())) {
+            if pair.as_ref().is_some_and(|r| constant_time_eq(r.id.as_bytes(), &p.as_bytes()["/v1/pair/".len()..])) {
                 *pair = None;
             }
             Reply::empty(204)

@@ -2,7 +2,9 @@
 //! on the Echo Show over wireless adb.
 //!
 //! Versions are CalVer `YYYY.M.N` (N counts releases within the month), tagged `vYYYY.M.N`.
-//! The repo is private, so requests use a token from GH_TOKEN / GITHUB_TOKEN or `gh auth token`.
+//! The source repo is private; each release is copied to a public, binaries-only repo, read without a login.
+//! If that has nothing, the private repo is tried with a token (GH_TOKEN / GITHUB_TOKEN or `gh auth token`),
+//! which GitHub needs because it answers 404 for a private repo.
 
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -12,6 +14,8 @@ use std::process::Command;
 use std::time::Duration;
 
 pub const REPO: &str = "MattSG/homedeck";
+/// Public mirror of REPO's releases: the APK, the companion and its installer, no source.
+pub const RELEASES_REPO: &str = "MattSG/homedeck-releases";
 pub const VERSION: &str = match option_env!("HOMEDECK_VERSION") {
     Some(v) => v,
     None => "dev",
@@ -65,39 +69,54 @@ fn agent() -> ureq::Agent {
 }
 
 fn get(url: &str, accept: &str) -> Result<ureq::Response, String> {
-    let token = token().ok_or("No GitHub login. Run `gh auth login` or set GH_TOKEN.")?;
-    agent()
-        .get(url)
-        .set("Accept", accept)
-        .set("Authorization", &format!("Bearer {token}"))
-        .set("User-Agent", "homedeck-companion")
-        .set("X-GitHub-Api-Version", "2022-11-28")
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::Status(404, _) => "No release found yet.".to_string(),
-            ureq::Error::Status(401, _) => "GitHub rejected the login.".to_string(),
-            e => format!("GitHub unreachable: {e}"),
-        })
+    let call = |token: Option<&str>| {
+        let mut req = agent()
+            .get(url)
+            .set("Accept", accept)
+            .set("User-Agent", "homedeck-companion")
+            .set("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(t) = token {
+            req = req.set("Authorization", &format!("Bearer {t}"));
+        }
+        req.call().map_err(Box::new)
+    };
+    let result = match call(None) {
+        Err(e) if matches!(*e, ureq::Error::Status(404, _)) => match token() {
+            Some(t) => call(Some(&t)),
+            None => return Err("No release found yet.".into()),
+        },
+        r => r,
+    };
+    result.map_err(|e| match *e {
+        ureq::Error::Status(404, _) => "No release found yet.".to_string(),
+        ureq::Error::Status(401, _) => "GitHub rejected the login.".to_string(),
+        ureq::Error::Status(403, _) => "GitHub is limiting update checks. Try again in an hour.".to_string(),
+        e => format!("GitHub unreachable: {e}"),
+    })
 }
 
 pub fn parse_release(json: &serde_json::Value) -> Option<Release> {
     let version = json["tag_name"].as_str()?.trim_start_matches('v').to_string();
     let assets = json["assets"].as_array()?;
-    let find = |suffix: &str| {
-        assets.iter().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(suffix))).map(|a| Asset {
+    let find = |prefix: &str, suffix: &str| {
+        assets.iter().find(|a| a["name"].as_str().is_some_and(|n| n.starts_with(prefix) && n.ends_with(suffix))).map(|a| Asset {
             name: a["name"].as_str().unwrap_or_default().to_string(),
             url: a["url"].as_str().unwrap_or_default().to_string(),
             digest: a["digest"].as_str().map(str::to_string),
         })
     };
-    Some(Release { version, apk: find(".apk"), exe: find(".exe") })
+    // The bare exe, not the installer, is what the companion swaps in.
+    Some(Release { version, apk: find("", ".apk"), exe: find("homedeck-companion-", ".exe") })
 }
 
 pub fn latest() -> Result<Release, String> {
-    let json: serde_json::Value = get(&format!("https://api.github.com/repos/{REPO}/releases/latest"), "application/vnd.github+json")?
-        .into_json()
-        .map_err(|e| e.to_string())?;
-    parse_release(&json).ok_or_else(|| "The latest release has no version tag.".into())
+    let fetch = |repo: &str| -> Result<Release, String> {
+        let json: serde_json::Value = get(&format!("https://api.github.com/repos/{repo}/releases/latest"), "application/vnd.github+json")?
+            .into_json()
+            .map_err(|e| e.to_string())?;
+        parse_release(&json).ok_or_else(|| "The latest release has no version tag.".into())
+    };
+    fetch(RELEASES_REPO).or_else(|_| fetch(REPO))
 }
 
 /// Downloads an asset to `dest`, checking GitHub's SHA-256 when it has one.
@@ -310,12 +329,14 @@ mod tests {
         let json = serde_json::json!({
             "tag_name": "v2026.12.3",
             "assets": [
+                {"name": "HomeDeckCompanionSetup-2026.12.3.exe", "url": "https://api/0"},
                 {"name": "homedeck-companion-2026.12.3.exe", "url": "https://api/1", "digest": "sha256:ab"},
                 {"name": "homedeck-2026.12.3.apk", "url": "https://api/2"}
             ]
         });
         let r = parse_release(&json).unwrap();
         assert_eq!(r.version, "2026.12.3");
+        assert_eq!(r.exe.as_ref().unwrap().url, "https://api/1", "the exe, not the installer");
         assert_eq!(r.exe.unwrap().digest.as_deref(), Some("sha256:ab"));
         assert_eq!(r.apk.unwrap().url, "https://api/2");
         assert!(parse_release(&serde_json::json!({"assets": []})).is_none());

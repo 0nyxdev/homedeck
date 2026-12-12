@@ -6,7 +6,17 @@ It also:
 
 - **Echo Show**: pairing, and every HomeDeck setting, editable from the PC. The Show shares its settings every 2 seconds and applies your changes with the same checks as its own settings screen. Logins and tokens are never sent; enter those on the Show.
 - **Buttons**: custom buttons for the Show's PC page (open an app, file or website, run a command, send a shortcut, change the volume, lock or sleep), each with a colour and an optional picture. Drag tiles to reorder them. The Show only sees each button's label, colour, picture and a short caption; what it does stays on the PC.
-- **Settings**: start with Windows, and updates. It checks GitHub releases at start and every 6 hours, updates itself, and installs the matching HomeDeck on the Show over wireless adb (it refuses while an alarm is showing).
+- **Settings**: start with Windows, and updates. It checks for releases at start and every 6 hours (see Releases; no GitHub login needed), updates itself, and installs the matching HomeDeck on the Show over wireless adb (it refuses while an alarm is showing).
+
+## Install
+
+Download `HomeDeckCompanionSetup-<version>.exe` from the latest release and run it. It installs for your Windows user only (no admin), adds HomeDeck Companion to the Start menu, and offers:
+
+- **Start with Windows** (in the tray), on by default. The same switch is in the companion's Settings.
+- **Let the Echo Show reach this PC through Windows Firewall**, on by default. Windows asks for permission once, for this step only. The rule allows TCP 8765 from private address ranges on every network profile, so it works even if Windows marked the network Public.
+- A desktop shortcut, off by default.
+
+Upgrading closes the running companion first. Uninstalling (Settings → Apps) removes the firewall rule and the startup entry but keeps the pairing in `%LOCALAPPDATA%\HomeDeck\Companion`, so a reinstall stays paired.
 
 ## Build and run
 
@@ -16,7 +26,7 @@ cargo build --release
 target\release\homedeck-companion.exe
 ```
 
-Closing the window keeps it in the tray (turn off **Close to tray** to make closing quit). Double-click the tray icon, or launch it again, to bring the window to the front; only one copy runs at a time. **Start with Windows** launches it in the tray at sign-in, and **Start in tray** does the same for every launch.
+Closing the window keeps it in the tray (turn off **Close to tray** to make closing quit). Click the tray icon, or launch it again, to bring the window to the front; only one copy runs at a time. Right-click it for the menu: the Show's reading and alarm state, **Open**, **Mute / Unmute Echo Show alarms**, **Edit buttons**, **Pair an Echo Show**, **Check for updates**, a **Start with Windows** switch and **Quit**. It closes on Esc or a click anywhere else. **Start with Windows** launches it in the tray at sign-in, and **Start in tray** does the same for every launch.
 
 While the Show is connected, the **Echo Show** page shows its reading, alarm and mute state, screen brightness and room light, with a **Mute** / **Unmute** button. The tray icon shows the reading (red when low, orange when high), and the tooltip spells it out with the trend. Turn off **Glucose in tray** in Settings to keep the reading off the PC.
 
@@ -29,15 +39,17 @@ Keyboard: **Ctrl+S** applies Echo Show settings or saves the button being edited
 1. On the Echo Show, swipe right from the clock. The PC page looks for the companion by itself (port 8765 on the Show's own /24, 192.168.1.x and 192.168.0.x) and asks the first PC it finds.
 2. On the PC, select **Allow** in the prompt that pops up. Nothing pairs without it.
 
-If the Show can't find the PC (another subnet), use **Other ways to pair** in the companion: enter the Show's address and select **Pair** (over wireless adb, the connection updates use), or **Settings → Pairing code → Copy** and paste it under **Pair with a code instead** on the Show.
+If the Show can't find the PC (another subnet), open **Other ways to pair** in the companion. It shows this PC's address with a **Copy** button: on the Show select **Pair another way**, type it and select **Connect**, then **Allow** on the PC. Cancelling on the Show takes the prompt off the PC. You can also enter the Show's address and select **Pair** (over wireless adb, the connection updates use), or, as a last resort, copy the pairing code and paste it on the Show.
 
-The code holds the HTTPS address, the certificate's SHA-256 fingerprint and a 256-bit token. HomeDeck pins the certificate and sends the token on every request. **New code** issues a new token, so every paired device must pair again. If the PC's LAN address changes, a new certificate is made and you pair again.
+The code holds the HTTPS address, the certificate's SHA-256 fingerprint and a 256-bit token. HomeDeck pins the certificate and sends the token on every request. **New code** issues a new token, so every paired device must pair again.
+
+**Changing addresses.** DHCP can move either device and nothing needs re-pairing. The companion learns the Show's address from each check-in. The PC keeps its certificate and token when its own address changes, and listens on all interfaces. When the Show loses the PC for a few seconds, it searches again (the PC's last /24 first, then the usual ranges) for the same pinned certificate and saves the new address. While the PC stays away (switched off, say) it searches again after 1, 2, 4… minutes, up to every 15.
 
 Credentials live in `%LOCALAPPDATA%\HomeDeck\Companion`.
 
 ## Network
 
-The companion listens on TCP 8765 on the PC's LAN address. Windows Firewall must allow inbound TCP 8765 from the Echo Show, ideally scoped to its address only:
+The companion listens on TCP 8765. The installer adds the firewall rule; without it, Windows Firewall must allow inbound TCP 8765 from the Echo Show, ideally scoped to its address only:
 
 ```
 New-NetFirewallRule -DisplayName "HomeDeck Companion (Echo Show)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -RemoteAddress <echo-show-ip> -Program <path-to>\homedeck-companion.exe
@@ -65,4 +77,6 @@ All requests need `Authorization: Bearer <token>`, except the three pairing rout
 
 ## Releases
 
-Every push to `main` that touches the app or the companion runs `.github/workflows/release.yml`: it tests both, then publishes `vYYYY.M.N` (N counts releases that month) with `homedeck-<version>.apk` and `homedeck-companion-<version>.exe`. The APK is signed with the key in the `HOMEDECK_KEYSTORE_*` secrets, which must match the key the Show's install was signed with, or Android refuses the update.
+Every push to `main` that touches the app or the companion runs `.github/workflows/release.yml`: it tests both, then publishes `vYYYY.M.N` (N counts releases that month) with `homedeck-<version>.apk`, `homedeck-companion-<version>.exe` and `HomeDeckCompanionSetup-<version>.exe` (built from `installer/HomeDeckCompanion.iss` with Inno Setup).
+
+The source repo stays private. When the `HOMEDECK_RELEASES_TOKEN` secret is set (a fine-grained token with contents: write on `MattSG/homedeck-releases` only), the same files are also published to that public, binaries-only repo. The updater reads releases from there without a login, and falls back to the private repo with `GH_TOKEN` or `gh auth token` for development. The APK is signed with the key in the `HOMEDECK_KEYSTORE_*` secrets, which must match the key the Show's install was signed with, or Android refuses the update.

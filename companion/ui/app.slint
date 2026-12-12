@@ -249,6 +249,9 @@ export component AppWindow inherits Window {
     in property <bool> serving: true;
     in property <bool> show-connected;
     in property <string> address;
+    // Just the IP, for typing on the Echo Show.
+    in property <string> pc-ip;
+    callback copy-address();
     in property <string> server-error;
     in property <string> show-ip;
     // What the Show is doing, from its last check-in; st-known is false until an up-to-date Show reports.
@@ -494,6 +497,23 @@ export component AppWindow inherits Window {
                         }
                         if root.other-ways: Step {
                             number: "·";
+                            title: "Or type this PC's address on the Echo Show";
+                            description: "On its PC page, select Pair another way, enter this address, then select Allow here.";
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                Text {
+                                    text: root.pc-ip;
+                                    font-size: 22px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                                PillButton { label: "Copy"; clicked => { root.copy-address(); } }
+                            }
+                        }
+                        if root.other-ways: Step {
+                            number: "·";
                             title: "Or pair over wireless debugging: enter the Echo Show's address";
                             done: root.pair-state == 2;
                             HorizontalLayout {
@@ -548,7 +568,7 @@ export component AppWindow inherits Window {
                         padding: 18px;
                         spacing: 10px;
                         Text {
-                            text: "If the Echo Show can't find this PC, for example because it's on a different network, select \"Pair another way\" on its PC page and type this PC's address, " + root.address + ", then select Allow here. You can also pair over wireless debugging above (the connection updates use), or copy the pairing code and paste it there. Keep the code private: it lets a device run this PC's buttons.";
+                            text: "Last resort: copy the pairing code and paste it under Pair another way on the Echo Show. Keep the code private: it lets a device run this PC's buttons.";
                             font-size: 12px;
                             color: Theme.muted;
                             wrap: word-wrap;
@@ -1238,6 +1258,153 @@ export component AppWindow inherits Window {
             interval: 4s;
             running: root.toast != "";
             triggered => { root.toast = ""; }
+        }
+    }
+}
+
+// One row of the tray menu: a glyph, a label, and a hover highlight.
+component MenuRow inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.text;
+    callback clicked;
+    height: 36px;
+    border-radius: 8px;
+    background: ta.has-hover && root.enabled ? #ffffff12 : transparent;
+    animate background { duration: 90ms; }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            width: 16px;
+            vertical-alignment: center;
+            text: root.glyph;
+            font-family: Theme.icons;
+            font-size: 14px;
+            color: root.enabled ? root.tint : #ffffff40;
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.label;
+            font-size: 13px;
+            color: root.enabled ? root.tint : #ffffff40;
+        }
+        @children
+    }
+}
+
+component MenuLine inherits Rectangle {
+    height: 9px;
+    Rectangle { y: 4px; height: 1px; background: Theme.hairline; }
+}
+
+// The tray menu: a small window of its own, so it matches the app instead of the plain Windows menu.
+export component TrayMenu inherits Window {
+    in property <bool> connected;
+    in property <string> glucose;
+    in property <string> level;
+    in property <string> detail;
+    in property <bool> muted;
+    in property <bool> autostart;
+    // open, mute, buttons, pair, updates, autostart, quit, or close.
+    callback chosen(string);
+    title: "HomeDeck menu";
+    no-frame: true;
+    always-on-top: true;
+    width: 280px;
+    background: Theme.card;
+    default-font-family: "Segoe UI";
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.chosen("close");
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            border-width: 1px;
+            border-color: #ffffff1f;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 0px;
+                // What the Echo Show is doing, like the status card.
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: !root.connected ? Theme.muted
+                            : root.level == "urgent" || root.level == "low" ? Theme.danger
+                            : root.level == "high" ? Theme.warn
+                            : root.level == "ok" ? Theme.ok : Theme.muted;
+                    }
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: !root.connected ? "Echo Show not connected" : root.glucose != "" ? root.glucose : "Echo Show connected";
+                            font-size: root.connected && root.glucose != "" ? 18px : 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: !root.connected ? "It checks in every few seconds once paired" : root.detail;
+                            font-size: 11px;
+                            color: root.muted ? Theme.danger : Theme.muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+                MenuLine {}
+                MenuRow { glyph: "\u{E8A7}"; label: "Open HomeDeck Companion"; clicked => { root.chosen("open"); } }
+                MenuRow {
+                    glyph: root.muted ? "\u{E767}" : "\u{E74F}";
+                    label: root.muted ? "Unmute Echo Show alarms" : "Mute Echo Show alarms";
+                    enabled: root.connected;
+                    clicked => { root.chosen("mute"); }
+                }
+                MenuRow { glyph: "\u{F0E2}"; label: "Edit buttons"; clicked => { root.chosen("buttons"); } }
+                MenuRow { glyph: "\u{E71B}"; label: "Pair an Echo Show"; clicked => { root.chosen("pair"); } }
+                MenuRow { glyph: "\u{E895}"; label: "Check for updates"; clicked => { root.chosen("updates"); } }
+                MenuLine {}
+                MenuRow {
+                    glyph: "\u{E7E8}";
+                    label: "Start with Windows";
+                    clicked => { root.chosen("autostart"); }
+                    // A small switch, drawn so the row stays one click target.
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 34px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: root.autostart ? #60cdff : transparent;
+                        border-width: root.autostart ? 0px : 1px;
+                        border-color: Theme.muted;
+                        Rectangle {
+                            x: root.autostart ? parent.width - self.width - 4px : 4px;
+                            width: 10px;
+                            height: 10px;
+                            border-radius: 5px;
+                            background: root.autostart ? #0b0b0c : Theme.muted;
+                            animate x { duration: 120ms; }
+                        }
+                    }
+                }
+                MenuLine {}
+                MenuRow { glyph: "\u{E711}"; label: "Quit HomeDeck Companion"; clicked => { root.chosen("quit"); } }
+            }
         }
     }
 }

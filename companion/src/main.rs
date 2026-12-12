@@ -16,7 +16,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 slint::include_modules!();
@@ -60,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let icon = app_icon(64);
     ui.set_app_icon(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(icon.as_raw(), 64, 64)));
     ui.set_address(format!("{ip}:{}", pairing::PORT).into());
+    ui.set_pc_ip(ip.to_string().into());
     ui.set_autostart(autostart_enabled());
     ui.set_close_to_tray(pref("CloseToTray", true));
     ui.set_start_in_tray(pref("StartInTray", false));
@@ -104,35 +104,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         slint::CloseRequestResponse::HideWindow
     });
-    // The tray menu: what the Show is doing at the top, then the everyday actions. The status timer
-    // keeps the first item, the mute label and the startup tick current.
-    let status_item = MenuItem::new("Echo Show not connected", false, None);
-    let open = MenuItem::new("Open HomeDeck Companion", true, None);
-    let mute_item = MenuItem::new("Mute Echo Show alarms", false, None);
-    let buttons_item = MenuItem::new("Edit buttons", true, None);
-    let pair_item = MenuItem::new("Pair an Echo Show\u{2026}", true, None);
-    let updates_item = MenuItem::new("Check for updates", true, None);
-    let autostart_item = CheckMenuItem::new("Start with Windows", true, autostart_enabled(), None);
-    let quit = MenuItem::new("Quit HomeDeck Companion", true, None);
-    let menu = Menu::new();
-    menu.append_items(&[
-        &status_item,
-        &PredefinedMenuItem::separator(),
-        &open,
-        &mute_item,
-        &buttons_item,
-        &pair_item,
-        &updates_item,
-        &PredefinedMenuItem::separator(),
-        &autostart_item,
-        &PredefinedMenuItem::separator(),
-        &quit,
-    ])?;
+    // The tray menu is a window of its own, styled like the app (see TrayMenu in app.slint).
+    let menu = TrayMenu::new()?;
+    prepare_tray_menu(&menu)?;
     let _tray = TrayIconBuilder::new()
         .with_tooltip("HomeDeck Companion")
         .with_icon(tray_icon_image())
-        .with_menu(Box::new(menu))
-        .with_menu_on_left_click(false)
         .build()?;
 
     let settings = shared.settings.clone();
@@ -187,7 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let status = slint::Timer::default();
     let mut tooltip = String::new();
     let mut icon_shown = (String::new(), String::new());
-    let (status_menu, mute_menu, autostart_menu) = (status_item.clone(), mute_item.clone(), autostart_item.clone());
+    let menu_weak = menu.as_weak();
     // Snapshots draw a made-up status, so the live one stays out of the way.
     let live = snapshot_dir.is_none();
     status.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
@@ -229,6 +206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // DHCP can move this PC too; the server listens everywhere, so only the shown address needs following.
         if let Ok(ip) = local_ip_address::local_ip() {
             ui.set_address(format!("{ip}:{}", pairing::PORT).into());
+            ui.set_pc_ip(ip.to_string().into());
         }
         // Once a fresh pairing connects, the setup guide has done its job.
         if connected && ui.get_pair_open() && ui.get_pair_state() == 2 {
@@ -244,51 +222,93 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         if text != tooltip {
             let _ = _tray.set_tooltip(Some(&text));
-            status_menu.set_text(text.trim_start_matches("HomeDeck Companion: ").replacen("HomeDeck: ", "Echo Show: ", 1));
             tooltip = text;
         }
-        mute_menu.set_enabled(connected);
-        mute_menu.set_text(if connected && ui.get_st_muted() { "Unmute Echo Show alarms" } else { "Mute Echo Show alarms" });
-        autostart_menu.set_checked(ui.get_autostart());
+        if let Some(m) = menu_weak.upgrade() {
+            m.set_connected(connected);
+            m.set_glucose(ui.get_st_glucose());
+            m.set_level(ui.get_st_level());
+            m.set_muted(connected && ui.get_st_muted());
+            m.set_detail(if ui.get_st_muted() { format!("{} · {}", ui.get_st_mute(), ui.get_st_alarms()).into() } else { ui.get_st_alarms() });
+            m.set_autostart(ui.get_autostart());
+        }
     });
 
-    let ids = [&open, &mute_item, &buttons_item, &pair_item, &updates_item, &quit].map(|i| i.id().clone());
-    let autostart_id = autostart_item.id().clone();
-    let weak = ui.as_weak();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        let id = event.id;
-        let [open, mute, buttons, pair, updates, quit] = ids.clone();
-        let autostart_id = autostart_id.clone();
-        on_ui(&weak, move |ui| {
-            if id == quit {
+    let (weak, menu_weak) = (ui.as_weak(), menu.as_weak());
+    menu.on_chosen(move |what| {
+        let Some(ui) = weak.upgrade() else { return };
+        // Start with Windows is a switch: the menu stays open to show it flip.
+        if what != "autostart" {
+            hide_tray_menu();
+        }
+        match what.as_str() {
+            "quit" => {
                 let _ = slint::quit_event_loop();
-            } else if id == mute {
-                ui.invoke_toggle_mute();
-            } else if id == autostart_id {
+            }
+            "mute" => ui.invoke_toggle_mute(),
+            "autostart" => {
                 let on = !ui.get_autostart();
                 ui.set_autostart(on);
                 ui.invoke_autostart_toggled(on);
-            } else {
-                if id == buttons {
-                    ui.set_tab(1);
-                } else if id == pair {
-                    ui.set_tab(0);
-                    ui.set_pair_open(true);
-                } else if id == updates {
-                    ui.set_tab(2);
-                    ui.invoke_check_updates();
-                } else if id != open {
-                    return;
+                if let Some(m) = menu_weak.upgrade() {
+                    m.set_autostart(ui.get_autostart());
+                }
+            }
+            "open" | "buttons" | "pair" | "updates" => {
+                match what.as_str() {
+                    "buttons" => ui.set_tab(1),
+                    "pair" => {
+                        ui.set_tab(0);
+                        ui.set_pair_open(true);
+                    }
+                    "updates" => {
+                        ui.set_tab(2);
+                        ui.invoke_check_updates();
+                    }
+                    _ => {}
                 }
                 bring_forward(&ui);
             }
-        });
-    }));
-    // One left click opens the window; the menu is on the right button.
-    let weak = ui.as_weak();
+            _ => {}
+        }
+    });
+    // Closes the menu once it loses focus or the mouse is pressed anywhere else, like a real menu.
+    let menu_watch = slint::Timer::default();
+    let mut had_focus = false;
+    menu_watch.start(slint::TimerMode::Repeated, Duration::from_millis(80), move || {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowRect, IsWindowVisible};
+        let Some(hwnd) = own_window(windows::core::w!("HomeDeck menu")).filter(|&h| unsafe { IsWindowVisible(h) }.as_bool()) else {
+            had_focus = false;
+            return;
+        };
+        let (focused, pressed_outside) = unsafe {
+            let (mut rect, mut at) = (Default::default(), Default::default());
+            let _ = GetWindowRect(hwnd, &mut rect);
+            let _ = GetCursorPos(&mut at);
+            let inside = at.x >= rect.left && at.x < rect.right && at.y >= rect.top && at.y < rect.bottom;
+            let pressed = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
+            (GetForegroundWindow() == hwnd, pressed && !inside)
+        };
+        had_focus |= focused;
+        if pressed_outside || (had_focus && !focused) {
+            hide_tray_menu();
+            had_focus = false;
+        }
+    });
+    // One left click opens the window; a right click opens the menu at the pointer.
+    let (weak, menu_weak) = (ui.as_weak(), menu.as_weak());
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| match event {
         TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
         | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => on_ui(&weak, |ui| bring_forward(&ui)),
+        TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Up, position, .. } => {
+            let menu_weak = menu_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(m) = menu_weak.upgrade() {
+                    open_tray_menu(&m, position.x as i32, position.y as i32);
+                }
+            });
+        }
         _ => {}
     }));
 
@@ -357,6 +377,12 @@ fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAdd
         if let Some(ui) = weak.upgrade() {
             ui.set_toast(if ok { "Pairing code copied. Keep it private." } else { "Could not copy to the clipboard." }.into());
         }
+    });
+    let weak = ui.as_weak();
+    ui.on_copy_address(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(ui.get_pc_ip().to_string())).is_ok();
+        ui.set_toast(if ok { "Address copied." } else { "Could not copy to the clipboard." }.into());
     });
     let (weak, token) = (ui.as_weak(), shared.token.clone());
     ui.on_reset_pairing(move || {
@@ -980,17 +1006,71 @@ fn tray_icon_image() -> Icon {
 }
 
 /// Shows the window, restores it if minimised and brings it in front of other windows.
+/// One of this process's windows by title.
+fn own_window(title: windows::core::PCWSTR) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    unsafe {
+        let hwnd = FindWindowW(None, title).ok()?;
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        (pid == std::process::id()).then_some(hwnd)
+    }
+}
+
+/// Makes the menu window once, off screen, to give it rounded corners and keep it off the taskbar.
+/// From then on it is only shown and hidden by Windows: Slint's hide would drop those styles.
+fn prepare_tray_menu(menu: &TrayMenu) -> Result<(), slint::PlatformError> {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    menu.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
+    menu.show()?;
+    // The window itself only appears once the event loop runs.
+    slint::Timer::single_shot(Duration::from_millis(400), || {
+        if let Some(hwnd) = own_window(windows::core::w!("HomeDeck menu")) {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+                let round = DWMWCP_ROUND;
+                let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, std::mem::size_of_val(&round) as u32);
+            }
+        }
+    });
+    Ok(())
+}
+
+fn hide_tray_menu() {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+    if let Some(hwnd) = own_window(windows::core::w!("HomeDeck menu")) {
+        let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    }
+}
+
+/// Shows the tray menu with a corner at the pointer, kept inside the work area whichever edge the taskbar is on.
+fn open_tray_menu(menu: &TrayMenu, x: i32, y: i32) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let size = menu.window().size();
+    let (w, h) = (size.width as i32, size.height as i32);
+    let mut work = RECT::default();
+    // ponytail: primary monitor's work area, where the tray lives; per-monitor if the taskbar moves.
+    let _ = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut work as *mut _ as _), Default::default()) };
+    let left = x.min(work.right - w).max(work.left);
+    let top = if y - h >= work.top { y.min(work.bottom) - h } else { y.max(work.top) };
+    menu.window().set_position(slint::PhysicalPosition::new(left, top));
+    if let Some(hwnd) = own_window(windows::core::w!("HomeDeck menu")) {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
 fn bring_forward(ui: &AppWindow) {
-    use windows::core::w;
     use windows::Win32::UI::WindowsAndMessaging::*;
     let _ = ui.show();
     unsafe {
-        let Ok(hwnd) = FindWindowW(None, w!("HomeDeck Companion")) else { return };
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid != std::process::id() {
-            return;
-        }
+        let Some(hwnd) = own_window(windows::core::w!("HomeDeck Companion")) else { return };
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }

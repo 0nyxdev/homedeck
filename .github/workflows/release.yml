@@ -87,15 +87,27 @@ jobs:
           cargo test --release
           cargo build --release
           mv target/release/homedeck-companion.exe "../homedeck-companion-$HOMEDECK_VERSION.exe"
+      # The installer for new PCs; installed companions update by swapping in the bare exe.
+      - name: Build installer
+        env:
+          HOMEDECK_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$iscc" ] || choco install innosetup --no-progress -y
+          MSYS_NO_PATHCONV=1 "$iscc" /Qp "/DVersion=$HOMEDECK_VERSION" "/DExe=$(cygpath -w "$PWD/../homedeck-companion-$HOMEDECK_VERSION.exe")" installer/HomeDeckCompanion.iss
       - uses: actions/upload-artifact@v4
         with:
           name: exe
-          path: homedeck-companion-*.exe
+          path: |
+            homedeck-companion-*.exe
+            HomeDeckCompanionSetup-*.exe
           if-no-files-found: error
 
   publish:
     needs: [version, android, companion]
     runs-on: ubuntu-latest
+    env:
+      RELEASES_TOKEN: ${{ secrets.HOMEDECK_RELEASES_TOKEN }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -105,5 +117,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe \
+          gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HomeDeck $V" --generate-notes
+      # The source stays private; the binaries go to a public repo that the companion's updater reads
+      # without a login. Skipped until the HOMEDECK_RELEASES_TOKEN secret (contents: write there) exists.
+      - name: Mirror to the public releases repo
+        if: env.RELEASES_TOKEN != ''
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          GH_TOKEN="$RELEASES_TOKEN" gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
+            --repo MattSG/homedeck-releases --title "HomeDeck $V" \
+            --notes "Install on a PC: download HomeDeckCompanionSetup-$V.exe and run it. The companion installs HomeDeck on the Echo Show and keeps both up to date.
