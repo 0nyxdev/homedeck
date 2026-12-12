@@ -11,8 +11,10 @@ fun secret(name: String): String? =
     (findProperty(name) ?: System.getenv(name))?.toString()?.takeIf { it.isNotBlank() }
 
 // Returns trimmed git output, or null when git or the repo is unavailable.
+// A failing git (no tags yet, say) is a null, not an error, so the configuration cache can store it.
 fun gitOut(vararg args: String): String? = runCatching {
-    providers.exec { commandLine("git", *args) }.standardOutput.asText.get().trim()
+    val run = providers.exec { commandLine("git", *args); isIgnoreExitValue = true }
+    run.standardOutput.asText.get().trim().takeIf { run.result.get().exitValue == 0 }
 }.getOrNull()?.takeIf { it.isNotEmpty() }
 
 // Release signing: HOMEDECK_KEYSTORE (path), HOMEDECK_KEYSTORE_PASSWORD,

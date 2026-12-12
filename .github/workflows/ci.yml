@@ -1,35 +1,93 @@
 name: CI
 
+# One pipeline. Only the parts a change touches run, side by side: Android tests, Android lint and
+# companion tests, plus, for a change to the app or companion on main, the release builds. A release
+# (CalVer vYYYY.M.N, N counting releases that month) is published only when every check passed.
 on:
   push:
   pull_request:
+  workflow_dispatch: # cuts a release from main even when no app or companion file changed
+
+concurrency:
+  # A newer push to a branch replaces its run in progress. Main runs queue instead, one at a time,
+  # so each release counts the tags of the one before.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: write
 
 jobs:
-  build:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.p.outputs.app }}
+      companion: ${{ steps.p.outputs.companion }}
+      release: ${{ steps.p.outputs.release }}
+      version: ${{ steps.p.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: p
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Everything runs when there is nothing to compare against (new branch, manual run).
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            files=$'app/\ncompanion/'
+          else
+            files=$(git diff --name-only "$BASE" "$GITHUB_SHA")
+          fi
+          has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
+          app_src=$(has '^(app/|gradle/|gradlew|[^/]*\.gradle\.kts$|gradle\.properties$)')
+          companion_src=$(has '^companion/')
+          ci=$(has '^\.github/workflows/')
+          echo "app=$([ "$app_src$ci" != falsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "companion=$([ "$companion_src$ci" != falsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          release=false
+          if [ "$GITHUB_REF" = refs/heads/main ] && { [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = push ] && [ "$app_src$companion_src" != falsefalse ]; }; }; then
+            release=true
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          month="$(date -u +%Y).$(date -u +%-m)"
+          last=$(git tag -l "v$month.*" | sed "s/^v$month\.//" | sort -n | tail -1)
+          echo "version=$month.$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+
+  android-test:
+    needs: plan
+    if: needs.plan.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # versionCode is the git commit count
-
+          fetch-depth: 0 # versionCode is the git commit count
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
-
       - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew testDebugUnitTest
 
-      - name: Build, unit test, lint
-        run: ./gradlew assembleDebug testDebugUnitTest lintDebug
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
+  android-lint:
+    needs: plan
+    if: needs.plan.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: homedeck-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew lintDebug
 
-  companion:
+  companion-test:
+    needs: plan
+    if: needs.plan.outputs.companion == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -39,5 +97,107 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: companion
-      - run: cargo test --release
-      - run: cargo build --release
+      # Debug profile: the tests check behaviour, and skip the release profile's slow optimising.
+      - run: cargo test
+
+  android-release:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      # The Show only accepts an update signed with the key it was installed with.
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HOMEDECK_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "HOMEDECK_KEYSTORE_BASE64 is not set"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/homedeck.keystore"
+          echo "HOMEDECK_KEYSTORE=$RUNNER_TEMP/homedeck.keystore" >> "$GITHUB_ENV"
+      - name: Build release APK
+        env:
+          HOMEDECK_KEYSTORE_PASSWORD: ${{ secrets.HOMEDECK_KEYSTORE_PASSWORD }}
+          HOMEDECK_KEY_ALIAS: ${{ secrets.HOMEDECK_KEY_ALIAS }}
+          HOMEDECK_KEY_PASSWORD: ${{ secrets.HOMEDECK_KEY_PASSWORD }}
+          V: ${{ needs.plan.outputs.version }}
+        run: |
+          ./gradlew assembleRelease -Phomedeck.versionName="$V"
+          mv app/build/outputs/apk/release/*.apk "homedeck-$V.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: homedeck-*.apk
+          if-no-files-found: error
+
+  companion-release:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: companion
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: companion
+      - name: Build
+        env:
+          HOMEDECK_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          cargo build --release
+          mv target/release/homedeck-companion.exe "../homedeck-companion-$HOMEDECK_VERSION.exe"
+      # The installer for new PCs; installed companions update by swapping in the bare exe.
+      - name: Build installer
+        env:
+          HOMEDECK_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$iscc" ] || choco install innosetup --no-progress -y
+          MSYS_NO_PATHCONV=1 "$iscc" /Qp "/DVersion=$HOMEDECK_VERSION" "/DExe=$(cygpath -w "$PWD/../homedeck-companion-$HOMEDECK_VERSION.exe")" installer/HomeDeckCompanion.iss
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: |
+            homedeck-companion-*.exe
+            HomeDeckCompanionSetup-*.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, android-test, android-lint, companion-test, android-release, companion-release]
+    # Checks that didn't need to run are skipped, not failed; any failure stops the release.
+    if: needs.plan.outputs.release == 'true' && !cancelled() && !contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    env:
+      RELEASES_TOKEN: ${{ secrets.HOMEDECK_RELEASES_TOKEN }}
+      V: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Safe to re-run: a release that already exists is left alone.
+          gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HomeDeck $V" --generate-notes
+      # The source stays private; the binaries go to a public repo that the companion's updater reads
+      # without a login. Skipped while the HOMEDECK_RELEASES_TOKEN secret (contents: write there) is unset.
+      - name: Mirror to the public releases repo
+        if: env.RELEASES_TOKEN != ''
+        run: |
+          export GH_TOKEN="$RELEASES_TOKEN"
+          gh release view "v$V" --repo MattSG/homedeck-releases > /dev/null 2>&1 ||
+            gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
+              --repo MattSG/homedeck-releases --title "HomeDeck $V" \
+              --notes "Install on a PC: download HomeDeckCompanionSetup-$V.exe and run it. The companion installs HomeDeck on the Echo Show and keeps both up to date."

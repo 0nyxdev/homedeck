@@ -28,9 +28,9 @@ winreg = "0.56"
 slint-build = "1.19.1"
 winresource = "0.1"
 
+# Thin LTO builds several times faster than fat LTO with one codegen unit, for a slightly larger exe.
+# Panics unwind (no panic = "abort"), so the server can survive one failed request.
 [profile.release]
 opt-level = "s"
-lto = true
-codegen-units = 1
+lto = "thin"
 strip = true
-panic = "abort"

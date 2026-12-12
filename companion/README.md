@@ -77,6 +77,6 @@ All requests need `Authorization: Bearer <token>`, except the three pairing rout
 
 ## Releases
 
-Every push to `main` that touches the app or the companion runs `.github/workflows/release.yml`: it tests both, then publishes `vYYYY.M.N` (N counts releases that month) with `homedeck-<version>.apk`, `homedeck-companion-<version>.exe` and `HomeDeckCompanionSetup-<version>.exe` (built from `installer/HomeDeckCompanion.iss` with Inno Setup).
+Every push to `main` that touches the app or the companion runs `.github/workflows/ci.yml`: it tests and builds both side by side, then, once every check passes, publishes `vYYYY.M.N` (N counts releases that month) with `homedeck-<version>.apk`, `homedeck-companion-<version>.exe` and `HomeDeckCompanionSetup-<version>.exe` (built from `installer/HomeDeckCompanion.iss` with Inno Setup).
 
 The source repo stays private. When the `HOMEDECK_RELEASES_TOKEN` secret is set (a fine-grained token with contents: write on `MattSG/homedeck-releases` only), the same files are also published to that public, binaries-only repo. The updater reads releases from there without a login, and falls back to the private repo with `GH_TOKEN` or `gh auth token` for development. The APK is signed with the key in the `HOMEDECK_KEYSTORE_*` secrets, which must match the key the Show's install was signed with, or Android refuses the update.
