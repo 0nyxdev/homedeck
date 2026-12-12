@@ -31,7 +31,7 @@ class GlucoseMigrationTest {
                     override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                         db.execSQL("CREATE TABLE glucose (timestamp INTEGER NOT NULL, mgdl REAL NOT NULL, trend TEXT, PRIMARY KEY(timestamp))")
                     }
-                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, o: Int, n: Int) = Unit
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
                 })
                 .build()
         )

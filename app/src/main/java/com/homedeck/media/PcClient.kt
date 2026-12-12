@@ -13,6 +13,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
+/** The PC answered, but refused or failed the request. Unlike a connection failure, it says the PC is there. */
+internal class PcRefused(message: String) : IOException(message)
+
+/** True when [e] means the PC couldn't be reached at all (not there, or someone else at its address). */
+internal fun isUnreachable(e: Throwable) = e is IOException && e !is PcRefused
+
 internal class PcPairing(val url: HttpUrl, val token: String, val fingerprint: String) {
     override fun toString() = "PcPairing(redacted)"
 
@@ -123,7 +129,7 @@ internal class PcClient(private val pairing: PcPairing) {
         http.newCall(authorized(url).post(ByteArray(0).toRequestBody()).build()).execute().use {
             if (it.isSuccessful) return@use
             val reason = runCatching { json.decodeFromString<PcError>(it.peekBody(1_024).string()).error }.getOrNull()
-            throw IOException(reason?.take(120)?.ifBlank { null } ?: "The PC could not run that button.")
+            throw PcRefused(reason?.take(120)?.ifBlank { null } ?: "The PC could not run that button.")
         }
     }
 
@@ -135,7 +141,7 @@ internal class PcClient(private val pairing: PcPairing) {
 
     private suspend inline fun <reified T> getJson(request: Request): T = withContext(Dispatchers.IO) {
         http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("PC did not accept the request")
+            if (!response.isSuccessful) throw PcRefused("PC did not accept the request")
             val body = response.peekBody(65_537).string()
             if (body.length > 65_536) throw IOException("PC response is too large")
             json.decodeFromString<T>(body)
@@ -152,8 +158,8 @@ internal class PcClient(private val pairing: PcPairing) {
     private suspend fun image(request: Request): ByteArray? = withContext(Dispatchers.IO) {
         http.newCall(request).execute().use { response ->
             if (response.code == 404) return@use null
-            if (!response.isSuccessful) throw IOException("PC did not accept the request")
-            val body = response.body ?: return@use null
+            if (!response.isSuccessful) throw PcRefused("PC did not accept the request")
+            val body = response.body
             if (body.contentLength() > 4_000_000) throw IOException("Artwork is too large")
             val source = body.source()
             source.request(4_000_001)
@@ -164,7 +170,7 @@ internal class PcClient(private val pairing: PcPairing) {
 
     suspend fun send(action: PcMediaAction) = withContext(Dispatchers.IO) {
         http.newCall(request(action).post(ByteArray(0).toRequestBody()).build()).execute().use {
-            if (!it.isSuccessful) throw IOException("The player did not accept the command")
+            if (!it.isSuccessful) throw PcRefused("The player did not accept the command")
         }
     }
 

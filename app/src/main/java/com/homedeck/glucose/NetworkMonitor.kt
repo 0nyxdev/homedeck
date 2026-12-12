@@ -28,6 +28,6 @@ class NetworkMonitor(context: Context, private val onNetworkAvailable: () -> Uni
     fun stop() {
         if (!registered) return
         registered = false
-        runCatching { cm.unregisterNetworkCallback(callback) }
+        val _ = runCatching { cm.unregisterNetworkCallback(callback) }
     }
 }

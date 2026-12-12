@@ -21,7 +21,7 @@ class ActionRunnerTest {
         runner = ActionRunner(haConfig = { base to "tok" }, http = OkHttpClient())
     }
 
-    @After fun stop() { runCatching { server.shutdown() } }
+    @After fun stop() { val _ = runCatching { server.shutdown() } }
 
     @Test
     fun toggleReadsStateThenTurnsOff() = runBlocking {

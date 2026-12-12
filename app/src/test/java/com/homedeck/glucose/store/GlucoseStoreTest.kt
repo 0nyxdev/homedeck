@@ -51,7 +51,7 @@ class GlucoseStoreTest {
         }, com.homedeck.glucose.GlucoseEntity(now - 5 * min, 95.0, Trend.RISING.name)))
         val repo = repo(dao)
         // Poll fails at the credentials step (no network), but hydration has already run.
-        runCatching { repo.poll() }
+        val _ = runCatching { repo.poll() }
         assertEquals(now - 5 * min, repo.state.value.latest!!.timestampMillis)
         assertEquals(now - 10 * min, repo.state.value.previous!!.timestampMillis)
         assertTrue(repo.state.value.notConfigured)

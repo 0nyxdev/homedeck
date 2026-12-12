@@ -67,7 +67,7 @@ class MediaTourTest {
 
     // Clean slate: settings, credentials, deck, glucose history and alarm state.
     private fun resetState() = runBlocking {
-        runCatching { disableDemo(target) }
+        val _ = runCatching { disableDemo(target) }
         app.glucose.deleteAll()
         app.deckRepo.save(emptyList())
         app.settingsRepo.clearCredentials()

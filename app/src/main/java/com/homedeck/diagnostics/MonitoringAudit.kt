@@ -1,5 +1,6 @@
 package com.homedeck.diagnostics
 
+import androidx.core.content.edit
 import android.content.Context
 import com.homedeck.glucose.MonitoringIssue
 import java.time.Instant
@@ -20,7 +21,7 @@ internal class MonitoringAudit(context: Context) {
         if (previous == status) return
         val line = "${Instant.ofEpochMilli(now)} monitoring: $status"
         val recent = (lines() + line).takeLast(100)
-        prefs.edit().putString("status", status).putString("events", recent.joinToString("\n")).apply()
+        prefs.edit { putString("status", status).putString("events", recent.joinToString("\n")) }
     }
 
     fun lines(): List<String> = prefs.getString("events", null)?.lines().orEmpty()

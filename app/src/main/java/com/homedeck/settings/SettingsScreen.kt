@@ -35,6 +35,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +51,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ProvideTextStyle
@@ -56,7 +59,12 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -72,7 +80,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
@@ -647,10 +654,11 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun DaysRow(label: String, days: Int, onChange: (Int) -> Unit) {
     RowShell {
         Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        val locale = LocalConfiguration.current.locales[0]
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             java.time.DayOfWeek.entries.forEach { day ->
                 val on = quietDayOn(days, day)
-                val name = day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                val name = day.getDisplayName(java.time.format.TextStyle.FULL, locale)
                 Box(
                     Modifier.size(40.dp).clip(CircleShape)
                         .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
@@ -800,27 +808,37 @@ private fun InlineField(
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val style = MaterialTheme.typography.bodyLarge.copy(color = onSurface, textAlign = align, fontSize = BodySize)
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboard),
-        modifier = modifier,
-        decorationBox = { inner ->
-            Box(
-                Modifier.clip(RoundedCornerShape(10.dp))
-                    .background(onSurface.copy(alpha = .07f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                contentAlignment = if (align == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart,
-            ) {
-                if (value.isEmpty()) Text(placeholder, style = style.copy(color = onSurface.copy(alpha = .35f)))
-                inner()
-            }
-        },
-    )
+    // The caller owns the text: the field's state follows [value], and typing is reported through [onChange].
+    val state = rememberTextFieldState(value)
+    val latest by rememberUpdatedState(value)
+    val report by rememberUpdatedState(onChange)
+    LaunchedEffect(value) { if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value) }
+    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect { if (it != latest) report(it) } }
+    val cursor = SolidColor(MaterialTheme.colorScheme.primary)
+    val decorator = TextFieldDecorator { inner ->
+        Box(
+            Modifier.clip(RoundedCornerShape(10.dp))
+                .background(onSurface.copy(alpha = .07f))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = if (align == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            if (state.text.isEmpty()) Text(placeholder, style = style.copy(color = onSurface.copy(alpha = .35f)))
+            inner()
+        }
+    }
+    if (password) {
+        BasicSecureTextField(state, modifier, textStyle = style, cursorBrush = cursor, decorator = decorator)
+    } else {
+        BasicTextField(
+            state,
+            modifier,
+            textStyle = style,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            lineLimits = TextFieldLineLimits.SingleLine,
+            cursorBrush = cursor,
+            decorator = decorator,
+        )
+    }
 }
 
 // Shared with OnboardingScreen.

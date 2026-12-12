@@ -164,7 +164,7 @@ class LibreLinkUpClient(
                 )
                 !response.isSuccessful -> throw LibreLinkUpException.Api(response.code)
             }
-            val text = response.body?.string() ?: throw LibreLinkUpException.UnexpectedResponse()
+            val text = response.body.string()
             val envelope = decoding { json.decodeFromString<Envelope>(text) }
             when (envelope.status) {
                 0 -> envelope.data ?: throw LibreLinkUpException.UnexpectedResponse()

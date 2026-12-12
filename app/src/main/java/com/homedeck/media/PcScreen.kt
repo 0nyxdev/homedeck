@@ -1,5 +1,6 @@
 package com.homedeck.media
 
+import androidx.core.graphics.toColorInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import android.graphics.BitmapFactory
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +62,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -208,7 +213,7 @@ internal fun rememberPcMedia(code: String?, visible: () -> Boolean): PcMediaStat
 @Composable
 internal fun PcSettings(code: String?, onSave: suspend (String?) -> Unit) {
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf("") }
+    val draft = rememberTextFieldState()
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     fun save(value: String?) {
@@ -216,7 +221,7 @@ internal fun PcSettings(code: String?, onSave: suspend (String?) -> Unit) {
         scope.launch {
             try {
                 onSave(value)
-                draft = ""
+                draft.clearText()
                 error = null
             } catch (e: CancellationException) {
                 throw e
@@ -233,19 +238,18 @@ internal fun PcSettings(code: String?, onSave: suspend (String?) -> Unit) {
         fontSize = 13.sp,
         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha = .6f),
     )
-    OutlinedTextField(
-        value = draft,
-        onValueChange = { if (it.length <= 512) draft = it },
+    OutlinedSecureTextField(
+        state = draft,
+        inputTransformation = InputTransformation.maxLengthReject(512),
         placeholder = { Text("PC pairing code", fontSize = 16.sp) },
         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
-        visualTransformation = PasswordVisualTransformation(),
-        singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(enabled = draft.isNotBlank() && !saving, onClick = {
-            if (PcPairing.parse(draft) == null) error = "Paste the complete HTTPS pairing code from the PC."
-            else save(draft.trim())
+        val typed = draft.text.toString()
+        Button(enabled = typed.isNotBlank() && !saving, onClick = {
+            if (PcPairing.parse(typed) == null) error = "Paste the complete HTTPS pairing code from the PC."
+            else save(typed.trim())
         }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Pair PC", fontSize = 16.sp) }
         if (code != null) {
             OutlinedButton(enabled = !saving, onClick = { save(null) },
@@ -557,7 +561,7 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.buttons, key = { it.id }) { button ->
                 // A muted microphone is red whatever colour the button was given.
-                val tint = if (button.active == true) p.alarm else runCatching { Color(android.graphics.Color.parseColor(button.color)) }
+                val tint = if (button.active == true) p.alarm else runCatching { Color(button.color.toColorInt()) }
                     .getOrDefault(p.text.copy(alpha = .12f))
                 val shape = RoundedCornerShape(16.dp)
                 Row(

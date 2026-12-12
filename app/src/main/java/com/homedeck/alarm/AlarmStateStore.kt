@@ -1,5 +1,6 @@
 package com.homedeck.alarm
 
+import androidx.core.content.edit
 import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -57,10 +58,8 @@ object AlarmStateStore {
     }.getOrNull()
 
     fun save(context: Context, snapshot: Snapshot) {
-        runCatching {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY, encode(snapshot))
-                .apply()
+        val _ = runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY, encode(snapshot)) }
         }
     }
 }

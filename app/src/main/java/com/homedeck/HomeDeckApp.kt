@@ -27,6 +27,7 @@ import com.homedeck.settings.exportJson
 import com.homedeck.settings.remoteFields
 import com.homedeck.media.PcClient
 import com.homedeck.media.PcDiscovery
+import com.homedeck.media.isUnreachable
 import com.homedeck.media.PcPairing
 import com.homedeck.media.SettingsReport
 import com.homedeck.media.ShowStatus
@@ -126,15 +127,18 @@ open class HomeDeckApp : Application() {
                 var searchGap = PC_SEARCH_MIN_MS
                 var nextSearch = 0L
                 while (true) {
+                    var unreachable = false
                     val reply = try {
                         val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@HomeDeckApp))
                         client.syncSettings(SettingsReport(fields, applied, error, showStatus()))
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        unreachable = isUnreachable(e)
                         null
                     }
-                    if (reply != null) {
+                    // Only a PC that can't be reached at all is searched for; one that answers with an error is there.
+                    if (!unreachable) {
                         failures = 0
                         searchGap = PC_SEARCH_MIN_MS
                     } else if (++failures >= 3 && android.os.SystemClock.elapsedRealtime() >= nextSearch) {

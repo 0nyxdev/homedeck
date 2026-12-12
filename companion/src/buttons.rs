@@ -243,8 +243,8 @@ pub fn run(action: &Action) -> Result<(), String> {
         Action::Hotkey { keys } => keys::send(&keys::parse(keys)?),
         Action::Lock => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| e.to_string()),
         Action::Sleep => {
-            let ok = unsafe { windows::Win32::System::Power::SetSuspendState(false, false, false) };
-            if ok { Ok(()) } else { Err("Windows refused to sleep".into()) }
+            let ok = unsafe { windows::Win32::System::Power::SetSuspendState(0, 0, 0) };
+            if ok != 0 { Ok(()) } else { Err("Windows refused to sleep".into()) }
         }
         Action::MicMute => {
             let mic = endpoint(true)?;

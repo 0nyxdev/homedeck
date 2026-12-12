@@ -30,7 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -127,7 +128,7 @@ fun DiagnosticsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
+    val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current.density
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -137,7 +138,7 @@ fun DiagnosticsScreen(
         }
     }
     val rows = remember(now, glucose, poll, alarm) {
-        val facts = readDeviceFacts(context, configuration.screenWidthDp, configuration.screenHeightDp, density)
+        val facts = readDeviceFacts(context, (window.width / density).roundToInt(), (window.height / density).roundToInt(), density)
         diagnosticRows(facts, glucose, poll, alarm, processStartMillis, now)
     }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {

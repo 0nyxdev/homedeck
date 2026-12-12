@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 private enum class OnboardingStep { FOLLOWER, LOGIN, THRESHOLDS, ALARM, FINISH }
@@ -56,7 +57,7 @@ fun OnboardingScreen(
     var thresholdsConfirmed by remember { mutableStateOf(false) }
 
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val password = rememberTextFieldState()
     var loginSaved by remember { mutableStateOf(settings.lluEmailPresent) }
     var connResult by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -111,16 +112,14 @@ fun OnboardingScreen(
                         value = email, onValueChange = { email = it }, singleLine = true,
                         label = { Text("Email") }, modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = password, onValueChange = { password = it }, singleLine = true,
+                    OutlinedSecureTextField(
+                        state = password,
                         label = { Text("Password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    BigButton("Save login", enabled = email.contains('@') && password.isNotBlank()) {
-                        onSaveLluCredentials(email.trim(), password)
-                        password = ""
+                    BigButton("Save login", enabled = email.contains('@') && password.text.isNotBlank()) {
+                        onSaveLluCredentials(email.trim(), password.text.toString())
+                        password.clearText()
                         loginSaved = true
                         connResult = null
                     }

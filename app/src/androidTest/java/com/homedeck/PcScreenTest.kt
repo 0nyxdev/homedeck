@@ -60,6 +60,8 @@ class PcScreenTest {
             device.executeShellCommand("wm dismiss-keyguard")
             MockWebServer().use { mock ->
                 mock.useHttps(tls.sslSocketFactory(), false)
+                // Like the real companion (tiny_http), HTTP/1.1 only.
+                mock.protocols = listOf(okhttp3.Protocol.HTTP_1_1)
                 mock.dispatcher = object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         if (request.getHeader("Authorization") != "Bearer $token") {
@@ -155,7 +157,7 @@ class PcScreenTest {
                     assertTrue(device.wait(Until.gone(By.desc("Pause")), 8_000))
                     expect("PC media")
                     device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 20)
-                    expect("PC unavailable. Check that the companion is running and the pairing code is current.")
+                    expect("Reconnecting to your PC… Check that it's on and HomeDeck Companion is running.")
                     SystemClock.sleep(300)
                     assertEquals("A wrong pin must prevent requests reaching the PC", requests, mock.requestCount)
                 }

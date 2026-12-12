@@ -267,7 +267,7 @@ object AlarmController {
         handler.removeCallbacks(ramp)
         handler.removeCallbacks(endTest)
         track?.let {
-            runCatching { it.stop() }
+            val _ = runCatching { it.stop() }
             it.release()
         }
         track = null
@@ -281,10 +281,12 @@ object AlarmController {
         wakeLock = null
         priorAlarmVolume?.let { prior ->
             val audio = appContext?.getSystemService(AudioManager::class.java)
-            if (audio != null) runCatching {
-                val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-                if (current == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) && current != prior) {
-                    audio.setStreamVolume(AudioManager.STREAM_ALARM, prior, 0)
+            if (audio != null) {
+                val _ = runCatching {
+                    val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+                    if (current == audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) && current != prior) {
+                        audio.setStreamVolume(AudioManager.STREAM_ALARM, prior, 0)
+                    }
                 }
             }
         }

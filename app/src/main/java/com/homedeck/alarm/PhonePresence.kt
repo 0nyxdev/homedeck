@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
+import androidx.core.content.IntentCompat
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -48,7 +49,7 @@ suspend fun phoneInRange(context: Context, mac: String): Boolean {
     val linked = CompletableDeferred<Unit>()
     val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+            val d = IntentCompat.getParcelableExtra(i, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
             if (d?.address == mac) linked.complete(Unit)
         }
     }
@@ -56,8 +57,8 @@ suspend fun phoneInRange(context: Context, mac: String): Boolean {
     return try {
         coroutineScope {
             val page = launch(Dispatchers.IO) {
-                runCatching {
-                    runCatching { adapter.cancelDiscovery() }
+                val _ = runCatching {
+                    val _ = runCatching { adapter.cancelDiscovery() }
                     device.createInsecureRfcommSocketToServiceRecord(SPP).use { it.connect() }
                 }
             }
@@ -66,6 +67,6 @@ suspend fun phoneInRange(context: Context, mac: String): Boolean {
             ok
         }
     } finally {
-        runCatching { context.unregisterReceiver(receiver) }
+        val _ = runCatching { context.unregisterReceiver(receiver) }
     }
 }

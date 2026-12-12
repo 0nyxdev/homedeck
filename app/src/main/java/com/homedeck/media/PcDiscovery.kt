@@ -9,8 +9,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -54,9 +52,14 @@ internal object PcDiscovery {
             .filter { it != own }
 
     // ponytail: probes three /24s (about 10 s worst case); add mDNS if other ranges matter.
+    /**
+     * Probes block a thread each (up to the connect timeout), so they get a pool of their own: on Dispatchers.IO
+     * itself, 64 probes would hold every IO thread and stall the rest of the app, glucose fetches included.
+     */
+    private val probes = Dispatchers.IO.limitedParallelism(64)
+
     fun find(own: String?, near: String? = null): Flow<FoundPc> = channelFlow {
-        val gate = Semaphore(64)
-        for (host in candidates(own, near)) launch(Dispatchers.IO) { gate.withPermit { hello(host)?.let { send(it) } } }
+        for (host in candidates(own, near)) launch(probes) { hello(host)?.let { send(it) } }
     }
 
     /** The companion at a typed address such as "192.168.1.20" or "my-pc:8765", or null if none answers there. */

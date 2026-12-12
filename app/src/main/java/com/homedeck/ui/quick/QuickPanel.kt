@@ -23,10 +23,10 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -147,21 +147,20 @@ fun QuickPanel(
         }
 
         // Brightness: previews live while dragging, saves on release.
-        var level by remember(brightness) { mutableFloatStateOf(brightness.toFloat()) }
+        val level = remember(brightness) { SliderState(brightness.toFloat(), steps = 0, 1f..100f) }
         Row(
             Modifier.fillMaxWidth().height(64.dp).clip(Corner).background(p.text.copy(alpha = 0.07f)).padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Brightness", fontSize = 16.sp, color = p.text, modifier = Modifier.width(120.dp))
             Slider(
-                value = level,
-                onValueChange = { level = it; onBrightnessPreview(it.roundToInt()) },
-                onValueChangeFinished = { onBrightness(level.roundToInt()) },
-                valueRange = 1f..100f,
+                state = level,
+                onValueChange = { level.value = it; onBrightnessPreview(it.roundToInt()) },
+                onValueChangeFinished = { onBrightness(level.value.roundToInt()) },
                 colors = SliderDefaults.colors(thumbColor = p.text, activeTrackColor = p.text, inactiveTrackColor = p.text.copy(alpha = 0.2f)),
                 modifier = Modifier.weight(1f),
             )
-            Text("${level.roundToInt()}%", fontSize = 16.sp, color = p.muted, modifier = Modifier.width(72.dp).padding(start = 16.dp), maxLines = 1)
+            Text("${level.value.roundToInt()}%", fontSize = 16.sp, color = p.muted, modifier = Modifier.width(72.dp).padding(start = 16.dp), maxLines = 1)
         }
     }
 }

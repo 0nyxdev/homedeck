@@ -1,6 +1,6 @@
 plugins {
+    // Kotlin is built into AGP 9; the compose and serialization plugins still apply on top.
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -29,7 +29,10 @@ if (!releaseSigningReady) {
 
 android {
     namespace = "com.homedeck"
-    compileSdk = 35
+    // Compose 1.13 needs API 37.1 or later to compile against.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.homedeck"
@@ -96,7 +99,9 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.core)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

@@ -2,6 +2,7 @@ package com.homedeck.media
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PcDiscoveryTest {
@@ -25,5 +26,14 @@ class PcDiscoveryTest {
         assertEquals(254 * 4 - 1, hosts.size)
         // A hostname has no /24 to search.
         assertEquals(PcDiscovery.candidates("192.168.30.136"), PcDiscovery.candidates("192.168.30.136", near = "my-pc"))
+    }
+
+    @Test
+    fun onlyAPcThatCantBeReachedIsSearchedFor() {
+        assertTrue(isUnreachable(java.net.ConnectException("refused")))
+        assertTrue(isUnreachable(java.net.SocketTimeoutException()))
+        assertTrue("someone else at its address", isUnreachable(javax.net.ssl.SSLHandshakeException("PC certificate changed")))
+        assertFalse("it answered: it's there", isUnreachable(PcRefused("PC did not accept the request")))
+        assertFalse(isUnreachable(IllegalStateException()))
     }
 }

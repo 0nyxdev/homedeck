@@ -7,7 +7,6 @@
 //! which GitHub needs because it answers 404 for a private repo.
 
 use sha2::{Digest, Sha256};
-use std::io::Read;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,32 +64,36 @@ fn token() -> Option<String> {
 
 fn agent() -> ureq::Agent {
     // ureq drops the Authorization header when GitHub redirects a download to its storage host.
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(60)).build()
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_body(Some(Duration::from_secs(60)))
+        .build()
+        .into()
 }
 
-fn get(url: &str, accept: &str) -> Result<ureq::Response, String> {
+fn get(url: &str, accept: &str) -> Result<ureq::Body, String> {
     let call = |token: Option<&str>| {
         let mut req = agent()
             .get(url)
-            .set("Accept", accept)
-            .set("User-Agent", "homedeck-companion")
-            .set("X-GitHub-Api-Version", "2022-11-28");
+            .header("Accept", accept)
+            .header("User-Agent", "homedeck-companion")
+            .header("X-GitHub-Api-Version", "2022-11-28");
         if let Some(t) = token {
-            req = req.set("Authorization", &format!("Bearer {t}"));
+            req = req.header("Authorization", format!("Bearer {t}"));
         }
-        req.call().map_err(Box::new)
+        req.call().map(|r| r.into_body())
     };
     let result = match call(None) {
-        Err(e) if matches!(*e, ureq::Error::Status(404, _)) => match token() {
+        Err(ureq::Error::StatusCode(404)) => match token() {
             Some(t) => call(Some(&t)),
             None => return Err("No release found yet.".into()),
         },
         r => r,
     };
-    result.map_err(|e| match *e {
-        ureq::Error::Status(404, _) => "No release found yet.".to_string(),
-        ureq::Error::Status(401, _) => "GitHub rejected the login.".to_string(),
-        ureq::Error::Status(403, _) => "GitHub is limiting update checks. Try again in an hour.".to_string(),
+    result.map_err(|e| match e {
+        ureq::Error::StatusCode(404) => "No release found yet.".to_string(),
+        ureq::Error::StatusCode(401) => "GitHub rejected the login.".to_string(),
+        ureq::Error::StatusCode(403) => "GitHub is limiting update checks. Try again in an hour.".to_string(),
         e => format!("GitHub unreachable: {e}"),
     })
 }
@@ -112,7 +115,7 @@ pub fn parse_release(json: &serde_json::Value) -> Option<Release> {
 pub fn latest() -> Result<Release, String> {
     let fetch = |repo: &str| -> Result<Release, String> {
         let json: serde_json::Value = get(&format!("https://api.github.com/repos/{repo}/releases/latest"), "application/vnd.github+json")?
-            .into_json()
+            .read_json()
             .map_err(|e| e.to_string())?;
         parse_release(&json).ok_or_else(|| "The latest release has no version tag.".into())
     };
@@ -121,11 +124,10 @@ pub fn latest() -> Result<Release, String> {
 
 /// Downloads an asset to `dest`, checking GitHub's SHA-256 when it has one.
 pub fn download(asset: &Asset, dest: &Path) -> Result<(), String> {
-    let mut bytes = Vec::new();
-    get(&asset.url, "application/octet-stream")?
-        .into_reader()
-        .take(300_000_000)
-        .read_to_end(&mut bytes)
+    let bytes = get(&asset.url, "application/octet-stream")?
+        .with_config()
+        .limit(300_000_000)
+        .read_to_vec()
         .map_err(|e| format!("Download failed: {e}"))?;
     verify(&bytes, asset.digest.as_deref())?;
     std::fs::write(dest, bytes).map_err(|e| e.to_string())
@@ -184,15 +186,11 @@ fn adb() -> Result<PathBuf, String> {
     if hidden(Path::new("adb")).arg("version").output().is_ok_and(|o| o.status.success()) {
         return Ok(PathBuf::from("adb"));
     }
-    let mut zip = Vec::new();
-    agent()
+    let zip = agent()
         .get("https://dl.google.com/android/repository/platform-tools-latest-windows.zip")
         .call()
-        .map_err(|e| format!("Could not download adb: {e}"))?
-        .into_reader()
-        .take(100_000_000)
-        .read_to_end(&mut zip)
-        .map_err(|e| e.to_string())?;
+        .and_then(|r| r.into_body().with_config().limit(100_000_000).read_to_vec())
+        .map_err(|e| format!("Could not download adb: {e}"))?;
     zip::ZipArchive::new(std::io::Cursor::new(zip))
         .and_then(|mut a| a.extract(crate::pairing::data_dir()))
         .map_err(|e| format!("Could not unpack adb: {e}"))?;

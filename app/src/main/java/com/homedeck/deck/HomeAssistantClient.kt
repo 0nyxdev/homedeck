@@ -63,7 +63,7 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
                 if (!resp.isSuccessful) {
                     return@withContext Result.failure(HomeAssistantException("Home Assistant returned HTTP ${resp.code}"))
                 }
-                Result.success(resp.body?.string().orEmpty())
+                Result.success(resp.body.string())
             }
         } catch (e: HomeAssistantException) {
             Result.failure(e)

@@ -34,7 +34,7 @@ pub struct Media {
 
 impl Media {
     pub fn new() -> windows::core::Result<Self> {
-        Ok(Self { manager: Manager::RequestAsync()?.get()? })
+        Ok(Self { manager: Manager::RequestAsync()?.join()? })
     }
 
     /// A playing session wins; otherwise the one Windows considers current.
@@ -48,9 +48,9 @@ impl Media {
 
     pub fn playback(&self) -> Playback {
         let Some(session) = self.session() else { return Playback::default() };
-        let props = session.TryGetMediaPropertiesAsync().and_then(|op| op.get()).ok();
+        let props = session.TryGetMediaPropertiesAsync().and_then(|op| op.join()).ok();
         let text = |f: &dyn Fn(&windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) -> windows::core::Result<windows::core::HSTRING>| {
-            props.as_ref().and_then(|p| f(p).ok()).map(|s| s.to_string()).unwrap_or_default()
+            props.as_ref().and_then(|p| f(p).ok()).map(|s| s.to_string_lossy()).unwrap_or_default()
         };
         let title = text(&|p| p.Title());
         let artist = text(&|p| p.Artist());
@@ -64,7 +64,7 @@ impl Media {
             || if playing { can(&|c| c.IsPauseEnabled()) } else { can(&|c| c.IsPlayEnabled()) };
         Playback {
             available: true,
-            source: friendly_source(&session.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default()),
+            source: friendly_source(&session.SourceAppUserModelId().map(|s| s.to_string_lossy()).unwrap_or_default()),
             art_id: if title.is_empty() { String::new() } else { short_hash(&format!("{title}\u{1f}{artist}")) },
             title,
             artist,
@@ -79,12 +79,12 @@ impl Media {
     /// Album art bytes and their MIME type, when the player provides any.
     pub fn art(&self) -> Option<(Vec<u8>, String)> {
         let session = self.session()?;
-        let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
-        let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+        let props = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+        let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.join().ok()?;
         let size = u32::try_from(stream.Size().ok()?).ok().filter(|&n| n > 0 && n <= 4_000_000)?;
-        let mime = stream.ContentType().map(|s| s.to_string()).unwrap_or_default();
+        let mime = stream.ContentType().map(|s| s.to_string_lossy()).unwrap_or_default();
         let reader = DataReader::CreateDataReader(&stream).ok()?;
-        reader.LoadAsync(size).ok()?.get().ok()?;
+        reader.LoadAsync(size).ok()?.join().ok()?;
         let mut bytes = vec![0u8; size as usize];
         reader.ReadBytes(&mut bytes).ok()?;
         Some((bytes, if mime.starts_with("image/") { mime } else { "image/png".into() }))
@@ -102,7 +102,7 @@ impl Media {
             "next" => session.TrySkipNextAsync(),
             _ => return false,
         };
-        op.and_then(|o| o.get()).unwrap_or(false)
+        op.and_then(|o| o.join()).unwrap_or(false)
     }
 }
 
