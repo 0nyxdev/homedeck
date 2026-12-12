@@ -322,6 +322,7 @@ export component AppWindow inherits Window {
     in-out property <bool> autostart;
     in-out property <bool> close-to-tray: true;
     in-out property <bool> start-in-tray;
+    in-out property <bool> auto-update-check: true;
     in-out property <bool> tray-glucose: true;
     callback pref-toggled(string, bool);
     in property <string> companion-version;
@@ -1179,6 +1180,15 @@ export component AppWindow inherits Window {
                             description: root.companion-update ? "Version " + root.latest-version + " is ready to install." : "Latest release: " + root.latest-version;
                             if root.companion-update: PillButton { label: "Update"; primary: true; enabled: !root.updating; clicked => { root.update-companion(); } }
                             PillButton { label: root.updating ? "Working…" : "Check now"; enabled: !root.updating; clicked => { root.check-updates(); } }
+                        }
+                        SettingRow {
+                            divider: true;
+                            title: "Check for updates automatically";
+                            description: root.auto-update-check ? "Asks GitHub for new releases at start and every 6 hours. Sends nothing about you." : "Only checks when you press Check now.";
+                            Switch {
+                                checked <=> root.auto-update-check;
+                                toggled => { root.pref-toggled("AutoUpdateCheck", self.checked); }
+                            }
                         }
                         if root.update-status != "": SettingRow { divider: true; title: root.update-status; }
                     }

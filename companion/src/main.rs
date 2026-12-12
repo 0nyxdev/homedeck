@@ -73,6 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_autostart(prefs::autostart_enabled());
     ui.set_close_to_tray(prefs::pref("CloseToTray", true));
     ui.set_start_in_tray(prefs::pref("StartInTray", false));
+    ui.set_auto_update_check(prefs::pref("AutoUpdateCheck", true));
     ui.set_tray_glucose(prefs::pref("TrayGlucose", true));
     let weak = ui.as_weak();
     ui.on_pref_toggled(move |name, on| {

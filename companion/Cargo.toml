@@ -3,6 +3,8 @@ name = "homedeck-companion"
 version = "0.1.0"
 edition = "2021"
 description = "Windows companion for HomeDeck: media controls and pairing"
+license = "AGPL-3.0-only"
+repository = "https://github.com/MattSG/homedeck"
 publish = false
 
 [dependencies]

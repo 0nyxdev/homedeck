@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The Settings tab's update rows. Checks at start and every 6 hours; installs only on request.
+/// The Settings tab's update rows. Checks at start and every 6 hours unless turned off; installs only on request.
 pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let release: Arc<Mutex<Option<updater::Release>>> = Arc::new(Mutex::new(None));
     let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -107,14 +107,14 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     // First check shortly after start (the Show has usually connected by then), then every 6 h.
     let first = Instant::now();
     let timer = slint::Timer::default();
-    let c = check.clone();
+    let (c, weak) = (check.clone(), ui.as_weak());
     let mut last: Option<Instant> = None;
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
         let due = match last {
             None => first.elapsed() > Duration::from_secs(10),
             Some(t) => t.elapsed() > Duration::from_secs(6 * 3600),
         };
-        if due {
+        if due && weak.upgrade().is_some_and(|ui| ui.get_auto_update_check()) {
             last = Some(Instant::now());
             c();
         }

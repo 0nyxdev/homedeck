@@ -16,6 +16,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read # SignPath downloads the unsigned artifacts with the job token
 
 jobs:
   plan:
@@ -155,6 +156,28 @@ jobs:
         run: |
           cargo build --release
           mv target/release/homedeck-companion.exe "../homedeck-companion-$HOMEDECK_VERSION.exe"
+      # Signing (SignPath Foundation, see the README's code signing policy) runs once the
+      # SIGNPATH_ORGANIZATION_ID variable and SIGNPATH_API_TOKEN secret are set. Each request waits
+      # for a manual approval in SignPath: the exe first, then the installer built from it.
+      - name: Upload exe for signing
+        id: unsigned-exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: exe-unsigned
+          path: homedeck-companion-*.exe
+          if-no-files-found: error
+      - name: Sign exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: homedeck
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: ${{ github.workspace }}
       # The installer for new PCs; installed companions update by swapping in the bare exe.
       - name: Build installer
         env:
@@ -163,6 +186,25 @@ jobs:
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -x "$iscc" ] || choco install innosetup --no-progress -y
           MSYS_NO_PATHCONV=1 "$iscc" /Qp "/DVersion=$HOMEDECK_VERSION" "/DExe=$(cygpath -w "$PWD/../homedeck-companion-$HOMEDECK_VERSION.exe")" installer/HomeDeckCompanion.iss
+      - name: Upload installer for signing
+        id: unsigned-setup
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: setup-unsigned
+          path: HomeDeckCompanionSetup-*.exe
+          if-no-files-found: error
+      - name: Sign installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: homedeck
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: ${{ github.workspace }}
       - uses: actions/upload-artifact@v7
         with:
           name: exe
@@ -191,8 +233,8 @@ jobs:
           gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HomeDeck $V" --generate-notes
-      # The source stays private; the binaries go to a public repo that the companion's updater reads
-      # without a login. Skipped while the HOMEDECK_RELEASES_TOKEN secret (contents: write there) is unset.
+      # Companions up to v2026.12.32 read releases from this binaries-only repo first, so it keeps
+      # getting a copy. Skipped while the HOMEDECK_RELEASES_TOKEN secret (contents: write there) is unset.
       - name: Mirror to the public releases repo
         if: env.RELEASES_TOKEN != ''
         run: |

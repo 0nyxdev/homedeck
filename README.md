@@ -2,15 +2,16 @@
 
 A native Android home launcher for a rooted Amazon Echo Show 5 (2nd gen, codename `cronos`) running LineageOS 18.1 (Android 11). It turns the device into a bedside display with a clock, a LibreLinkUp glucose panel with supplementary alarms, and a Stream Deck-style smart-home control panel.
 
-Personal project. Private repository. Not a medical device.
+Unofficial. Not a medical device: it does not replace the Libre app or any alarm from a medical device.
 
-## Status
+It has two parts:
 
-Early. The app is wired end to end in code: `HomeDeckApp` starts glucose polling when credentials exist, feeds `AlarmController` from glucose state and settings, and the UI shows a glucose chart, a clock with a glucose indicator, a Home Assistant deck, and night dimming. Unit tests cover the pure logic.
+- **HomeDeck** (`app/`): the Android launcher on the Echo Show.
+- **HomeDeck Companion** (`companion/`): a small Windows tray app. It gives the Echo Show media controls and PC buttons, pairs with it automatically on the home network, and installs and updates HomeDeck on it.
 
-Optional LAN web dashboard: Settings → Web dashboard → enable, then open the shown `http://<device-ip>:8080` on a PC and enter the access code (glucose, deck and settings). Plain HTTP; home network only.
+## Download
 
-Not yet verified: physical-device behaviour and live LibreLinkUp login (both OUTSTANDING). See [docs/ROADMAP.md](docs/ROADMAP.md) for the honest checklist.
+Releases are on the [releases page](https://github.com/MattSG/homedeck/releases). On a Windows PC, run `HomeDeckCompanionSetup-<version>.exe`. The companion then installs HomeDeck on the Echo Show and keeps both up to date.
 
 ## Documentation
 
@@ -33,8 +34,27 @@ Requires JDK 21. Android SDK path goes in `local.properties` (not committed).
 ./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
 
-Release signing is not configured; no signed APK exists.
+Release builds come only from GitHub Actions ([ci.yml](.github/workflows/ci.yml)). The APK is signed with the project's own key.
+
+## Code signing policy
+
+Windows releases (the companion exe and its installer) are signed.
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Committers and reviewers: [MattSG](https://github.com/MattSG)
+- Approvers: [MattSG](https://github.com/MattSG)
+
+Every signed file is built by GitHub Actions from this repository, and each signing request is approved by hand.
+
+## Privacy
+
+HomeDeck and the companion send nothing to the project or to any analytics service.
+
+- The Echo Show talks only to services you set up: LibreLinkUp (with the follower login you enter) and, if you add one, your Home Assistant.
+- The Echo Show and the companion talk to each other on your home network.
+- The companion asks GitHub for the latest release at start and every 6 hours. Nothing about you or your PC is sent. Turn this off in Settings → Check for updates automatically.
 
 ## Licence
 
-Not yet decided. Treat as private.
+[GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only). You may use, study and change HomeDeck. If you share it or run a changed version for other people, including over a network, you must release your full source under the same licence.
