@@ -354,6 +354,9 @@ export component AppWindow inherits Window {
     callback discard-show-settings();
 
     in-out property <string> toast;
+    // An Echo Show asking to pair: "" when none, else what to call it (its name and address).
+    in property <string> pair-request;
+    callback pair-answer(bool);
     in-out property <int> tab: 0;
 
     // The Echo Show counts as set up once it is checking in or its settings have arrived.
@@ -481,11 +484,17 @@ export component AppWindow inherits Window {
                         Step {
                             number: "1";
                             title: "On the Echo Show, swipe right from the clock";
-                            description: "The PC page shows the Echo Show's address, like 192.168.1.50.";
+                            description: "The PC page finds this PC by itself. HomeDeck can stay in the tray.";
                         }
                         Step {
                             number: "2";
-                            title: "Enter that address here and select Pair";
+                            title: "Select Allow when this PC asks";
+                            done: root.show-connected;
+                            description: "That's it: the Echo Show connects a few seconds later.";
+                        }
+                        if root.other-ways: Step {
+                            number: "·";
+                            title: "Or pair over wireless debugging: enter the Echo Show's address";
                             done: root.pair-state == 2;
                             HorizontalLayout {
                                 spacing: 8px;
@@ -520,19 +529,13 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        Step {
-                            number: "3";
-                            title: root.show-connected ? "Connected" : "Wait a few seconds";
-                            done: root.show-connected && root.pair-state == 2;
-                            description: root.show-connected ? "The Echo Show is connected. Its settings and your buttons are ready." : "The Echo Show connects by itself shortly after pairing.";
-                        }
                     }
                 }
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
                     PillButton {
-                        label: root.other-ways ? "Hide other ways" : "Can't pair this way?";
+                        label: root.other-ways ? "Hide other ways" : "Other ways to pair";
                         clicked => { root.other-ways = !root.other-ways; }
                     }
                     if root.known: PillButton {
@@ -545,7 +548,7 @@ export component AppWindow inherits Window {
                         padding: 18px;
                         spacing: 10px;
                         Text {
-                            text: "Pair uses the Echo Show's wireless debugging, the same connection updates use. If that's off, copy the pairing code and paste it on the Echo Show's PC page instead. Keep the code private: it lets a device run this PC's buttons.";
+                            text: "If the Echo Show can't find this PC, for example because it's on a different network, pair over wireless debugging above (the connection updates use), or copy the pairing code and paste it on the Echo Show's PC page. Keep the code private: it lets a device run this PC's buttons.";
                             font-size: 12px;
                             color: Theme.muted;
                             wrap: word-wrap;
@@ -1183,6 +1186,41 @@ export component AppWindow inherits Window {
         }
     }
 
+    }
+
+    // An Echo Show found this PC and asks to pair: one click to allow.
+    if root.pair-request != "": Rectangle {
+        background: #000000a0;
+        TouchArea { }
+        Rectangle {
+            width: 420px;
+            height: prl.preferred-height;
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
+            prl := VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                Text { text: "\u{E7F4}"; font-family: Theme.icons; font-size: 28px; color: Theme.text; horizontal-alignment: center; }
+                Text { text: "Pair with this Echo Show?"; font-size: 18px; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+                Text {
+                    text: root.pair-request + " wants to control music and run your buttons on this PC. Only allow it if it's your Echo Show.";
+                    font-size: 13px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    PillButton { label: "Don't allow"; clicked => { root.pair-answer(false); } }
+                    PillButton { label: "Allow"; primary: true; clicked => { root.pair-answer(true); } }
+                }
+            }
+        }
     }
 
     // Toast, cleared after a few seconds.

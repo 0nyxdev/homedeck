@@ -26,10 +26,10 @@ Keyboard: **Ctrl+S** applies Echo Show settings or saves the button being edited
 
 ## Pair
 
-1. On the Echo Show, swipe right from the clock. The PC page shows the Show's address.
-2. In the companion's **Echo Show** page, enter that address and select **Pair**. The companion hands the code to HomeDeck over wireless adb (the same connection updates use).
+1. On the Echo Show, swipe right from the clock. The PC page looks for the companion by itself (port 8765 on the Show's own /24, 192.168.1.x and 192.168.0.x) and asks the first PC it finds.
+2. On the PC, select **Allow** in the prompt that pops up. Nothing pairs without it.
 
-Without wireless adb: **Settings → Pairing code → Copy** in the companion, then paste the code on the Show's PC page.
+If the Show can't find the PC (another subnet), use **Other ways to pair** in the companion: enter the Show's address and select **Pair** (over wireless adb, the connection updates use), or **Settings → Pairing code → Copy** and paste it under **Pair with a code instead** on the Show.
 
 The code holds the HTTPS address, the certificate's SHA-256 fingerprint and a 256-bit token. HomeDeck pins the certificate and sends the token on every request. **New code** issues a new token, so every paired device must pair again. If the PC's LAN address changes, a new certificate is made and you pair again.
 
@@ -47,7 +47,7 @@ If the Echo Show is on a separate IoT network, the router must also allow it to 
 
 ## API
 
-All requests need `Authorization: Bearer <token>`.
+All requests need `Authorization: Bearer <token>`, except the three pairing routes marked "No token".
 
 | Method | Path | Result |
 |---|---|---|
@@ -58,6 +58,9 @@ All requests need `Authorization: Bearer <token>`.
 | GET | `/v1/buttons` | `[{id, label, color, caption, image?, active?}]`; `image` is a hash that changes with the picture, `active` is true while a microphone button's mic is muted |
 | GET | `/v1/buttons/{id}/image` | The button's picture as PNG, 404 when none |
 | POST | `/v1/buttons/{id}` | 204 ran, 404 unknown, 500 `{error}` |
+| GET | `/v1/hello` | No token: `{app, name}`, how the Show finds the PC |
+| POST | `/v1/pair` | No token: body `{device}`; `{id}`, and the PC shows an Allow prompt (409 while another Show is asking) |
+| GET | `/v1/pair/{id}` | No token: 202 waiting, 200 `{token}` once allowed (handed over once), 403 denied, 404 expired after 2 minutes |
 | POST | `/v1/settings` | Body `{fields, applied, error, status?}` from the Show; replies `{id, edits, mute?}` (id 0: nothing to apply; `mute` until the Show's status matches) |
 
 ## Releases

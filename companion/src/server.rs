@@ -7,6 +7,11 @@
 //! GET  /v1/buttons/{id}/image    -> the button's picture as PNG (404 if none)
 //! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 {error})
 //! POST /v1/settings              -> Show reports its settings; replies with edits to apply
+//!
+//! Without a token, only for finding and pairing:
+//! GET  /v1/hello                 -> {app, name}: lets the Show find this PC on the network
+//! POST /v1/pair                  -> {id}: asks to pair; the PC shows an Allow prompt
+//! GET  /v1/pair/{id}             -> 202 waiting, 200 {token} allowed, 403 denied, 404 expired
 
 use crate::buttons::{self, Action, Button};
 use crate::media::{Media, Playback};
@@ -25,6 +30,84 @@ pub struct Shared {
     /// When the Show last made an authorised request.
     pub last_seen: Arc<Mutex<Option<std::time::Instant>>>,
     pub settings: Arc<Mutex<crate::show_settings::ShowSettings>>,
+    /// The Echo Show asking to pair, if any; the window shows it and the user allows or denies it.
+    pub pair: Arc<Mutex<Option<PairRequest>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PairState {
+    Waiting,
+    Allowed,
+    Denied,
+}
+
+#[derive(Clone, Debug)]
+pub struct PairRequest {
+    pub id: String,
+    pub ip: Option<IpAddr>,
+    pub device: String,
+    pub state: PairState,
+    created: std::time::Instant,
+}
+
+/// How long a pairing request waits for Allow.
+const PAIR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+impl PairRequest {
+    pub fn expired(&self) -> bool {
+        self.created.elapsed() > PAIR_TIMEOUT
+    }
+}
+
+/// The unauthenticated routes for finding and pairing, or None for everything else.
+pub fn pairing_route(shared: &Shared, method: &Method, path: &str, body: &[u8], from: Option<IpAddr>) -> Option<Reply> {
+    Some(match (method, path) {
+        (Method::Get, "/v1/hello") => {
+            let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "This PC".into());
+            Reply::json(&serde_json::json!({ "app": "homedeck-companion", "name": name }))
+        }
+        (Method::Post, "/v1/pair") => {
+            let device = serde_json::from_slice::<serde_json::Value>(body).ok()
+                .and_then(|v| v["device"].as_str().map(|s| s.chars().filter(|c| !c.is_control()).take(40).collect::<String>()))
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "Echo Show".into());
+            let mut pair = shared.pair.lock().unwrap();
+            // One request at a time; the same device may ask again, so a restarted search takes over.
+            if pair.as_ref().is_some_and(|p| p.state == PairState::Waiting && !p.expired() && p.ip != from) {
+                return Some(Reply::empty(409));
+            }
+            let mut id = [0u8; 16];
+            if getrandom::fill(&mut id).is_err() {
+                return Some(Reply::empty(500));
+            }
+            let id = hex::encode(id);
+            *pair = Some(PairRequest { id: id.clone(), ip: from, device, state: PairState::Waiting, created: std::time::Instant::now() });
+            Reply::json(&serde_json::json!({ "id": id }))
+        }
+        (Method::Get, p) if p.starts_with("/v1/pair/") => {
+            let id = &p["/v1/pair/".len()..];
+            let mut pair = shared.pair.lock().unwrap();
+            let Some(req) = pair.as_ref().filter(|r| constant_time_eq(r.id.as_bytes(), id.as_bytes())).cloned() else {
+                return Some(Reply::empty(404));
+            };
+            if req.expired() {
+                *pair = None;
+                return Some(Reply::empty(404));
+            }
+            match req.state {
+                PairState::Waiting => Reply::empty(202),
+                PairState::Denied => {
+                    *pair = None;
+                    Reply::empty(403)
+                }
+                PairState::Allowed => {
+                    *pair = None;
+                    Reply::json(&serde_json::json!({ "token": *shared.token.read().unwrap() }))
+                }
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// What a route needs from the PC; a trait so routing is testable without Windows media.
@@ -149,7 +232,17 @@ pub fn spawn(ip: IpAddr, pairing: &Pairing, shared: Shared) -> std::io::Result<(
         let pc = Windows(media);
         for mut request in server.incoming_requests() {
             let header = request.headers().iter().find(|h| h.field.equiv("Authorization")).map(|h| h.value.as_str().to_string());
-            let reply = if authorized(header.as_deref(), &shared.token.read().unwrap()) {
+            let from = request.remote_addr().map(|a| a.ip());
+            let pairing = if request.url().starts_with("/v1/hello") || request.url().starts_with("/v1/pair") {
+                let mut body = Vec::new();
+                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(request.as_reader(), 4 * 1024), &mut body);
+                pairing_route(&shared, request.method(), request.url(), &body, from)
+            } else {
+                None
+            };
+            let reply = if let Some(reply) = pairing {
+                reply
+            } else if authorized(header.as_deref(), &shared.token.read().unwrap()) {
                 if let Some(addr) = request.remote_addr() {
                     *shared.show_ip.lock().unwrap() = Some(addr.ip());
                 }
@@ -211,7 +304,37 @@ mod tests {
             show_ip: Arc::new(Mutex::new(None)),
             last_seen: Arc::new(Mutex::new(None)),
             settings: Default::default(),
+            pair: Default::default(),
         }
+    }
+
+    #[test]
+    fn pairing_needs_allow_and_hands_over_the_token_once() {
+        let s = shared();
+        let show: Option<IpAddr> = Some("192.168.30.136".parse().unwrap());
+        let other: Option<IpAddr> = Some("192.168.1.9".parse().unwrap());
+        let hello = pairing_route(&s, &Method::Get, "/v1/hello", b"", show).unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&hello.body).unwrap()["app"], "homedeck-companion");
+        assert!(pairing_route(&s, &Method::Get, "/v1/media", b"", show).is_none(), "everything else still needs the token");
+
+        let r = pairing_route(&s, &Method::Post, "/v1/pair", br#"{"device":"Kitchen"}"#, show).unwrap();
+        let id = serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["id"].as_str().unwrap().to_string();
+        let poll = |id: &str| pairing_route(&s, &Method::Get, &format!("/v1/pair/{id}"), b"", show).unwrap();
+        assert_eq!(poll(&id).status, 202);
+        assert_eq!(poll("nope").status, 404);
+        assert_eq!(pairing_route(&s, &Method::Post, "/v1/pair", b"{}", other).unwrap().status, 409, "one request at a time");
+        assert_eq!(s.pair.lock().unwrap().as_ref().unwrap().device, "Kitchen");
+
+        s.pair.lock().unwrap().as_mut().unwrap().state = PairState::Allowed;
+        let ok = poll(&id);
+        assert_eq!(ok.status, 200);
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&ok.body).unwrap()["token"], "t");
+        assert_eq!(poll(&id).status, 404, "the token is handed over once");
+
+        let r = pairing_route(&s, &Method::Post, "/v1/pair", b"", other).unwrap();
+        let id = serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["id"].as_str().unwrap().to_string();
+        s.pair.lock().unwrap().as_mut().unwrap().state = PairState::Denied;
+        assert_eq!(pairing_route(&s, &Method::Get, &format!("/v1/pair/{id}"), b"", other).unwrap().status, 403);
     }
 
     #[test]

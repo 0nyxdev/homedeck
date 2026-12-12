@@ -481,7 +481,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
             Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(pageTag(page))) {
                 when (page) {
-                    PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing)
+                    PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && pagerState.currentPage == PAGE_PC })
                     PAGE_CLOCK -> ClockPanel(
                         settings = settings,
                         glucose = glucose,

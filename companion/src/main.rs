@@ -49,6 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         show_ip: Arc::new(Mutex::new(None)),
         last_seen: Arc::new(Mutex::new(None)),
         settings: Default::default(),
+        pair: Default::default(),
     };
 
     let ui = AppWindow::new()?;
@@ -120,6 +121,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut s = settings.lock().unwrap();
         let muted = s.mute.unwrap_or_else(|| s.status.as_ref().is_some_and(|st| st.muted));
         s.mute = Some(!muted);
+    });
+
+    // An Echo Show asking to pair: show the Allow prompt in front of everything.
+    let pair = shared.pair.clone();
+    ui.on_pair_answer({
+        let (pair, weak) = (pair.clone(), ui.as_weak());
+        move |allow| {
+            if let Some(req) = pair.lock().unwrap().as_mut() {
+                req.state = if allow { server::PairState::Allowed } else { server::PairState::Denied };
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.set_pair_request("".into());
+                if allow {
+                    ui.set_toast("Allowed. The Echo Show connects in a few seconds.".into());
+                }
+            }
+        }
+    });
+    let weak = ui.as_weak();
+    let prompt = slint::Timer::default();
+    let mut shown = String::new();
+    prompt.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let waiting = pair.lock().unwrap().clone().filter(|r| r.state == server::PairState::Waiting && !r.expired());
+        match waiting {
+            Some(r) if r.id != shown => {
+                shown = r.id.clone();
+                ui.set_pair_request(match r.ip {
+                    Some(ip) => format!("{} at {ip}", r.device),
+                    None => r.device.clone(),
+                }.into());
+                bring_forward(&ui);
+            }
+            None if !shown.is_empty() => {
+                shown.clear();
+                ui.set_pair_request("".into());
+            }
+            _ => {}
+        }
     });
 
     // Connection status: the Show checks in every few seconds while it is paired.
@@ -806,7 +846,11 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
             ui.set_pair_state(3);
             ui.set_pair_status("Couldn't reach the Echo Show at 192.168.1.50. Check the address, that it's on and on the network, and that its wireless debugging is on.".into());
         })),
+        ("pair-prompt", Box::new(|ui: &AppWindow| {
+            ui.set_pair_request("Echo Show at 192.168.30.136".into());
+        })),
         ("buttons", Box::new(|ui: &AppWindow| {
+            ui.set_pair_request("".into());
             ui.set_pair_open(false);
             ui.set_tab(1);
         })),

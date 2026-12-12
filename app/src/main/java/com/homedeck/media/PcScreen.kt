@@ -32,6 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -372,25 +375,88 @@ private fun ClockTransportButton(
     }
 }
 
-/** The page left of the clock: PC buttons and volume once paired, otherwise how to pair. */
+/** The page left of the clock: PC buttons and volume once paired, otherwise finds the PC and pairs. */
 @Composable
-internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String?) -> Unit) {
+internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String?) -> Unit, onPage: () -> Boolean = { true }) {
     if (state != null) return PcScreen(state)
     val p = LocalPalette.current
+    val context = LocalContext.current
+    val ip = remember { com.homedeck.web.localIpv4(context) }
+    // The pager keeps every page composed, so the search only runs while this page is on screen.
+    val visible by remember { derivedStateOf(onPage) }
+    var search by remember { mutableIntStateOf(0) }
+    var found by remember { mutableStateOf(listOf<FoundPc>()) }
+    var searching by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<FoundPc?>(null) }
+    var autoAsked by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var byCode by remember { mutableStateOf(false) }
+    LaunchedEffect(visible, search, code) {
+        if (!visible || code != null) return@LaunchedEffect
+        found = emptyList()
+        searching = true
+        try {
+            PcDiscovery.find(ip).collect { pc ->
+                if (found.none { it.ip == pc.ip }) found = found + pc
+                // The first PC found is asked straight away; most homes have one.
+                if (!autoAsked && asking == null) {
+                    autoAsked = true
+                    asking = pc
+                }
+            }
+        } finally {
+            searching = false
+        }
+    }
+    LaunchedEffect(asking) {
+        val pc = asking ?: return@LaunchedEffect
+        error = null
+        try {
+            onSave(PcDiscovery.pair(pc, "Echo Show"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Pairing failed."
+            asking = null
+        }
+    }
     Column(
         Modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Connect a PC", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            "Run your PC's buttons and change its volume from here. Open HomeDeck Companion on the PC, " +
-                "enter this Echo Show's address and select Pair.",
-            color = p.muted, fontSize = 16.sp,
-        )
-        val ip = com.homedeck.web.localIpv4(LocalContext.current)
-        Text(ip ?: "Not on a network", color = p.text, fontSize = 40.sp, fontWeight = FontWeight.SemiBold)
-        Text("Or paste the companion's pairing code:", color = p.muted, fontSize = 14.sp)
-        PcSettings(code, onSave)
+        if (byCode) {
+            Text("Paste the companion's pairing code (Settings → Pairing code → Copy), or enter this Echo Show's address, $ip, in the companion.",
+                color = p.muted, fontSize = 15.sp)
+            PcSettings(code, onSave)
+            TextButton(onClick = { byCode = false }) { Text("Find the PC instead", fontSize = 15.sp) }
+            return@Column
+        }
+        val pc = asking
+        when {
+            pc != null -> {
+                Text("Select Allow on ${pc.name}", color = p.text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                Text("HomeDeck Companion is asking on the PC now.", color = p.muted, fontSize = 16.sp)
+                OutlinedButton(onClick = { asking = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", fontSize = 16.sp) }
+            }
+            found.isEmpty() && searching -> {
+                Text("Looking for your PC…", color = p.text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                Text("Make sure HomeDeck Companion is running on it.", color = p.muted, fontSize = 16.sp)
+            }
+            else -> {
+                Text(if (found.isEmpty()) "No PC found" else "Choose your PC", color = p.text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                if (found.isEmpty()) Text("Make sure HomeDeck Companion is running on the PC and it's on this network.", color = p.muted, fontSize = 16.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    found.take(3).forEach { f ->
+                        Button(onClick = { asking = f }, modifier = Modifier.heightIn(min = 48.dp)) { Text(f.name, fontSize = 16.sp) }
+                    }
+                    if (!searching) OutlinedButton(onClick = { search++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Search again", fontSize = 16.sp) }
+                }
+            }
+        }
+        error?.let { Text(it, color = p.chartLow, fontSize = 15.sp) }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = { byCode = true }) { Text("Pair with a code instead", fontSize = 15.sp) }
     }
 }
 
