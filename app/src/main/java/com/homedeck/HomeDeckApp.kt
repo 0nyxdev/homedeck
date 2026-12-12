@@ -41,6 +41,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import com.homedeck.alarm.PHONE_AWAY_AFTER_MILLIS
 import com.homedeck.alarm.alarmsActive
 import com.homedeck.alarm.phoneAway
+import com.homedeck.alarm.inAlarmHours
+import com.homedeck.ui.localHour
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import com.homedeck.alarm.phoneInRange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -87,6 +97,7 @@ open class HomeDeckApp : Application() {
             if (settingsRepo.settings.first().lluEmailPresent) GlucosePollService.start(this@HomeDeckApp)
         }
         watchPhonePresence()
+        watchMuteButton()
         bridgeGlucoseToAlarms()
         runWebDashboard()
         syncCompanionSettings()
@@ -198,8 +209,12 @@ open class HomeDeckApp : Application() {
             }
         }
         val settingsAndPause = combine(settingsRepo.settings, settingsRepo.alarmsPausedUntil, ::Pair)
-        combine(glucose.state, settingsAndPause, GlucosePollService.health, phoneAway, ticks) { state, (settings, pausedUntil), poll, away, _ ->
-            AlarmInputs(state, settings, poll.startRefused, alarmsActive(settings.alarmEnabled, away, pausedUntil, System.currentTimeMillis()))
+        // The mute button pauses alarms the same way an absent phone does.
+        val held = combine(phoneAway, muteButton) { away, muted -> away || muted }
+        combine(glucose.state, settingsAndPause, GlucosePollService.health, held, ticks) { state, (settings, pausedUntil), poll, away, _ ->
+            val now = System.currentTimeMillis()
+            val quietHours = !inAlarmHours(settings.alarmHoursLimited, localHour(now), settings.alarmFromHour, settings.alarmToHour)
+            AlarmInputs(state, settings, poll.startRefused, alarmsActive(settings.alarmEnabled, away || quietHours, pausedUntil, now))
         }
             .onEach { (state, settings, startRefused, active) ->
                 GlucosePollService.setPollIntervalMs(settings.pollIntervalSeconds * 1000L)
@@ -216,6 +231,26 @@ open class HomeDeckApp : Application() {
 
     /** Wall-clock time the phone was last in range (or monitoring start); shown in Settings. */
     val phoneLastSeen = MutableStateFlow(System.currentTimeMillis())
+
+    /** Mute mode: alarms pause (urgent low still sounds), the screen dims and a badge shows. */
+    val muteButton: StateFlow<Boolean> by lazy { settingsRepo.muted.stateIn(scope, SharingStarted.Eagerly, false) }
+
+    /**
+     * Under LineageOS the Show's top (mic/camera) button is a power key: it turns the screen off. The clock keeps the
+     * screen on, so the screen going off while the clock is showing means that button. Each press toggles mute mode
+     * and wakes the screen straight back. An alarm screen in front is left alone.
+     */
+    private fun watchMuteButton() {
+        registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (!MainActivity.showingRecently()) return
+                scope.launch { settingsRepo.setMuted(!settingsRepo.muted.first()) }
+                @Suppress("DEPRECATION") // still the only way for an app to turn the screen back on from the background
+                val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE
+                getSystemService(PowerManager::class.java).newWakeLock(flags, "homedeck:mute-button").acquire(1_000L)
+            }
+        }, IntentFilter(Intent.ACTION_SCREEN_OFF))
+    }
 
     private fun watchPhonePresence() {
         scope.launch {

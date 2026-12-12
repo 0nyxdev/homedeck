@@ -305,6 +305,13 @@ fun SettingsScreen(
                                 ChoiceRow("Ends", d.nightDimEndHour, (0..23).toList(), hourText) { d = d.copy(nightDimEndHour = it) }
                                 ToggleRow("Turn screen off", d.blankDuringQuietHours) { d = d.copy(blankDuringQuietHours = it) }
                             }
+                            Group(
+                                "Room light",
+                                footer = "Uses the light sensor above the screen. In the dark, a tap wakes the screen for two minutes.",
+                            ) {
+                                ToggleRow("Dim with room light", d.ambientDim) { d = d.copy(ambientDim = it) }
+                                ToggleRow("Screen off in the dark", d.darkScreenOff) { d = d.copy(darkScreenOff = it) }
+                            }
                             Group("When idle", footer = "0 turns a timer off.") {
                                 IntRow("Dim after", d.inactivityDimMinutes, "min") { d = d.copy(inactivityDimMinutes = it) }
                                 IntRow("Screen off after", d.screenTimeoutMinutes, "min") { d = d.copy(screenTimeoutMinutes = it) }
@@ -375,6 +382,18 @@ fun SettingsScreen(
                             Group("Alarms") {
                                 ToggleRow("Glucose alarms", d.alarmEnabled) { on ->
                                     if (on) d = d.copy(alarmEnabled = true) else confirm = Confirm.DISABLE_ALARMS
+                                }
+                            }
+                            Group(
+                                "Only at certain hours",
+                                footer = if (d.alarmHoursLimited) "Outside these hours low, high and no-data alarms stay quiet. Urgent low always sounds."
+                                else "Alarms can sound at any time.",
+                            ) {
+                                ToggleRow("Limit alarm hours", d.alarmHoursLimited) { d = d.copy(alarmHoursLimited = it) }
+                                if (d.alarmHoursLimited) {
+                                    val hourText = { h: Int -> "%02d:00".format(h) }
+                                    ChoiceRow("From", d.alarmFromHour, (0..23).toList(), hourText) { d = d.copy(alarmFromHour = it) }
+                                    ChoiceRow("Until", d.alarmToHour, (0..23).toList(), hourText) { d = d.copy(alarmToHour = it) }
                                 }
                             }
                             Group(

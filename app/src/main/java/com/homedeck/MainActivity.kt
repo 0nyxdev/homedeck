@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.sp
+import com.homedeck.device.rememberRoomLight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.IntState
@@ -99,6 +104,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // A press of the top (power) button must never leave the clock stuck behind the lock screen.
+        setShowWhenLocked(true)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideBars()
         setContent {
@@ -115,7 +122,14 @@ class MainActivity : ComponentActivity() {
     // Hiding from onCreate can be dropped before the decor view is attached; repeat once it is.
     override fun onResume() {
         super.onResume()
+        showingUntil = Long.MAX_VALUE
         window.decorView.post { hideBars() }
+    }
+
+    // Android pauses the clock as the screen goes off, just before the screen-off broadcast: allow a moment.
+    override fun onPause() {
+        super.onPause()
+        showingUntil = android.os.SystemClock.elapsedRealtime() + 2_000L
     }
 
     // singleTask: a Home press while running arrives here and resets to the clock page.
@@ -134,6 +148,11 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         val homeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        @Volatile private var showingUntil = 0L
+
+        /** Whether the clock is in front, or was until a moment ago. */
+        fun showingRecently() = android.os.SystemClock.elapsedRealtime() <= showingUntil
     }
 }
 
@@ -187,6 +206,24 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         }
     }
 
+    // Room light: scales brightness, and a dark room can turn the screen off after two minutes untouched.
+    val room by rememberRoomLight(settings.onboardingComplete && (settings.ambientDim || settings.darkScreenOff))
+    val dark = settings.darkScreenOff && room.dark
+    var darkBlanked by remember { mutableStateOf(false) }
+    LaunchedEffect(dark) {
+        darkBlanked = false
+        if (dark) {
+            snapshotFlow { touches.intValue }.collectLatest {
+                darkBlanked = false
+                delay(DARK_SCREEN_OFF_MS)
+                darkBlanked = true
+            }
+        }
+    }
+    val off = blanked || darkBlanked
+    val muted by app.muteButton.collectAsState()
+    val scale = if (settings.ambientDim) room.scale else 1f
+
     val night = resolveNight(settings.themeMode, hour, settings.nightDimStartHour, settings.nightDimEndHour)
     val palette: Palette = rememberAnimatedPalette(
         when {
@@ -196,15 +233,20 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         },
         if (settings.animationsEnabled) 1500 else 0,
     )
-    LaunchedEffect(blanked, night, dimmed, settings.nightBrightness, settings.dayBrightnessPercent) {
+    LaunchedEffect(off, night, dimmed, muted, scale, settings.nightBrightness, settings.dayBrightnessPercent) {
         val window = (context as ComponentActivity).window
+        val low = max(settings.nightBrightness, 1) / 100f
+        val chosen = when {
+            night -> settings.nightBrightness / 100f * scale
+            dimmed -> low
+            else -> settings.dayBrightnessPercent / 100f * scale
+        }
         window.attributes = window.attributes.apply {
             screenBrightness = when {
-                blanked -> 0f
-                night -> settings.nightBrightness / 100f
-                dimmed -> max(settings.nightBrightness, 1) / 100f
-                else -> settings.dayBrightnessPercent / 100f
-            }
+                off -> 0f
+                muted -> minOf(chosen, MUTED_BRIGHTNESS)
+                else -> chosen
+            }.coerceAtLeast(if (off) 0f else 0.01f)
         }
         (context as? MainActivity)?.hideBars()
     }
@@ -241,7 +283,11 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                             Onboarding(app, settings)
                         }
                     }
-                    if (blanked) {
+                    if (muted && !off) {
+                        val scope = rememberCoroutineScope()
+                        MutedBadge(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { scope.launch { app.settingsRepo.setMuted(false) } }
+                    }
+                    if (off) {
                         Box(
                             Modifier.fillMaxSize()
                                 .background(Color.Black)
@@ -250,7 +296,10 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClickLabel = "Wake screen",
-                                ) { blanked = false },
+                                ) {
+                                    blanked = false
+                                    darkBlanked = false
+                                },
                         )
                     }
                 }
@@ -258,6 +307,27 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         }
     }
 }
+
+/** Shown in mute mode, so it's clear why alarms are paused and the screen is dim. Tapping it unmutes. */
+@Composable
+private fun MutedBadge(modifier: Modifier, onUnmute: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        modifier.clip(CircleShape).background(p.alarm.copy(alpha = 0.22f))
+            .clickable(onClickLabel = "Unmute", onClick = onUnmute)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(p.alarm))
+        Spacer(Modifier.width(8.dp))
+        Text("Muted · alarms paused", color = p.text, fontSize = 13.sp)
+    }
+}
+
+private const val DARK_SCREEN_OFF_MS = 2 * 60_000L
+
+/** Mute mode dims the screen to at most this. */
+private const val MUTED_BRIGHTNESS = 0.1f
 
 @Composable
 private fun Onboarding(app: HomeDeckApp, settings: Settings) {
@@ -479,6 +549,7 @@ private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> U
     val now by rememberNowMillis(15_000L)
     val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
     val away by app.phoneAway.collectAsState()
+    val muted by app.muteButton.collectAsState()
     val night = resolveNight(settings.themeMode, localHour(now), settings.nightDimStartHour, settings.nightDimEndHour)
     // Settings are read fresh before each save so a toggle never writes back a stale copy.
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
@@ -487,6 +558,10 @@ private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> U
         pausedUntil = pausedUntil,
         nowMillis = now,
         phoneAway = away,
+        muteButton = muted,
+        alarmHours = if (settings.alarmHoursLimited && settings.alarmFromHour != settings.alarmToHour)
+            "%02d:00–%02d:00".format(settings.alarmFromHour, settings.alarmToHour) else null,
+        inAlarmHours = com.homedeck.alarm.inAlarmHours(settings.alarmHoursLimited, localHour(now), settings.alarmFromHour, settings.alarmToHour),
         nightOn = settings.themeMode == ThemeMode.NIGHT,
         brightness = if (night) max(settings.nightBrightness, 1) else settings.dayBrightnessPercent,
         onPause = { m -> scope.launch { app.settingsRepo.pauseAlarmsUntil(System.currentTimeMillis() + m * MINUTE_MS) } },

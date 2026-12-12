@@ -94,6 +94,14 @@ data class Settings(
     val inactivityDimMinutes: Int = 0,
     val screenTimeoutMinutes: Int = 0,
     val blankDuringQuietHours: Boolean = false,
+    /** Scale the day and night brightness with the room's light. */
+    val ambientDim: Boolean = true,
+    /** Turn the screen off once the room has been dark for two minutes. */
+    val darkScreenOff: Boolean = false,
+    /** Low, high and no-data alarms only sound from [alarmFromHour] until [alarmToHour]; urgent low always sounds. */
+    val alarmHoursLimited: Boolean = false,
+    val alarmFromHour: Int = 22,
+    val alarmToHour: Int = 7,
     val urgentLowMgDl: Int = 55,
     val lowMgDl: Int = 70,
     val highMgDl: Int = 250,
@@ -135,6 +143,7 @@ fun Settings.validationError(): String? = when {
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"
     hysteresisMgDl !in SettingsLimits.HYSTERESIS_MGDL -> "Hysteresis must be 0-30 mg/dL"
     nightDimStartHour !in SettingsLimits.HOURS || nightDimEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
+    alarmFromHour !in SettingsLimits.HOURS || alarmToHour !in SettingsLimits.HOURS -> "Alarm hours must be 0-23"
     nightBrightness !in SettingsLimits.PERCENT -> "Night brightness must be 0-100"
     webEnabled && webPort !in 1024..65535 -> "Web port must be 1024-65535"
     dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
@@ -161,6 +170,13 @@ class SettingsRepository(context: Context) {
 
     suspend fun pauseAlarmsUntil(millis: Long) {
         store.edit { it[ALARMS_PAUSED_UNTIL] = millis }
+    }
+
+    /** Mute mode, toggled by the Show's top button: alarms pause (urgent low still sounds) and the screen dims. */
+    val muted: Flow<Boolean> = store.data.map { it[MUTED] ?: false }.distinctUntilChanged()
+
+    suspend fun setMuted(on: Boolean) {
+        store.edit { it[MUTED] = on }
     }
 
     /** Saves all non-secret settings. Callers validate with [Settings.validationError] first. */
@@ -198,6 +214,11 @@ class SettingsRepository(context: Context) {
             it[INACTIVITY_DIM] = s.inactivityDimMinutes
             it[SCREEN_TIMEOUT] = s.screenTimeoutMinutes
             it[QUIET_HOURS_BLANK] = s.blankDuringQuietHours
+            it[AMBIENT_DIM] = s.ambientDim
+            it[DARK_SCREEN_OFF] = s.darkScreenOff
+            it[ALARM_HOURS_LIMITED] = s.alarmHoursLimited
+            it[ALARM_FROM_HOUR] = s.alarmFromHour
+            it[ALARM_TO_HOUR] = s.alarmToHour
             it[URGENT_LOW] = s.urgentLowMgDl
             it[LOW] = s.lowMgDl
             it[HIGH] = s.highMgDl
@@ -294,6 +315,11 @@ class SettingsRepository(context: Context) {
             inactivityDimMinutes = this[INACTIVITY_DIM]?.coerceIn(L.INACTIVITY_MINUTES) ?: d.inactivityDimMinutes,
             screenTimeoutMinutes = this[SCREEN_TIMEOUT]?.coerceIn(L.SCREEN_TIMEOUT_MINUTES) ?: d.screenTimeoutMinutes,
             blankDuringQuietHours = this[QUIET_HOURS_BLANK] ?: d.blankDuringQuietHours,
+            ambientDim = this[AMBIENT_DIM] ?: d.ambientDim,
+            darkScreenOff = this[DARK_SCREEN_OFF] ?: d.darkScreenOff,
+            alarmHoursLimited = this[ALARM_HOURS_LIMITED] ?: d.alarmHoursLimited,
+            alarmFromHour = this[ALARM_FROM_HOUR]?.coerceIn(L.HOURS) ?: d.alarmFromHour,
+            alarmToHour = this[ALARM_TO_HOUR]?.coerceIn(L.HOURS) ?: d.alarmToHour,
             urgentLowMgDl = this[URGENT_LOW] ?: d.urgentLowMgDl,
             lowMgDl = this[LOW] ?: d.lowMgDl,
             highMgDl = this[HIGH] ?: d.highMgDl,
@@ -317,6 +343,7 @@ class SettingsRepository(context: Context) {
         val ALARM_PHONE_BLUETOOTH = stringPreferencesKey("alarm_phone_bluetooth")
         val ALARM_PHONE_CHECK = intPreferencesKey("alarm_phone_check_minutes")
         val ALARMS_PAUSED_UNTIL = longPreferencesKey("alarms_paused_until")
+        val MUTED = booleanPreferencesKey("muted")
         val HA_TOKEN = stringPreferencesKey("ha_token_enc")
         val CLOCK_24H = booleanPreferencesKey("clock_24h")
         val CLOCK_SECONDS = booleanPreferencesKey("clock_seconds")
@@ -345,6 +372,11 @@ class SettingsRepository(context: Context) {
         val INACTIVITY_DIM = intPreferencesKey("inactivity_dim_minutes")
         val SCREEN_TIMEOUT = intPreferencesKey("screen_timeout_minutes")
         val QUIET_HOURS_BLANK = booleanPreferencesKey("blank_during_quiet_hours")
+        val AMBIENT_DIM = booleanPreferencesKey("ambient_dim")
+        val DARK_SCREEN_OFF = booleanPreferencesKey("dark_screen_off")
+        val ALARM_HOURS_LIMITED = booleanPreferencesKey("alarm_hours_limited")
+        val ALARM_FROM_HOUR = intPreferencesKey("alarm_from_hour")
+        val ALARM_TO_HOUR = intPreferencesKey("alarm_to_hour")
         val URGENT_LOW = intPreferencesKey("urgent_low_mgdl")
         val LOW = intPreferencesKey("low_mgdl")
         val HIGH = intPreferencesKey("high_mgdl")

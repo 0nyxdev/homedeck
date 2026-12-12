@@ -65,6 +65,10 @@ fun QuickPanel(
     pausedUntil: Long,
     nowMillis: Long,
     phoneAway: Boolean,
+    muteButton: Boolean,
+    /** "22:00–07:00" when alarm hours are limited, else null. */
+    alarmHours: String?,
+    inAlarmHours: Boolean,
     nightOn: Boolean,
     brightness: Int,
     onPause: (minutes: Int) -> Unit,
@@ -94,7 +98,7 @@ fun QuickPanel(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val dot = when {
                         !alarmsOn -> p.warn
-                        paused || phoneAway -> p.warn
+                        paused || phoneAway || muteButton || !inAlarmHours -> p.warn
                         else -> p.ok
                     }
                     Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
@@ -106,13 +110,18 @@ fun QuickPanel(
                     when {
                         !alarmsOn -> "Off"
                         paused -> "Paused until ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(pausedUntil))}"
+                        muteButton -> "Paused · mute button"
+                        !inAlarmHours -> "Quiet until ${alarmHours?.substringBefore('–')}"
                         phoneAway -> "Paused · phone away"
                         else -> "On"
                     },
                     fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = if (off) p.warn else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text("Urgent low always sounds", fontSize = 13.sp, color = p.muted)
+                Text(
+                    if (alarmHours != null) "Sounds $alarmHours · urgent low always" else "Urgent low always sounds",
+                    fontSize = 13.sp, color = p.muted,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (paused) {

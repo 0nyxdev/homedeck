@@ -165,5 +165,9 @@ const val PHONE_AWAY_AFTER_MILLIS = 20 * 60_000L
 fun alarmsActive(enabled: Boolean, phoneAway: Boolean, pausedUntilMillis: Long, nowMillis: Long): Boolean =
     enabled && !phoneAway && nowMillis >= pausedUntilMillis
 
+/** Whether [hour] falls in the alarm hours. Unlimited, or the same start and end hour, means all day; 22 to 7 wraps midnight. */
+fun inAlarmHours(limited: Boolean, hour: Int, fromHour: Int, toHour: Int): Boolean =
+    !limited || fromHour == toHour || com.homedeck.ui.isNightAt(hour, fromHour, toHour)
+
 fun phoneAway(configured: Boolean, lastSeenMillis: Long, nowMillis: Long): Boolean =
     configured && nowMillis - lastSeenMillis > PHONE_AWAY_AFTER_MILLIS

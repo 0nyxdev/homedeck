@@ -79,6 +79,8 @@ private val specs: List<Spec> = listOf(
     Spec("nightDimEndHour", "Display", "Quiet hours end", "choice", options = { _, _ -> hourOptions },
         get = { it.nightDimEndHour.toString() }, set = { s, v -> s.copy(nightDimEndHour = v.toInt()) }),
     bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
+    bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
+    bool("darkScreenOff", "Display", "Screen off in the dark (after 2 min)", { it.darkScreenOff }) { copy(darkScreenOff = it) },
     number("inactivityDimMinutes", "Display", "Dim when idle after (0 = off)", "min", { it.inactivityDimMinutes }) { copy(inactivityDimMinutes = it) },
     number("screenTimeoutMinutes", "Display", "Screen off when idle after (0 = off)", "min", { it.screenTimeoutMinutes }) { copy(screenTimeoutMinutes = it) },
     bool("clock24h", "Display", "24-hour clock", { it.clock24h }) { copy(clock24h = it) },
@@ -111,6 +113,11 @@ private val specs: List<Spec> = listOf(
     number("historyRetentionDays", "Glucose", "Keep history", "days", { it.historyRetentionDays }) { copy(historyRetentionDays = it) },
 
     bool("alarmEnabled", "Alarms", "Glucose alarms", { it.alarmEnabled }) { copy(alarmEnabled = it) },
+    bool("alarmHoursLimited", "Alarms", "Only sound at certain hours (urgent low always sounds)", { it.alarmHoursLimited }) { copy(alarmHoursLimited = it) },
+    Spec("alarmFromHour", "Alarms", "Alarms from", "choice", options = { _, _ -> hourOptions },
+        get = { it.alarmFromHour.toString() }, set = { s, v -> s.copy(alarmFromHour = v.toInt()) }),
+    Spec("alarmToHour", "Alarms", "Alarms until", "choice", options = { _, _ -> hourOptions },
+        get = { it.alarmToHour.toString() }, set = { s, v -> s.copy(alarmToHour = v.toInt()) }),
     Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
         options = { s, paired ->
             listOf(RemoteOption("", "Off (always alarm)")) +
@@ -151,6 +158,7 @@ private val exportKeys = setOf(
     "clockMediaControls", "showPageIndicators", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
+    "ambientDim", "darkScreenOff",
 )
 
 /** The exportable settings as typed JSON values. */
