@@ -148,7 +148,7 @@ pub fn defaults() -> Vec<Button> {
     let keys = |k: &str| Action::Hotkey { keys: k.into() };
     vec![
         b("lock", "Lock PC", 1, Action::Lock),
-        b("mic", "Microphone", 4, Action::MicMute),
+        b("mic", "Microphone", 0, Action::MicMute),
         b("desktop", "Show desktop", 0, keys("win+d")),
         b("snip", "Screenshot", 5, keys("win+shift+s")),
         b("taskmgr", "Task Manager", 3, keys("ctrl+shift+esc")),
