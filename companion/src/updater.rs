@@ -64,7 +64,9 @@ fn token() -> Option<String> {
 
 fn agent() -> ureq::Agent {
     // ureq drops the Authorization header when GitHub redirects a download to its storage host.
+    let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
     ureq::Agent::config_builder()
+        .tls_config(tls)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_body(Some(Duration::from_secs(60)))
         .build()
