@@ -55,6 +55,7 @@ class SettingsRulesTest {
         assertNotNull(Settings(alarmSnoozeMinutes = 0).validationError())
         assertNotNull(Settings(nightDimStartHour = 24).validationError())
         assertNotNull(Settings(dayBrightnessPercent = 0).validationError())
+        assertNotNull(Settings(mutedBrightnessPercent = 0).validationError())
         assertNotNull(Settings(hysteresisMgDl = 31).validationError())
     }
 

@@ -317,6 +317,7 @@ export component AppWindow inherits Window {
     in-out property <bool> autostart;
     in-out property <bool> close-to-tray: true;
     in-out property <bool> start-in-tray;
+    in-out property <bool> tray-glucose: true;
     callback pref-toggled(string, bool);
     in property <string> companion-version;
     in property <string> show-version;
@@ -1098,7 +1099,7 @@ export component AppWindow inherits Window {
                         SettingRow {
                             divider: true;
                             title: "Close to tray";
-                            description: root.close-to-tray ? "Closing the window keeps HomeDeck running, so the Echo Show stays connected. Right-click the tray icon to quit." : "Closing the window quits HomeDeck. The Echo Show loses its PC controls until you open it again.";
+                            description: root.close-to-tray ? "Closing keeps HomeDeck running in the tray. Right-click the tray icon to quit." : "Closing quits HomeDeck, and the Echo Show loses its PC controls.";
                             Switch {
                                 checked <=> root.close-to-tray;
                                 toggled => { root.pref-toggled("CloseToTray", self.checked); }
@@ -1107,10 +1108,19 @@ export component AppWindow inherits Window {
                         SettingRow {
                             divider: true;
                             title: "Start in tray";
-                            description: "Opening HomeDeck starts it in the tray without showing this window. Double-click the tray icon to open it.";
+                            description: "HomeDeck opens in the tray. Double-click the tray icon for this window.";
                             Switch {
                                 checked <=> root.start-in-tray;
                                 toggled => { root.pref-toggled("StartInTray", self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            divider: true;
+                            title: "Glucose in tray";
+                            description: root.tray-glucose ? "The tray icon shows the reading: red when low, orange when high." : "The tray icon stays the HomeDeck house.";
+                            Switch {
+                                checked <=> root.tray-glucose;
+                                toggled => { root.pref-toggled("TrayGlucose", self.checked); }
                             }
                         }
                     }
@@ -1139,7 +1149,7 @@ export component AppWindow inherits Window {
                         SettingRow {
                             divider: true;
                             title: "Pairing code";
-                            description: "Only needed to pair by hand. A new code disconnects the Echo Show until it is paired again.";
+                            description: "Only needed to pair by hand. A new code unpairs the Echo Show.";
                             PillButton { label: "Copy"; clicked => { root.copy-code(); } }
                             PillButton { label: "New code"; destructive: true; clicked => { root.reset-pairing(); } }
                         }

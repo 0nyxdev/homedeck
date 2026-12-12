@@ -118,6 +118,8 @@ data class Settings(
     val alarmWeekendToHour: Int = 9,
     /** How long a press of the top button mutes for; 0 means until it's pressed again. */
     val muteHours: Int = 0,
+    /** Mute mode dims the screen to at most this; 100 leaves the brightness alone. */
+    val mutedBrightnessPercent: Int = 10,
     val urgentLowMgDl: Int = 55,
     val lowMgDl: Int = 70,
     val highMgDl: Int = 250,
@@ -164,7 +166,8 @@ fun Settings.validationError(): String? = when {
     muteHours !in MUTE_HOUR_CHOICES -> "Mute length must be one of ${MUTE_HOUR_CHOICES.joinToString()} hours"
     nightBrightness !in SettingsLimits.PERCENT -> "Night brightness must be 0-100"
     webEnabled && webPort !in 1024..65535 -> "Web port must be 1024-65535"
-    dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
+    dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ||
+        mutedBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
         "Brightness must be 1-100"
     alarmVolumePercent !in SettingsLimits.PERCENT -> "Alarm volume must be 0-100"
     alarmSnoozeMinutes !in SettingsLimits.SNOOZE_MINUTES -> "Snooze must be 1-120 minutes"
@@ -248,6 +251,7 @@ class SettingsRepository(context: Context) {
             it[ALARM_FROM_HOUR] = s.alarmFromHour
             it[ALARM_TO_HOUR] = s.alarmToHour
             it[MUTE_HOURS] = s.muteHours
+            it[MUTED_BRIGHTNESS] = s.mutedBrightnessPercent
             it[ALARM_WEEKEND] = s.alarmWeekendSeparate
             it[ALARM_WEEKEND_FROM] = s.alarmWeekendFromHour
             it[ALARM_WEEKEND_TO] = s.alarmWeekendToHour
@@ -360,6 +364,7 @@ class SettingsRepository(context: Context) {
             alarmWeekendFromHour = this[ALARM_WEEKEND_FROM]?.coerceIn(L.HOURS) ?: d.alarmWeekendFromHour,
             alarmWeekendToHour = this[ALARM_WEEKEND_TO]?.coerceIn(L.HOURS) ?: d.alarmWeekendToHour,
             muteHours = this[MUTE_HOURS]?.takeIf { it in MUTE_HOUR_CHOICES } ?: d.muteHours,
+            mutedBrightnessPercent = this[MUTED_BRIGHTNESS]?.coerceIn(L.BRIGHTNESS) ?: d.mutedBrightnessPercent,
             urgentLowMgDl = this[URGENT_LOW] ?: d.urgentLowMgDl,
             lowMgDl = this[LOW] ?: d.lowMgDl,
             highMgDl = this[HIGH] ?: d.highMgDl,
@@ -385,6 +390,7 @@ class SettingsRepository(context: Context) {
         val ALARMS_PAUSED_UNTIL = longPreferencesKey("alarms_paused_until")
         val MUTED_UNTIL = longPreferencesKey("muted_until")
         val MUTE_HOURS = intPreferencesKey("mute_hours")
+        val MUTED_BRIGHTNESS = intPreferencesKey("muted_brightness")
         val HA_WEATHER = stringPreferencesKey("ha_weather_entity")
         val VOLUME_KEYS_PC = booleanPreferencesKey("volume_keys_pc")
         val ALARM_WEEKEND = booleanPreferencesKey("alarm_weekend_separate")

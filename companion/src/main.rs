@@ -62,6 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_autostart(autostart_enabled());
     ui.set_close_to_tray(pref("CloseToTray", true));
     ui.set_start_in_tray(pref("StartInTray", false));
+    ui.set_tray_glucose(pref("TrayGlucose", true));
     let weak = ui.as_weak();
     ui.on_pref_toggled(move |name, on| {
         if set_pref(&name, on).is_err() {
@@ -138,7 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (s.status.clone().filter(|_| connected), s.mute)
         };
         ui.set_st_known(st.is_some());
-        let reading = st.as_ref().filter(|s| !s.glucose.is_empty()).map(|s| (s.glucose.clone(), s.level.clone()));
+        let reading = st.as_ref().filter(|s| ui.get_tray_glucose() && !s.glucose.is_empty()).map(|s| (s.glucose.clone(), s.level.clone()));
         if let Some(s) = &st {
             ui.set_st_glucose(if s.glucose.is_empty() { "".into() } else { format!("{} {} {}", s.glucose, s.unit, s.trend).trim().into() });
             ui.set_st_level(s.level.clone().into());
@@ -173,7 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.set_toast("Echo Show connected.".into());
         }
         let text = match (&st, connected) {
-            (Some(s), _) if !s.glucose.is_empty() => format!("HomeDeck: {} {} {}{}", s.glucose, s.unit, s.trend, if s.muted { " · muted" } else { "" }),
+            (Some(s), _) if reading.is_some() => format!("HomeDeck: {} {} {}{}", s.glucose, s.unit, s.trend, if s.muted { " · muted" } else { "" }),
             (_, true) => "HomeDeck Companion: Echo Show connected".to_string(),
             _ => "HomeDeck Companion: Echo Show not connected".to_string(),
         };

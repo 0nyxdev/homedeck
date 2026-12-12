@@ -129,6 +129,7 @@ private val specs: List<Spec> = listOf(
         options = { _, _ -> MUTE_HOUR_CHOICES.map { RemoteOption(it.toString(), muteLengthLabel(it)) } },
         get = { it.muteHours.toString() },
         set = { s, v -> s.copy(muteHours = v.toIntOrNull()?.takeIf { it in MUTE_HOUR_CHOICES } ?: throw IllegalArgumentException("Unknown mute length")) }),
+    number("mutedBrightnessPercent", "Alarms", "Screen brightness while muted (100 = unchanged)", "%", { it.mutedBrightnessPercent }) { copy(mutedBrightnessPercent = it) },
     Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
         options = { s, paired ->
             listOf(RemoteOption("", "Off (always alarm)")) +

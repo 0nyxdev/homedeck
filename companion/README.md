@@ -18,7 +18,7 @@ target\release\homedeck-companion.exe
 
 Closing the window keeps it in the tray (turn off **Close to tray** to make closing quit). Double-click the tray icon, or launch it again, to bring the window to the front; only one copy runs at a time. **Start with Windows** launches it in the tray at sign-in, and **Start in tray** does the same for every launch.
 
-While the Show is connected, the **Echo Show** page shows its reading, alarm and mute state, screen brightness and room light, with a **Mute** / **Unmute** button. The tray icon shows the reading (red when low, orange when high), and the tooltip spells it out with the trend.
+While the Show is connected, the **Echo Show** page shows its reading, alarm and mute state, screen brightness and room light, with a **Mute** / **Unmute** button. The tray icon shows the reading (red when low, orange when high), and the tooltip spells it out with the trend. Turn off **Glucose in tray** in Settings to keep the reading off the PC.
 
 A **Mute microphone** button mutes the PC's default microphone; its tile on the Show turns red while it is muted.
 

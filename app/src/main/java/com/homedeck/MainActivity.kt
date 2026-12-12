@@ -270,7 +270,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         },
         if (settings.animationsEnabled) 1500 else 0,
     )
-    LaunchedEffect(off, night, dimmed, muted, scale, settings.nightBrightness, settings.dayBrightnessPercent) {
+    LaunchedEffect(off, night, dimmed, muted, scale, settings.nightBrightness, settings.dayBrightnessPercent, settings.mutedBrightnessPercent) {
         val window = (context as ComponentActivity).window
         val low = max(settings.nightBrightness, 1) / 100f
         val chosen = when {
@@ -280,7 +280,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         }
         val level = when {
             off -> 0f
-            muted -> minOf(chosen, MUTED_BRIGHTNESS)
+            muted -> minOf(chosen, settings.mutedBrightnessPercent / 100f)
             else -> chosen
         }.coerceAtLeast(if (off) 0f else 0.01f)
         window.attributes = window.attributes.apply { screenBrightness = level }
@@ -373,8 +373,6 @@ internal fun mutedUntilText(until: Long): String? =
 
 private const val DARK_SCREEN_OFF_MS = 2 * 60_000L
 
-/** Mute mode dims the screen to at most this. */
-private const val MUTED_BRIGHTNESS = 0.1f
 
 @Composable
 private fun Onboarding(app: HomeDeckApp, settings: Settings) {
