@@ -11,7 +11,7 @@ It has two parts:
 
 ## Download
 
-Releases are on the [releases page](https://github.com/MattSG/homedeck/releases). On a Windows PC, run `HomeDeckCompanionSetup-<version>.exe`. The companion then installs HomeDeck on the Echo Show and keeps both up to date.
+Releases are on the public, binaries-only [releases page](https://github.com/MattSG/homedeck-releases/releases). On a Windows PC, run `HomeDeckCompanionSetup-<version>.exe`. The companion then installs HomeDeck on the Echo Show and keeps both up to date.
 
 ## Documentation
 
@@ -36,17 +36,6 @@ Requires JDK 21. Android SDK path goes in `local.properties` (not committed).
 
 Release builds come only from GitHub Actions ([ci.yml](.github/workflows/ci.yml)). The APK is signed with the project's own key.
 
-## Code signing policy
-
-Windows releases (the companion exe and its installer) are signed.
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- Committers and reviewers: [MattSG](https://github.com/MattSG)
-- Approvers: [MattSG](https://github.com/MattSG)
-
-Every signed file is built by GitHub Actions from this repository, and each signing request is approved by hand.
-
 ## Privacy
 
 HomeDeck and the companion send nothing to the project or to any analytics service.
@@ -57,4 +46,6 @@ HomeDeck and the companion send nothing to the project or to any analytics servi
 
 ## Licence
 
-[GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only). You may use, study and change HomeDeck. If you share it or run a changed version for other people, including over a network, you must release your full source under the same licence.
+Copyright Matt Graham. All rights reserved. Private: no permission is given to use, copy, change or share this code.
+
+The companion uses [Slint](https://slint.dev) under its royalty-free licence, credited in the companion's Settings.

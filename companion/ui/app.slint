@@ -1,4 +1,4 @@
-import { Switch, LineEdit, ComboBox, ScrollView } from "std-widgets.slint";
+import { Switch, LineEdit, ComboBox, ScrollView, AboutSlint } from "std-widgets.slint";
 
 global Theme {
     out property <color> bg: #0b0b0c;
@@ -1209,6 +1209,18 @@ export component AppWindow inherits Window {
                             PillButton { label: "New code"; destructive: true; clicked => { root.reset-pairing(); } }
                         }
                     }
+                }
+            }
+
+            // Required by Slint's royalty-free licence.
+            if root.tab == 2: VerticalLayout {
+                spacing: 8px;
+                Rectangle { height: 8px; }
+                Caption { text: "ABOUT"; }
+                HorizontalLayout {
+                    alignment: start;
+                    vertical-stretch: 0;
+                    AboutSlint { width: 150px; vertical-stretch: 0; }
                 }
             }
 
