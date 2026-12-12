@@ -1,11 +1,6 @@
 package com.homedeck.media
 
 import java.io.IOException
-import java.security.MessageDigest
-import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -112,24 +107,8 @@ internal enum class PcMediaAction(val path: String) {
 
 internal class PcClient(private val pairing: PcPairing) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val trust = object : X509TrustManager {
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
-            throw CertificateException("Client certificates are not supported")
-        }
-
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            val certificate = chain.firstOrNull() ?: throw CertificateException("Missing PC certificate")
-            certificate.checkValidity()
-            val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
-                .joinToString("") { "%02x".format(it) }
-            if (fingerprint != pairing.fingerprint) throw CertificateException("PC certificate changed")
-        }
-    }
     private val http = OkHttpClient.Builder()
-        .sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
-        // The pinned certificate is the check; the address in it goes stale when DHCP moves the PC.
-        .hostnameVerifier { _, _ -> true }
+        .pinnedTo(PinningTrustManager(pairing.fingerprint))
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .callTimeout(4, TimeUnit.SECONDS)

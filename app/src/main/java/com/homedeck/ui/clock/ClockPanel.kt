@@ -127,7 +127,7 @@ fun ClockPanel(
                 Text(text = " " + monitoringIssue.title, color = p.warn, fontSize = 20.sp)
             }
         } else if (settings.clockShowGlucose) {
-            GlucoseIndicator(settings, glucose, nowMs, onGlucoseTap, Modifier.align(Alignment.BottomEnd))
+            GlucoseIndicator(settings, glucose, nowMs, onGlucoseTap, modifier = Modifier.align(Alignment.BottomEnd))
         }
     }
 }
@@ -138,7 +138,7 @@ private fun GlucoseIndicator(
     glucose: GlucoseState,
     nowMs: Long,
     onTap: () -> Unit,
-    placement: Modifier,
+    modifier: Modifier,
 ) {
     val p = LocalPalette.current
     val latest = glucose.latest
@@ -150,7 +150,7 @@ private fun GlucoseIndicator(
         null -> p.muted
     }
     Row(
-        modifier = placement
+        modifier = modifier
             .padding(16.dp)
             .clickable(onClick = onTap),
         verticalAlignment = Alignment.CenterVertically,

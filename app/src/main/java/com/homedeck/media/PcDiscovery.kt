@@ -1,12 +1,7 @@
 package com.homedeck.media
 
 import java.io.IOException
-import java.security.MessageDigest
-import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -38,35 +33,14 @@ internal data class FoundPc(val ip: String, val name: String, val fingerprint: S
 internal object PcDiscovery {
     private const val PORT = 8765
 
-    /**
-     * Records the certificate the PC presents, during the handshake (OkHttp hides untrusted chains afterwards).
-     * With [expect] set it accepts only that certificate, as a paired connection does.
-     */
-    private class Capture(private val expect: String? = null) : X509TrustManager {
-        @Volatile var seen: String? = null
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
-            throw CertificateException("Client certificates are not supported")
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            val cert = chain.firstOrNull() ?: throw CertificateException("Missing PC certificate")
-            val fingerprint = MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }
-            if (expect != null && fingerprint != expect) throw CertificateException("PC certificate changed")
-            seen = fingerprint
-        }
-    }
-
     private val base = OkHttpClient.Builder()
-        .hostnameVerifier { _, _ -> true }
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .connectTimeout(700, TimeUnit.MILLISECONDS)
         .callTimeout(3, TimeUnit.SECONDS)
         .build()
 
-    // Its own TLS context, so no pooled connection or resumed session skips the certificate check.
-    private fun client(trust: Capture) = base.newBuilder()
-        .sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
-        .build()
+    private fun client(trust: PinningTrustManager) = base.newBuilder().pinnedTo(trust).build()
 
     private val ipv4 = Regex("""(\d{1,3}\.){3}\d{1,3}""")
 
@@ -104,7 +78,7 @@ internal object PcDiscovery {
     }
 
     private fun hello(host: String): FoundPc? = runCatching {
-        val trust = Capture()
+        val trust = PinningTrustManager()
         client(trust).newCall(Request.Builder().url("https://$host:$PORT/v1/hello").build()).execute().use { r ->
             val body = r.json() ?: return null
             if (body["app"]?.jsonPrimitive?.content != "homedeck-companion") return null
@@ -114,7 +88,7 @@ internal object PcDiscovery {
 
     /** Asks [pc] to pair and waits up to two minutes for Allow. Returns the pairing code to save. */
     suspend fun pair(pc: FoundPc, device: String): String = withContext(Dispatchers.IO) {
-        val http = client(Capture(expect = pc.fingerprint))
+        val http = client(PinningTrustManager(expect = pc.fingerprint))
         val url = "https://${pc.ip}:$PORT/v1/pair"
         val ask = Request.Builder().url(url)
             .post(Json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("device" to kotlinx.serialization.json.JsonPrimitive(device))))

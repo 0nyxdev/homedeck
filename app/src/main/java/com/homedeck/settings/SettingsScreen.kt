@@ -156,11 +156,11 @@ fun SettingsScreen(
     onClearCredentials: () -> Unit,
     onBack: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    modifier: Modifier = Modifier,
     /** Export/import controls, shown under Configuration. */
     configuration: @Composable () -> Unit = {},
     /** PC companion pairing controls, shown under Connections. */
     pcSettings: @Composable () -> Unit = {},
-    modifier: Modifier = Modifier,
     onTestAlarm: (() -> Unit)? = null,
     /** Reports a connection-test result message. The caller performs the fetch. */
     onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
@@ -844,8 +844,8 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
 @Composable
 internal fun BigButton(
     text: String,
-    enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Button(

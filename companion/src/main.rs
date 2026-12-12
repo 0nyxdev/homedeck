@@ -912,11 +912,14 @@ fn update_controls(ui: &AppWindow, shared: &server::Shared) {
 }
 
 /// `--snapshot DIR`: renders each tab (and the button editor) to PNGs, then exits.
+/// A named state of the window for `--snapshot`: sets it up, then the window is captured.
+type SnapshotStep = (&'static str, Box<dyn Fn(&AppWindow)>);
+
 fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(dir)?;
     ui.window().set_size(slint::LogicalSize::new(840.0, 640.0));
     ui.show()?;
-    let steps: Vec<(&str, Box<dyn Fn(&AppWindow)>)> = vec![
+    let steps: Vec<SnapshotStep> = vec![
         ("setup", Box::new(|ui: &AppWindow| {
             ui.set_pair_open(true);
             ui.set_pair_state(3);

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Manifest label is still a literal "HomeDeck"; this resource is for future use. -->
-    <string name="app_name" tools:ignore="UnusedResources">HomeDeck</string>
+<resources>
+    <string name="app_name">HomeDeck</string>
+    <string name="widget_open">Open HomeDeck</string>
 </resources>

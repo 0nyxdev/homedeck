@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -349,7 +350,7 @@ private fun WindowTabs(selected: Int, onSelect: (Int) -> Unit) {
     ) {
         Box(
             Modifier
-                .offset(x = offset)
+                .offset { IntOffset(offset.roundToPx(), 0) }
                 .size(segment, 48.dp)
                 .clip(RoundedCornerShape(50))
                 .background(p.text.copy(alpha = 0.14f)),
@@ -585,7 +586,7 @@ private fun GlucoseChart(
     // Line draws in left-to-right when the range changes. Not on first show: the pager composes this
     // page off screen, where the animation would be unseen and cost the GPU most of a second.
     val reveal = remember { Animatable(1f) }
-    var shownHours by remember { mutableStateOf(windowHours) }
+    var shownHours by remember { mutableIntStateOf(windowHours) }
     LaunchedEffect(windowHours) {
         if (windowHours == shownHours) return@LaunchedEffect
         shownHours = windowHours

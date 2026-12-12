@@ -169,7 +169,7 @@ pub fn cleanup_old() {
 fn adb() -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
         .iter()
-        .filter_map(|k| std::env::var_os(k))
+        .filter_map(std::env::var_os)
         .map(|p| PathBuf::from(p).join("platform-tools").join("adb.exe"))
         .collect();
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
