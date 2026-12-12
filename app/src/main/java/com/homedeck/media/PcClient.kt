@@ -1,6 +1,6 @@
 package com.homedeck.media
 
-import java.io.IOException
+import com.homedeck.settings.RemoteField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -11,6 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** The PC answered, but refused or failed the request. Unlike a connection failure, it says the PC is there. */
@@ -88,7 +89,7 @@ internal data class ShowStatus(
 /** What the Show posts to the companion: its editable settings, and how the last edits went. */
 @Serializable
 internal data class SettingsReport(
-    val fields: List<com.homedeck.settings.RemoteField>,
+    val fields: List<RemoteField>,
     val applied: Long = 0,
     val error: String? = null,
     val status: ShowStatus? = null,
@@ -142,9 +143,7 @@ internal class PcClient(private val pairing: PcPairing) {
     private suspend inline fun <reified T> getJson(request: Request): T = withContext(Dispatchers.IO) {
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw PcRefused("PC did not accept the request")
-            val body = response.peekBody(65_537).string()
-            if (body.length > 65_536) throw IOException("PC response is too large")
-            json.decodeFromString<T>(body)
+            json.decodeFromString<T>(response.body.readCapped(65_536, "PC response").decodeToString())
         }
     }
 
@@ -159,13 +158,17 @@ internal class PcClient(private val pairing: PcPairing) {
         http.newCall(request).execute().use { response ->
             if (response.code == 404) return@use null
             if (!response.isSuccessful) throw PcRefused("PC did not accept the request")
-            val body = response.body
-            if (body.contentLength() > 4_000_000) throw IOException("Artwork is too large")
-            val source = body.source()
-            source.request(4_000_001)
-            if (source.buffer.size > 4_000_000) throw IOException("Artwork is too large")
-            source.buffer.readByteArray()
+            response.body.readCapped(4_000_000, "Picture")
         }
+    }
+
+    /** The whole body, refused before it is read in full if it is bigger than [limit] bytes. */
+    private fun okhttp3.ResponseBody.readCapped(limit: Long, what: String): ByteArray {
+        if (contentLength() > limit) throw IOException("$what is too large")
+        val source = source()
+        source.request(limit + 1)
+        if (source.buffer.size > limit) throw IOException("$what is too large")
+        return source.buffer.readByteArray()
     }
 
     suspend fun send(action: PcMediaAction) = withContext(Dispatchers.IO) {

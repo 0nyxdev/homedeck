@@ -5,18 +5,18 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
-import androidx.core.content.IntentCompat
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
-import java.util.UUID
+import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 
 // API 30 (the Echo Show) grants BLUETOOTH at install; API 31+ needs BLUETOOTH_CONNECT granted in app settings.
 private fun allowed(context: Context) = Build.VERSION.SDK_INT < 31 ||

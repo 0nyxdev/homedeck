@@ -4,10 +4,10 @@ import com.homedeck.alarm.AlarmEvaluator
 import com.homedeck.alarm.AlarmSettings
 import com.homedeck.alarm.AlarmState
 import com.homedeck.alarm.AlarmType
-import com.homedeck.alarm.GlucoseReading as AlarmReading
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.homedeck.alarm.GlucoseReading as AlarmReading
 
 class MonitoringIssueTest {
     private val now = 1_800_000_000_000L

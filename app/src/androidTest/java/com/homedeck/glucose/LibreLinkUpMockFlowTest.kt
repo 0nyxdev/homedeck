@@ -13,7 +13,6 @@ import com.homedeck.diagnostics.MonitoringAudit
 import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
-import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -23,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class LibreLinkUpMockFlowTest {

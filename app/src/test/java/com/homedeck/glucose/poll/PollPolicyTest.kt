@@ -16,6 +16,15 @@ class PollPolicyTest {
     }
 
     @Test
+    fun rateLimitWaitIsNeverATightLoopNorEndless() {
+        // "Retry-After: 0" still backs off; a sane value wins; a huge one is capped (and can't overflow).
+        assertTrue(GlucosePollService.rateLimitWaitMs(0, 1) >= 12_000L)
+        assertEquals(600_000L, GlucosePollService.rateLimitWaitMs(600, 1))
+        assertEquals(3_600_000L, GlucosePollService.rateLimitWaitMs(Long.MAX_VALUE, 1))
+        assertTrue(GlucosePollService.rateLimitWaitMs(null, 1) >= 12_000L)
+    }
+
+    @Test
     fun backoffJitterIsWithinTwentyPercent() {
         assertEquals(12_000L, GlucosePollService.backoffMs(1, jitter = 0.8))
         assertEquals(18_000L, GlucosePollService.backoffMs(1, jitter = 1.2))

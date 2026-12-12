@@ -1,0 +1,113 @@
+package com.homedeck.media
+
+import android.os.SystemClock
+import com.homedeck.HomeDeckApp
+import com.homedeck.alarm.pairedDevices
+import com.homedeck.mutedUntilText
+import com.homedeck.settings.alarmsQuietUntil
+import com.homedeck.settings.applyRemoteEdits
+import com.homedeck.settings.remoteFields
+import com.homedeck.ui.formatGlucose
+import com.homedeck.ui.trendArrow
+import com.homedeck.ui.unitLabel
+import com.homedeck.web.localIpv4
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+import kotlin.math.roundToInt
+
+private const val SETTINGS_SYNC_MS = 2_000L
+private const val PC_SEARCH_MIN_MS = 60_000L
+private const val PC_SEARCH_MAX_MS = 15 * 60_000L
+
+/**
+ * While a PC companion is paired, reports the editable settings to it every few seconds and applies
+ * any edits made there. The Show calls out, so the PC never needs a route into the device's network.
+ */
+internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
+    scope.launch {
+        settingsRepo.pcPairing.distinctUntilChanged().collectLatest { code ->
+            val client = PcClient(code?.let(PcPairing::parse) ?: return@collectLatest)
+            var applied = 0L
+            var error: String? = null
+            var failures = 0
+            var searchGap = PC_SEARCH_MIN_MS
+            var nextSearch = 0L
+            while (true) {
+                var unreachable = false
+                val reply = try {
+                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings))
+                    client.syncSettings(SettingsReport(fields, applied, error, showStatus()))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    unreachable = isUnreachable(e)
+                    null
+                }
+                // Only a PC that can't be reached at all is searched for; one that answers with an error is there.
+                if (!unreachable) {
+                    failures = 0
+                    searchGap = PC_SEARCH_MIN_MS
+                } else if (++failures >= 3 && SystemClock.elapsedRealtime() >= nextSearch) {
+                    // Gone quiet: DHCP may have moved the PC. Look for its certificate elsewhere, backing off
+                    // while it stays away (switched off overnight, say). Saving the new address restarts this loop.
+                    PcDiscovery.relocate(code, localIpv4(this@syncCompanionSettings))?.let {
+                        settingsRepo.setPcPairing(it)
+                        return@collectLatest
+                    }
+                    nextSearch = SystemClock.elapsedRealtime() + searchGap
+                    searchGap = (searchGap * 2).coerceAtMost(PC_SEARCH_MAX_MS)
+                }
+                // The companion keeps asking until the status it gets back matches.
+                reply?.mute?.let { if (it != muteButton.value) setMute(it) }
+                if (reply != null && reply.id != 0L && reply.id != applied) {
+                    val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
+                    result.getOrNull()?.let { settingsRepo.save(it) }
+                    applied = reply.id
+                    error = result.exceptionOrNull()?.message ?: ""
+                    continue // report the outcome straight away
+                }
+                delay(SETTINGS_SYNC_MS)
+            }
+        }
+    }
+}
+
+/** What the Show is doing, for the companion's status card and tray icon. */
+private suspend fun HomeDeckApp.showStatus(): ShowStatus {
+    val s = settingsRepo.settings.first()
+    val now = System.currentTimeMillis()
+    val g = glucose.state.value
+    val r = g.latest?.takeUnless { g.isStale(now) }
+    val until = mutedUntil.value
+    val paused = settingsRepo.alarmsPausedUntil.first()
+    val alarms = when {
+        !s.alarmEnabled -> "Alarms off"
+        until > now -> "Alarms paused · urgent low still sounds"
+        paused > now -> "Paused until ${mutedUntilText(paused)} · urgent low still sounds"
+        phoneAway.value -> "Phone away · urgent low still sounds"
+        else -> s.alarmsQuietUntil(LocalDateTime.now())?.let { "Quiet until $it · urgent low still sounds" } ?: "Alarms on"
+    }
+    return ShowStatus(
+        glucose = r?.let { formatGlucose(it.mgdl, s.units) } ?: "",
+        unit = unitLabel(s.units),
+        trend = r?.let { trendArrow(it.trend) } ?: "",
+        level = when {
+            r == null -> "stale"
+            r.mgdl < s.urgentLowMgDl -> "urgent"
+            r.mgdl < s.lowMgDl -> "low"
+            r.mgdl > s.highMgDl -> "high"
+            else -> "ok"
+        },
+        muted = until > now,
+        mute = if (until <= now) "" else mutedUntilText(until)?.let { "Muted until $it" } ?: "Muted",
+        alarms = alarms,
+        brightness = if (screenBrightness < 0) -1 else (screenBrightness * 100).roundToInt(),
+        lux = roomLux.value,
+    )
+}

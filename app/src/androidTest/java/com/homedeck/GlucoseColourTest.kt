@@ -1,5 +1,6 @@
 package com.homedeck
 
+import android.os.SystemClock
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -7,7 +8,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import android.os.SystemClock
 import com.homedeck.deck.DeckButton
 import com.homedeck.glucose.GlucoseReading
 import com.homedeck.glucose.Trend
@@ -16,12 +16,12 @@ import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.ThemeMode
 import com.homedeck.ui.DayPalette
-import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class GlucoseColourTest {

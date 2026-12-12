@@ -1,0 +1,122 @@
+//! Update checks and installs for the companion and the Echo Show.
+
+use crate::{on_ui, server, updater, AppWindow};
+use slint::ComponentHandle;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The Settings tab's update rows. Checks at start and every 6 hours; installs only on request.
+pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
+    let release: Arc<Mutex<Option<updater::Release>>> = Arc::new(Mutex::new(None));
+    let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    // Runs `job` off the UI thread with the update rows locked, then shows its message.
+    let start = {
+        let (weak, busy) = (ui.as_weak(), busy.clone());
+        move |job: Box<dyn FnOnce() -> String + Send>| {
+            if busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            on_ui(&weak, |ui| ui.set_updating(true));
+            let (weak, busy) = (weak.clone(), busy.clone());
+            std::thread::spawn(move || {
+                let message = job();
+                busy.store(false, std::sync::atomic::Ordering::SeqCst);
+                on_ui(&weak, move |ui| {
+                    ui.set_updating(false);
+                    ui.set_update_status(message.into());
+                });
+            });
+        }
+    };
+    let start = Rc::new(start);
+
+    let check = {
+        let (start, weak, release, show_ip) = (start.clone(), ui.as_weak(), release.clone(), shared.show_ip.clone());
+        Rc::new(move || {
+            let (weak, release, show_ip) = (weak.clone(), release.clone(), show_ip.clone());
+            start(Box::new(move || {
+                let latest = updater::latest();
+                let show = show_ip.lock().unwrap().map(updater::show_version);
+                let (latest_text, companion_update, mut message) = match &latest {
+                    Ok(r) => (r.version.clone(), updater::newer(&r.version, updater::VERSION) && r.exe.is_some(), String::new()),
+                    Err(e) => ("Unknown".to_string(), false, e.clone()),
+                };
+                let (show_text, show_update) = match (&show, &latest) {
+                    (None, _) => (String::new(), false),
+                    (Some(Ok(v)), Ok(r)) => (v.clone(), updater::newer(&r.version, v) && r.apk.is_some()),
+                    (Some(Ok(v)), Err(_)) => (v.clone(), false),
+                    (Some(Err(e)), _) => {
+                        message = e.clone();
+                        (String::new(), false)
+                    }
+                };
+                *release.lock().unwrap() = latest.ok();
+                if message.is_empty() {
+                    message = if companion_update || show_update { "An update is ready." } else { "Everything is up to date." }.into();
+                }
+                on_ui(&weak, move |ui| {
+                    ui.set_latest_version(latest_text.into());
+                    ui.set_show_version(show_text.into());
+                    ui.set_companion_update(companion_update);
+                    ui.set_show_update(show_update);
+                });
+                message
+            }));
+        })
+    };
+    let c = check.clone();
+    ui.on_check_updates(move || c());
+
+    let (start2, weak, rel) = (start.clone(), ui.as_weak(), release.clone());
+    ui.on_update_companion(move || {
+        let Some(r) = rel.lock().unwrap().clone() else { return };
+        let weak = weak.clone();
+        start2(Box::new(move || match updater::replace_self(&r) {
+            Ok(exe) => {
+                // Restart into the new version; it waits for this process to free the port.
+                let _ = std::process::Command::new(exe).arg("--updated").spawn();
+                on_ui(&weak, |_| {
+                    let _ = slint::quit_event_loop();
+                });
+                format!("Updated to {}. Restarting…", r.version)
+            }
+            Err(e) => format!("Companion update failed: {e}"),
+        }));
+    });
+
+    let (start3, rel, show_ip) = (start.clone(), release.clone(), shared.show_ip.clone());
+    let weak = ui.as_weak();
+    ui.on_update_show(move || {
+        let (Some(r), Some(ip)) = (rel.lock().unwrap().clone(), *show_ip.lock().unwrap()) else { return };
+        let weak = weak.clone();
+        start3(Box::new(move || match updater::install_on_show(ip, &r) {
+            Ok(()) => {
+                on_ui(&weak, |ui| {
+                    ui.set_show_update(false);
+                    ui.set_show_version("".into());
+                });
+                format!("Echo Show updated to {}.", r.version)
+            }
+            Err(e) => format!("Echo Show update failed: {e}"),
+        }));
+    });
+
+    // First check shortly after start (the Show has usually connected by then), then every 6 h.
+    let first = Instant::now();
+    let timer = slint::Timer::default();
+    let c = check.clone();
+    let mut last: Option<Instant> = None;
+    timer.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
+        let due = match last {
+            None => first.elapsed() > Duration::from_secs(10),
+            Some(t) => t.elapsed() > Duration::from_secs(6 * 3600),
+        };
+        if due {
+            last = Some(Instant::now());
+            c();
+        }
+    });
+    std::mem::forget(timer); // lives for the whole run
+}

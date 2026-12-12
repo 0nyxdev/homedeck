@@ -2,58 +2,52 @@ package com.homedeck
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import java.text.DateFormat
-import java.util.Date
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
-import androidx.compose.ui.unit.sp
-import com.homedeck.device.nextDark
-import com.homedeck.device.roomScale
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.runtime.rememberUpdatedState
-import android.view.KeyEvent
-import androidx.compose.runtime.DisposableEffect
-import com.homedeck.media.PcMediaAction
-import androidx.compose.runtime.IntState
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.pager.PagerState
-import com.homedeck.ui.quick.QuickPanel
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,49 +56,48 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.homedeck.settings.inQuietHours
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.border
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import android.widget.Toast
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
-import com.homedeck.diagnostics.DiagnosticsScreen
-import com.homedeck.settings.ConfigIOSection
+import com.homedeck.device.nextDark
+import com.homedeck.device.roomScale
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.media.ClockPcMedia
+import com.homedeck.media.PcMediaAction
 import com.homedeck.media.PcPage
-import com.homedeck.media.PcSettings
 import com.homedeck.media.rememberPcMedia
+import com.homedeck.settings.NightStyle
 import com.homedeck.settings.OnboardingScreen
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
-import com.homedeck.settings.alarmHoursText
-import com.homedeck.settings.alarmsQuietUntil
-import com.homedeck.settings.SettingsScreen
-import com.homedeck.settings.ThemeMode
+import com.homedeck.settings.inQuietHours
 import com.homedeck.ui.DayPalette
+import com.homedeck.ui.DimNightPalette
+import com.homedeck.ui.InterTypography
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
 import com.homedeck.ui.Palette
 import com.homedeck.ui.clock.ClockPanel
 import com.homedeck.ui.glucose.GlucosePanel
 import com.homedeck.ui.rememberAnimatedPalette
-import com.homedeck.ui.resolveNight
-import com.homedeck.ui.isNightAt
-import com.homedeck.ui.localHour
 import com.homedeck.ui.rememberNowMillis
+import com.homedeck.ui.resolveNight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.Date
 import kotlin.math.max
 
 private const val PAGE_PC = 0
@@ -112,7 +105,7 @@ private const val PAGE_CLOCK = 1
 private const val PAGE_GLUCOSE = 2
 private const val PAGE_QUICK = 3
 private const val PAGE_COUNT = 4
-private const val MINUTE_MS = 60_000L
+internal const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,7 +136,7 @@ class MainActivity : ComponentActivity() {
     // Android pauses the clock as the screen goes off, just before the screen-off broadcast: allow a moment.
     override fun onPause() {
         super.onPause()
-        showingUntil = android.os.SystemClock.elapsedRealtime() + 2_000L
+        showingUntil = SystemClock.elapsedRealtime() + 2_000L
     }
 
     // Both the press and its release are taken, so the Show's own volume panel never appears.
@@ -183,7 +176,7 @@ class MainActivity : ComponentActivity() {
         var pcVolume: ((up: Boolean, press: Boolean) -> Boolean)? = null
 
         /** Whether the clock is in front, or was until a moment ago. */
-        fun showingRecently() = android.os.SystemClock.elapsedRealtime() <= showingUntil
+        fun showingRecently() = SystemClock.elapsedRealtime() <= showingUntil
     }
 }
 
@@ -201,7 +194,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val glucose by app.glucose.state.collectAsState()
     // The hour, not the minute, so this whole tree recomposes once an hour rather than every minute.
     val now = rememberNowMillis()
-    val hour by remember { derivedStateOf { localTime(now.value).truncatedTo(java.time.temporal.ChronoUnit.HOURS) } }
+    val hour by remember { derivedStateOf { localTime(now.value).truncatedTo(ChronoUnit.HOURS) } }
     val quiet = settings.inQuietHours(hour)
 
     // Any touch counts as activity: it restarts the inactivity dim timer and the idle return on the pager.
@@ -251,7 +244,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         if (dark) {
             snapshotFlow { touches.intValue }.collectLatest {
                 darkBlanked = false
-                delay(settings.darkScreenOffMinutes * 60_000L)
+                delay(settings.darkScreenOffMinutes * MINUTE_MS)
                 darkBlanked = true
             }
         }
@@ -266,8 +259,8 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val palette: Palette = rememberAnimatedPalette(
         when {
             !night -> DayPalette
-            settings.nightStyle == com.homedeck.settings.NightStyle.RED -> NightPalette
-            else -> com.homedeck.ui.DimNightPalette
+            settings.nightStyle == NightStyle.RED -> NightPalette
+            else -> DimNightPalette
         },
         if (settings.animationsEnabled) 1500 else 0,
     )
@@ -290,7 +283,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     }
 
     MaterialTheme(
-        typography = com.homedeck.ui.InterTypography,
+        typography = InterTypography,
         colorScheme = darkColorScheme(
             background = palette.background,
             surface = palette.background,
@@ -365,14 +358,11 @@ private fun MutedLabel(modifier: Modifier, until: String?, onUnmute: () -> Unit)
     }
 }
 
-private fun localTime(millis: Long): java.time.LocalDateTime =
-    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+internal fun localTime(millis: Long): LocalDateTime = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime()
 
 /** "07:00" for a timed mute, null for one that lasts until the button is pressed again. */
 internal fun mutedUntilText(until: Long): String? =
     if (until <= 0L || until == Long.MAX_VALUE) null else DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until))
-
-
 
 @Composable
 private fun Onboarding(app: HomeDeckApp, settings: Settings) {
@@ -510,78 +500,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         if (settings.showPageIndicators) PageDots(pagerState, Modifier.align(Alignment.BottomCenter), ::goTo)
 
         if (settingsOpen) {
-            val context = LocalContext.current
-            val deckButtons by app.deckRepo.buttons.collectAsState(emptyList())
-            var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
-            Box(modifier = Modifier.fillMaxSize().background(p.background)) {
-                if (diagnosticsOpen) {
-                    DiagnosticsScreen(
-                        glucose = glucose,
-                        poll = GlucosePollService.health.collectAsState().value,
-                        alarm = AlarmController.status.collectAsState().value,
-                        processStartMillis = app.processStartMillis,
-                        onBack = { diagnosticsOpen = false },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    SettingsScreen(
-                        settings = settings,
-                        onSave = { s ->
-                            scope.launch {
-                                app.settingsRepo.save(s)
-                                // A different person needs a fresh session to resolve the new connection.
-                                if (s.lluPatientId != settings.lluPatientId) app.glucose.forgetSession()
-                            }
-                        },
-                        onSaveLluCredentials = { email, password ->
-                            scope.launch {
-                                app.settingsRepo.setLluCredentials(email, password)
-                                app.glucose.forgetSession()
-                                GlucosePollService.start(context)
-                            }
-                        },
-                        onSaveHaToken = { token -> scope.launch { app.settingsRepo.setHaToken(token) } },
-                        onClearCredentials = {
-                            scope.launch {
-                                app.settingsRepo.clearCredentials()
-                                app.glucose.forgetSession()
-                                GlucosePollService.stop(context)
-                            }
-                        },
-                        onTestAlarm = { AlarmController.test(AlarmType.LOW) },
-                        onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
-                        onClearHistory = { scope.launch { app.glucose.deleteAll() } },
-                        roomLux = app.roomLux.collectAsState().value,
-                        phoneStatus = run {
-                            val away by app.phoneAway.collectAsState()
-                            val seen by app.phoneLastSeen.collectAsState()
-                            val mins = ((System.currentTimeMillis() - seen) / 60_000).coerceAtLeast(0)
-                            when {
-                                away -> "Away · alarms paused except urgent low"
-                                mins == 0L -> "Seen just now"
-                                else -> "Seen $mins min ago"
-                            }
-                        },
-                        onBack = { settingsOpen = false },
-                        onOpenDiagnostics = { diagnosticsOpen = true },
-                        pcSettings = { PcSettings(pcPairing, app.settingsRepo::setPcPairing) },
-                        configuration = {
-                            ConfigIOSection(
-                                settings = settings,
-                                deckButtons = deckButtons,
-                                onImport = { c ->
-                                    scope.launch {
-                                        app.settingsRepo.save(c.settings)
-                                        app.deckRepo.save(c.deckButtons)
-                                    }
-                                },
-                                onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
-                            )
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+            SettingsOverlay(app, settings, glucose, pcPairing, onClose = { settingsOpen = false })
         }
     }
 }
@@ -597,43 +516,4 @@ internal fun pageTag(page: Int): String = when (page) {
 private fun pageOf(panel: Panel): Int = when (panel) {
     Panel.CLOCK -> PAGE_CLOCK
     Panel.GLUCOSE -> PAGE_GLUCOSE
-}
-
-/** Quick actions: alarm pause, toggles, screen off and brightness. Brightness edits the night or day level, whichever is showing. */
-@Composable
-private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> Unit, onSettings: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val now by rememberNowMillis(15_000L)
-    val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
-    val away by app.phoneAway.collectAsState()
-    val mutedUntil by app.mutedUntil.collectAsState()
-    val night = resolveNight(settings.themeMode, settings.inQuietHours(localTime(now)))
-    // Settings are read fresh before each save so a toggle never writes back a stale copy.
-    fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
-    QuickPanel(
-        alarmsOn = settings.alarmEnabled,
-        pausedUntil = pausedUntil,
-        nowMillis = now,
-        phoneAway = away,
-        muteButton = mutedUntil > 0L,
-        mutedUntil = mutedUntilText(mutedUntil),
-        alarmHours = settings.alarmHoursText(localTime(now)),
-        quietUntil = settings.alarmsQuietUntil(localTime(now)),
-        nightOn = settings.themeMode == ThemeMode.NIGHT,
-        brightness = if (night) max(settings.nightBrightness, 1) else settings.dayBrightnessPercent,
-        onPause = { m -> scope.launch { app.settingsRepo.pauseAlarmsUntil(System.currentTimeMillis() + m * MINUTE_MS) } },
-        onResume = { scope.launch { app.settingsRepo.pauseAlarmsUntil(0L) } },
-        onAlarmsOn = { on -> update { it.copy(alarmEnabled = on) } },
-        onNight = { on -> update { it.copy(themeMode = if (on) ThemeMode.NIGHT else ThemeMode.AUTO) } },
-        onScreenOff = onScreenOff,
-        onSettings = onSettings,
-        onBrightnessPreview = { pct ->
-            val window = (context as ComponentActivity).window
-            window.attributes = window.attributes.apply { screenBrightness = pct / 100f }
-            (context as? MainActivity)?.hideBars()
-        },
-        onBrightness = { pct -> update { if (night) it.copy(nightBrightness = pct) else it.copy(dayBrightnessPercent = pct) } },
-        modifier = Modifier.fillMaxSize(),
-    )
 }

@@ -2,10 +2,10 @@ package com.homedeck.diagnostics
 
 import android.app.ActivityManager
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.ClipboardManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -30,16 +30,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalWindowInfo
-import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.homedeck.alarm.AlarmController
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.PollHealth
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /** Device facts read from Android APIs. Pre-formatted so [diagnosticRows] stays pure. */
 data class DeviceFacts(

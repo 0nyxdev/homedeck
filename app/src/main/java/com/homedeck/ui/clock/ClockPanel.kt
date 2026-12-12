@@ -30,9 +30,9 @@ import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.settings.Settings
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.glucose.GlucoseBand
 import com.homedeck.ui.glucose.bandOf
-import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.trendArrow
 import java.time.format.DateTimeFormatter

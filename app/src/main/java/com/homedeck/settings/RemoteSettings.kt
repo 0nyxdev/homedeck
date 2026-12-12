@@ -1,12 +1,12 @@
 package com.homedeck.settings
 
+import com.homedeck.web.newAccessCode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
-import com.homedeck.web.newAccessCode
 
 /**
  * The settings the PC companion can edit, described once here so the companion renders them
@@ -68,16 +68,19 @@ private fun threshold(key: String, label: String, get: (Settings) -> Int, set: S
 
 private val hourOptions = (0..23).map { RemoteOption(it.toString(), "%02d:00".format(it)) }
 
+private fun hour(key: String, section: String, label: String, get: (Settings) -> Int, set: Settings.(Int) -> Settings) =
+    Spec(key, section, label, "choice", options = { _, _ -> hourOptions }, get = { get(it).toString() }, set = { s, v ->
+        s.set(v.trim().toIntOrNull() ?: throw IllegalArgumentException("$label must be an hour, 0-23"))
+    })
+
 private val specs: List<Spec> = listOf(
     choice<ThemeMode>("themeMode", "Display", "Theme", ::themeLabel, { it.themeMode }) { copy(themeMode = it) },
     choice<NightStyle>("nightStyle", "Display", "Night look", { if (it == NightStyle.RED) "Red" else "Dimmed colour" },
         { it.nightStyle }) { copy(nightStyle = it) },
     number("dayBrightnessPercent", "Display", "Day brightness", "%", { it.dayBrightnessPercent }) { copy(dayBrightnessPercent = it) },
     number("nightBrightness", "Display", "Night brightness", "%", { it.nightBrightness }) { copy(nightBrightness = it) },
-    Spec("nightDimStartHour", "Display", "Quiet hours start", "choice", options = { _, _ -> hourOptions },
-        get = { it.nightDimStartHour.toString() }, set = { s, v -> s.copy(nightDimStartHour = v.toInt()) }),
-    Spec("nightDimEndHour", "Display", "Quiet hours end", "choice", options = { _, _ -> hourOptions },
-        get = { it.nightDimEndHour.toString() }, set = { s, v -> s.copy(nightDimEndHour = v.toInt()) }),
+    hour("nightDimStartHour", "Display", "Quiet hours start", { it.nightDimStartHour }) { copy(nightDimStartHour = it) },
+    hour("nightDimEndHour", "Display", "Quiet hours end", { it.nightDimEndHour }) { copy(nightDimEndHour = it) },
     Spec("quietDays", "Display", "Quiet hours on", "days",
         get = { s -> java.time.DayOfWeek.entries.joinToString("") { if (quietDayOn(s.quietDays, it)) "1" else "0" } },
         set = { s, v ->
@@ -86,10 +89,8 @@ private val specs: List<Spec> = listOf(
             s.copy(quietDays = t.foldIndexed(0) { i, acc, c -> if (c == '1') acc or (1 shl i) else acc })
         }),
     bool("quietWeekendSeparate", "Display", "Different quiet hours at the weekend", { it.quietWeekendSeparate }) { copy(quietWeekendSeparate = it) },
-    Spec("quietWeekendStartHour", "Display", "Weekend quiet hours start", "choice", options = { _, _ -> hourOptions },
-        get = { it.quietWeekendStartHour.toString() }, set = { s, v -> s.copy(quietWeekendStartHour = v.toInt()) }),
-    Spec("quietWeekendEndHour", "Display", "Weekend quiet hours end", "choice", options = { _, _ -> hourOptions },
-        get = { it.quietWeekendEndHour.toString() }, set = { s, v -> s.copy(quietWeekendEndHour = v.toInt()) }),
+    hour("quietWeekendStartHour", "Display", "Weekend quiet hours start", { it.quietWeekendStartHour }) { copy(quietWeekendStartHour = it) },
+    hour("quietWeekendEndHour", "Display", "Weekend quiet hours end", { it.quietWeekendEndHour }) { copy(quietWeekendEndHour = it) },
     bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
     bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
     bool("darkScreenOff", "Display", "Screen off in the dark", { it.darkScreenOff }) { copy(darkScreenOff = it) },
@@ -132,15 +133,11 @@ private val specs: List<Spec> = listOf(
         options = { _, _ -> AlarmHoursMode.entries.map { RemoteOption(it.name, it.label) } },
         get = { it.alarmHoursMode.name },
         set = { s, v -> s.withAlarmHoursMode(AlarmHoursMode.entries.firstOrNull { it.name == v } ?: throw IllegalArgumentException("Unknown alarm hours")) }),
-    Spec("alarmFromHour", "Alarms", "Alarms from", "choice", options = { _, _ -> hourOptions },
-        get = { it.alarmFromHour.toString() }, set = { s, v -> s.copy(alarmFromHour = v.toInt()) }),
-    Spec("alarmToHour", "Alarms", "Alarms until", "choice", options = { _, _ -> hourOptions },
-        get = { it.alarmToHour.toString() }, set = { s, v -> s.copy(alarmToHour = v.toInt()) }),
+    hour("alarmFromHour", "Alarms", "Alarms from", { it.alarmFromHour }) { copy(alarmFromHour = it) },
+    hour("alarmToHour", "Alarms", "Alarms until", { it.alarmToHour }) { copy(alarmToHour = it) },
     bool("alarmWeekendSeparate", "Alarms", "Different hours at the weekend", { it.alarmWeekendSeparate }) { copy(alarmWeekendSeparate = it) },
-    Spec("alarmWeekendFromHour", "Alarms", "Weekend alarms from", "choice", options = { _, _ -> hourOptions },
-        get = { it.alarmWeekendFromHour.toString() }, set = { s, v -> s.copy(alarmWeekendFromHour = v.toInt()) }),
-    Spec("alarmWeekendToHour", "Alarms", "Weekend alarms until", "choice", options = { _, _ -> hourOptions },
-        get = { it.alarmWeekendToHour.toString() }, set = { s, v -> s.copy(alarmWeekendToHour = v.toInt()) }),
+    hour("alarmWeekendFromHour", "Alarms", "Weekend alarms from", { it.alarmWeekendFromHour }) { copy(alarmWeekendFromHour = it) },
+    hour("alarmWeekendToHour", "Alarms", "Weekend alarms until", { it.alarmWeekendToHour }) { copy(alarmWeekendToHour = it) },
     Spec("muteHours", "Alarms", "Mute button lasts", "choice",
         options = { _, _ -> MUTE_HOUR_CHOICES.map { RemoteOption(it.toString(), muteLengthLabel(it)) } },
         get = { it.muteHours.toString() },

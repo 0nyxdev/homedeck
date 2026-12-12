@@ -1,15 +1,15 @@
 package com.homedeck.device
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import com.homedeck.settings.alarmHoursMode
 import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inAlarmHours
 import com.homedeck.settings.inQuietHours
-import com.homedeck.settings.alarmHoursMode
 import com.homedeck.settings.withAlarmHoursMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class RoomSensorsTest {
     @Test

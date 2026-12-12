@@ -1,18 +1,19 @@
 package com.homedeck.web
 
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 /** A parsed HTTP request. Header names are lower-case. */
 data class Request(
@@ -138,6 +139,9 @@ class WebServer(private val port: Int, private val handler: suspend (Request) ->
     private var socket: ServerSocket? = null
     private var job: Job? = null
 
+    // Its own few threads: a burst of slow or stalled browsers must never tie up the app's shared IO threads.
+    private val connections = Dispatchers.IO.limitedParallelism(8)
+
     fun start(scope: CoroutineScope) {
         val server = ServerSocket().apply {
             reuseAddress = true
@@ -146,8 +150,8 @@ class WebServer(private val port: Int, private val handler: suspend (Request) ->
         socket = server
         job = scope.launch(Dispatchers.IO) {
             while (isActive && !server.isClosed) {
-                val client = try { server.accept() } catch (e: java.io.IOException) { break }
-                launch { serve(client) }
+                val client = try { server.accept() } catch (e: IOException) { break }
+                launch(connections) { serve(client) }
             }
         }
         Log.i(TAG, "Web dashboard listening on port $port")
@@ -155,7 +159,7 @@ class WebServer(private val port: Int, private val handler: suspend (Request) ->
 
     fun stop() {
         job?.cancel()
-        try { socket?.close() } catch (_: java.io.IOException) {}
+        try { socket?.close() } catch (_: IOException) {}
         socket = null
     }
 

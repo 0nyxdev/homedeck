@@ -1,9 +1,9 @@
 package com.homedeck.ui.clock
 
-import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalTime
 
 class ClockFormatTest {
     @Test

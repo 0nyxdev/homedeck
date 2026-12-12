@@ -9,13 +9,16 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.homedeck.alarm.HourWindow
 import com.homedeck.alarm.MGDL_PER_MMOL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import java.time.DayOfWeek
+import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -486,14 +489,14 @@ fun muteLengthLabel(hours: Int) = if (hours == 0) "Until pressed again" else if 
 
 /** The alarm hours that start on [day]. Weekend hours cover Friday and Saturday nights, or Saturday and Sunday by day. */
 /** Overnight weekend hours run Friday and Saturday nights; daytime ones Saturday and Sunday. */
-private fun isWeekend(day: java.time.DayOfWeek, w: com.homedeck.alarm.HourWindow) =
-    day in (if (w.wraps) setOf(java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SATURDAY)
-    else setOf(java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY))
+private fun isWeekend(day: DayOfWeek, w: HourWindow) =
+    day in (if (w.wraps) setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)
+    else setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY))
 
-fun Settings.alarmWindow(day: java.time.DayOfWeek): com.homedeck.alarm.HourWindow {
-    val week = com.homedeck.alarm.HourWindow(alarmFromHour, alarmToHour)
+fun Settings.alarmWindow(day: DayOfWeek): HourWindow {
+    val week = HourWindow(alarmFromHour, alarmToHour)
     if (!alarmWeekendSeparate) return week
-    val weekend = com.homedeck.alarm.HourWindow(alarmWeekendFromHour, alarmWeekendToHour)
+    val weekend = HourWindow(alarmWeekendFromHour, alarmWeekendToHour)
     return if (isWeekend(day, weekend)) weekend else week
 }
 
@@ -511,19 +514,19 @@ val Settings.alarmHoursMode get() = when {
 fun Settings.withAlarmHoursMode(m: AlarmHoursMode) =
     copy(alarmQuietHours = m == AlarmHoursMode.OUTSIDE_QUIET, alarmHoursLimited = m == AlarmHoursMode.SET_HOURS)
 
-fun quietDayOn(days: Int, day: java.time.DayOfWeek) = days and (1 shl (day.value - 1)) != 0
+fun quietDayOn(days: Int, day: DayOfWeek) = days and (1 shl (day.value - 1)) != 0
 
 /** The quiet hours starting on [day], or null when that day has none. Equal start and end means none. */
-fun Settings.quietWindow(day: java.time.DayOfWeek): com.homedeck.alarm.HourWindow? {
+fun Settings.quietWindow(day: DayOfWeek): HourWindow? {
     if (!quietDayOn(quietDays, day)) return null
-    val week = com.homedeck.alarm.HourWindow(nightDimStartHour, nightDimEndHour)
-    val weekend = com.homedeck.alarm.HourWindow(quietWeekendStartHour, quietWeekendEndHour)
+    val week = HourWindow(nightDimStartHour, nightDimEndHour)
+    val weekend = HourWindow(quietWeekendStartHour, quietWeekendEndHour)
     val w = if (quietWeekendSeparate && isWeekend(day, weekend)) weekend else week
     return w.takeUnless { it.allDay }
 }
 
 /** Whether [at] is in quiet hours. A window past midnight belongs to the day it starts on. */
-fun Settings.inQuietHours(at: java.time.LocalDateTime): Boolean {
+fun Settings.inQuietHours(at: LocalDateTime): Boolean {
     val today = quietWindow(at.dayOfWeek)
     val yesterday = quietWindow(at.dayOfWeek.minus(1))
     return (today != null && (if (today.wraps) at.hour >= today.from else at.hour in today.from until today.to)) ||
@@ -531,19 +534,19 @@ fun Settings.inQuietHours(at: java.time.LocalDateTime): Boolean {
 }
 
 /** The hour the quiet hours in force at [at] end. Only meaningful inside quiet hours. */
-private fun Settings.quietEndHour(at: java.time.LocalDateTime): Int {
+private fun Settings.quietEndHour(at: LocalDateTime): Int {
     val yesterday = quietWindow(at.dayOfWeek.minus(1))
     if (yesterday != null && yesterday.wraps && at.hour < yesterday.to) return yesterday.to
     return quietWindow(at.dayOfWeek)?.to ?: 0
 }
 
-fun Settings.inAlarmHours(at: java.time.LocalDateTime): Boolean = when {
+fun Settings.inAlarmHours(at: LocalDateTime): Boolean = when {
     alarmQuietHours -> !inQuietHours(at)
     else -> !alarmHoursLimited || com.homedeck.alarm.inAlarmHours(at.dayOfWeek, at.hour, ::alarmWindow)
 }
 
 /** The alarm hours in force at [at], e.g. "22:00–07:00"; null when alarm hours aren't limited. */
-fun Settings.alarmHoursText(at: java.time.LocalDateTime): String? {
+fun Settings.alarmHoursText(at: LocalDateTime): String? {
     if (alarmQuietHours) return "outside quiet hours"
     if (!alarmHoursLimited) return null
     val yesterday = alarmWindow(at.dayOfWeek.minus(1))
@@ -552,7 +555,7 @@ fun Settings.alarmHoursText(at: java.time.LocalDateTime): String? {
 }
 
 /** When alarms can next sound, e.g. "22:00", while outside the alarm hours; null inside them. */
-fun Settings.alarmsQuietUntil(at: java.time.LocalDateTime): String? {
+fun Settings.alarmsQuietUntil(at: LocalDateTime): String? {
     if (inAlarmHours(at)) return null
     if (alarmQuietHours) return "%02d:00".format(quietEndHour(at))
     val today = alarmWindow(at.dayOfWeek)

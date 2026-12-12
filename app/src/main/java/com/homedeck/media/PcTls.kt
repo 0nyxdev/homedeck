@@ -1,12 +1,12 @@
 package com.homedeck.media
 
 import android.annotation.SuppressLint
+import okhttp3.OkHttpClient
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
-import okhttp3.OkHttpClient
 
 /**
  * Trust for the companion's self-signed certificate: certificate pinning, not "trust everything".

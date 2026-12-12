@@ -4,9 +4,7 @@ import com.homedeck.alarm.AlarmEvaluator
 import com.homedeck.alarm.AlarmSettings
 import com.homedeck.alarm.AlarmState
 import com.homedeck.alarm.AlarmType
-import com.homedeck.alarm.GlucoseReading as AlarmReading
 import com.homedeck.glucose.store.FakeGlucoseDao
-import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -14,6 +12,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.Instant
+import com.homedeck.alarm.GlucoseReading as AlarmReading
 
 class LibreLinkUpAlarmPipelineTest {
     @Test

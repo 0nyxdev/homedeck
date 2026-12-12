@@ -126,18 +126,31 @@ pub trait Pc {
     fn run(&self, action: &Action) -> Result<(), String>;
 }
 
-struct Windows(Media);
+/// Windows media controls, connected on first use and retried while they fail (at sign-in the media
+/// service can lag behind this app), so buttons and pairing never wait on them.
+#[derive(Default)]
+struct Windows(std::cell::RefCell<Option<Media>>);
+
+impl Windows {
+    fn with<R>(&self, f: impl FnOnce(&Media) -> R) -> Option<R> {
+        let mut media = self.0.borrow_mut();
+        if media.is_none() {
+            *media = Media::new().ok();
+        }
+        media.as_ref().map(f)
+    }
+}
 
 impl Pc for Windows {
     fn playback(&self) -> Playback {
-        Playback { muted: buttons::muted(), ..self.0.playback() }
+        Playback { muted: buttons::muted(), ..self.with(Media::playback).unwrap_or_default() }
     }
     fn art(&self) -> Option<(Vec<u8>, String)> {
-        let (bytes, mime) = self.0.art()?;
+        let (bytes, mime) = self.with(Media::art)??;
         Some(shrink_art(&bytes).map(|jpeg| (jpeg, "image/jpeg".to_string())).unwrap_or((bytes, mime)))
     }
     fn media(&self, action: &str) -> bool {
-        self.0.send(action)
+        self.with(|m| m.send(action)).unwrap_or(false)
     }
     fn run(&self, action: &Action) -> Result<(), String> {
         buttons::run(action)
@@ -237,8 +250,7 @@ pub fn spawn(pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
     };
     std::thread::spawn(move || {
         // WinRT media objects live on this thread, so the UI thread never blocks on them.
-        let Ok(media) = Media::new() else { return };
-        let pc = Windows(media);
+        let pc = Windows::default();
         for mut request in server.incoming_requests() {
             let header = request.headers().iter().find(|h| h.field.equiv("Authorization")).map(|h| h.value.as_str().to_string());
             let from = request.remote_addr().map(|a| a.ip());
@@ -258,7 +270,9 @@ pub fn spawn(pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
                 *shared.last_seen.lock().unwrap() = Some(std::time::Instant::now());
                 let mut body = Vec::new();
                 let _ = std::io::Read::read_to_end(&mut std::io::Read::take(request.as_reader(), 256 * 1024), &mut body);
-                route(&pc, &shared, request.method(), request.url(), &body)
+                // One request going wrong must not take down the only thread serving the Show.
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| route(&pc, &shared, request.method(), request.url(), &body)))
+                    .unwrap_or_else(|_| Reply::empty(500))
             } else {
                 Reply::empty(401)
             };

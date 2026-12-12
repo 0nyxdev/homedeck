@@ -1,6 +1,5 @@
 package com.homedeck.web
 
-import com.homedeck.ui.glucose.ratePerMinute
 import com.homedeck.deck.DeckAction
 import com.homedeck.deck.DeckButton
 import com.homedeck.glucose.GlucoseEntity
@@ -9,6 +8,7 @@ import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.ImportedConfig
 import com.homedeck.settings.Settings
 import com.homedeck.settings.validationError
+import com.homedeck.ui.glucose.ratePerMinute
 
 /**
  * Everything the LAN dashboard can reach. Lambdas keep this testable without Android.

@@ -1,7 +1,5 @@
 package com.homedeck.media
 
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -19,6 +17,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /** A HomeDeck companion found on the network, with the certificate it presented. */
 internal data class FoundPc(val ip: String, val name: String, val fingerprint: String)

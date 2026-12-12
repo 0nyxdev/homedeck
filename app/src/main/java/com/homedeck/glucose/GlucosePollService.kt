@@ -94,7 +94,7 @@ class GlucosePollService : Service() {
                 return
             } catch (e: LibreLinkUpException.RateLimited) {
                 failures++
-                waitMs = e.retryAfterSeconds?.times(1000) ?: backoffMs(failures)
+                waitMs = rateLimitWaitMs(e.retryAfterSeconds, failures)
                 rateLimitedUntil = SystemClock.elapsedRealtime() + waitMs
             } catch (e: Exception) {
                 failures++
@@ -187,6 +187,15 @@ class GlucosePollService : Service() {
             val base = BASE_BACKOFF_MS shl (failures - 1).coerceIn(0, 5)
             return (base * jitter).toLong().coerceAtMost(MAX_BACKOFF_MS)
         }
+
+        /**
+         * A Retry-After (or lockout) is honoured, but never below the usual backoff, so "0" can't make a
+         * tight loop of refused requests, and never above an hour, so a bogus huge value can't stop polling.
+         */
+        internal fun rateLimitWaitMs(retryAfterSeconds: Long?, failures: Int): Long =
+            maxOf(backoffMs(failures), (retryAfterSeconds ?: 0L).coerceIn(0L, MAX_RETRY_AFTER_S) * 1000L)
+
+        private const val MAX_RETRY_AFTER_S = 3_600L
 
         internal fun clampPollIntervalMs(ms: Long): Long =
             ms.coerceIn(MIN_POLL_INTERVAL_MS, MAX_POLL_INTERVAL_MS)
