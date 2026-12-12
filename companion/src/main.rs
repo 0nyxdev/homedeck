@@ -59,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         last_seen: Arc::new(Mutex::new(None)),
         settings: Default::default(),
         pair: Default::default(),
+        hide_card: Arc::new((!prefs::pref("ShowMusicCard", true)).into()),
     };
 
     let ui = AppWindow::new()?;
@@ -75,8 +76,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_start_in_tray(prefs::pref("StartInTray", false));
     ui.set_auto_update_check(prefs::pref("AutoUpdateCheck", true));
     ui.set_tray_glucose(prefs::pref("TrayGlucose", true));
-    let weak = ui.as_weak();
+    ui.set_show_music_card(prefs::pref("ShowMusicCard", true));
+    let (weak, hide_card) = (ui.as_weak(), shared.hide_card.clone());
     ui.on_pref_toggled(move |name, on| {
+        if name == "ShowMusicCard" {
+            hide_card.store(!on, std::sync::atomic::Ordering::Relaxed);
+        }
         if prefs::set_pref(&name, on).is_err() {
             if let Some(ui) = weak.upgrade() {
                 ui.set_toast("Could not save that setting.".into());

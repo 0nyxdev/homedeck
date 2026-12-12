@@ -53,6 +53,8 @@ internal data class PcPlayback(
     val artId: String = "",
     /** Whether the PC's speakers are muted; null when it has none or the companion is older. */
     val muted: Boolean? = null,
+    /** The music card is turned off in the companion's Buttons tab. */
+    val hideCard: Boolean = false,
 )
 
 /** A custom button provisioned in the companion. The Show never sees what it does, only its caption. */

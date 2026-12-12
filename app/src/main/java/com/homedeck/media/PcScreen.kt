@@ -516,12 +516,14 @@ private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
             VolumeControl(state)
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            NowPlaying(state, Modifier.width(300.dp).fillMaxHeight())
+            // The companion's Buttons tab can turn the music card off; the buttons then take the width.
+            val card = state.playback?.hideCard != true
+            if (card) NowPlaying(state, Modifier.width(300.dp).fillMaxHeight())
             if (state.buttons.isEmpty()) {
                 Text("Add buttons in HomeDeck Companion on the PC. They appear here.", color = p.muted, fontSize = 17.sp,
                     modifier = Modifier.weight(1f).padding(top = 8.dp))
             } else {
-                PcButtonGrid(state, Modifier.weight(1f).fillMaxHeight())
+                PcButtonGrid(state, if (card) 2 else 3, Modifier.weight(1f).fillMaxHeight())
             }
         }
         if (state.commandFailed) Text("The PC did not respond to that.", color = p.chartHigh, fontSize = 15.sp)
@@ -556,11 +558,11 @@ private fun NowPlaying(state: PcMediaState, modifier: Modifier) {
 }
 
 @Composable
-private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
+private fun PcButtonGrid(state: PcMediaState, columns: Int, modifier: Modifier) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f),
+        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.buttons, key = { it.id }) { button ->
                 // A muted microphone is red whatever colour the button was given.

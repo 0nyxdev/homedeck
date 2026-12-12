@@ -1,5 +1,6 @@
 package com.homedeck.glucose
 
+import com.homedeck.ui.glucose.ratePerMinute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -185,6 +186,7 @@ class GlucoseRepository(
             .filter { it.timestampMillis <= now + FUTURE_TOLERANCE_MILLIS }
             .associateBy { it.timestampMillis }.values
             .map { it.copy(source = source, receivedAt = it.receivedAt ?: now) }
+            .let { if (source == ReadingSource.LIBRE_LINK_UP) withMeasuredTrend(it) else it }
         dao.upsert(rows.map { it.toEntity() })
         dao.pruneOlderThan(now - historyRetentionDays * DAY_MILLIS)
         val merged = merge(current, rows)
@@ -193,6 +195,15 @@ class GlucoseRepository(
                 newest.connectionId != current.latest.connectionId || newest.timestampMillis > current.latest.timestampMillis)
         ) merged.copy(lastNewReadingMillis = now) else merged
         return rows.maxByOrNull { it.timestampMillis }
+    }
+
+    /**
+     * LibreLinkUp's arrow can say steady through a fast rise, so the arrow comes from the readings: the same
+     * 5-15 minute rate the screen shows, in Abbott's bands. Without that much history the provider's arrow stays.
+     */
+    private suspend fun withMeasuredTrend(rows: List<GlucoseReading>): List<GlucoseReading> {
+        val history = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 30) + rows.map { it.toEntity() }
+        return rows.map { r -> ratePerMinute(history, r.timestampMillis, r.mgdl)?.let { r.copy(trend = Trend.forRate(it)) } ?: r }
     }
 
     /** Keeps the two newest distinct readings. Incoming corrections win on a timestamp tie. */

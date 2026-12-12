@@ -143,9 +143,16 @@ pub struct PublicButton<'a> {
 pub const COLORS: [&str; 6] = ["#3a3a3c", "#0a84ff", "#30d158", "#ff9f0a", "#ff453a", "#bf5af2"];
 
 pub fn defaults() -> Vec<Button> {
-    // Volume is built into the Show's PC page, so it isn't a default button.
+    // Volume is built into the Show's PC page, so it isn't a default button. Nothing here needs setting up.
+    let b = |id: &str, label: &str, color: usize, action: Action| Button { id: id.into(), label: label.into(), color: COLORS[color].into(), action, image: None };
+    let keys = |k: &str| Action::Hotkey { keys: k.into() };
     vec![
-        Button { id: "lock".into(), label: "Lock PC".into(), color: COLORS[1].into(), action: Action::Lock, image: None },
+        b("lock", "Lock PC", 1, Action::Lock),
+        b("mic", "Microphone", 4, Action::MicMute),
+        b("desktop", "Show desktop", 0, keys("win+d")),
+        b("snip", "Screenshot", 5, keys("win+shift+s")),
+        b("taskmgr", "Task Manager", 3, keys("ctrl+shift+esc")),
+        b("sleep", "Sleep PC", 0, Action::Sleep),
     ]
 }
 
@@ -343,6 +350,11 @@ mod tests {
         let json = serde_json::to_string(&defaults()).unwrap();
         let back: Vec<Button> = serde_json::from_str(&json).unwrap();
         assert_eq!(back, defaults());
+        for b in &back {
+            if let Action::Hotkey { keys } = &b.action {
+                crate::keys::parse(keys).unwrap();
+            }
+        }
         assert_eq!(new_id(&back), "b1");
         let mut more = back.clone();
         more.push(Button { id: "b1".into(), ..back[0].clone() });

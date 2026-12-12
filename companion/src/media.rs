@@ -26,6 +26,9 @@ pub struct Playback {
     /// Whether the PC's speakers are muted; absent when there are none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
+    /// Set from the Buttons tab: the Show leaves out its music card and gives the buttons the room.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_card: bool,
 }
 
 pub struct Media {
@@ -73,6 +76,7 @@ impl Media {
             can_previous: can(&|c| c.IsPreviousEnabled()),
             can_next: can(&|c| c.IsNextEnabled()),
             muted: None,
+            hide_card: false,
         }
     }
 

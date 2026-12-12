@@ -1,6 +1,6 @@
 package com.homedeck.glucose
 
-/** LibreLinkUp TrendArrow 1..5 (the provider's trend, never inferred). */
+/** LibreLinkUp TrendArrow 1..5, or measured from the readings with [forRate]. */
 enum class Trend(val arrow: Int) {
     FALLING_QUICKLY(1),
     FALLING(2),
@@ -10,6 +10,15 @@ enum class Trend(val arrow: Int) {
 
     companion object {
         fun fromArrow(arrow: Int?): Trend? = entries.firstOrNull { it.arrow == arrow }
+
+        /** Abbott's arrow bands: under 1 mg/dL a minute is steady, 1-2 rising or falling, over 2 quickly. */
+        fun forRate(mgdlPerMinute: Double): Trend = when {
+            mgdlPerMinute > 2 -> RISING_QUICKLY
+            mgdlPerMinute >= 1 -> RISING
+            mgdlPerMinute > -1 -> STABLE
+            mgdlPerMinute >= -2 -> FALLING
+            else -> FALLING_QUICKLY
+        }
     }
 }
 

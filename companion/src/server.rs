@@ -32,6 +32,8 @@ pub struct Shared {
     pub settings: Arc<Mutex<crate::show_settings::ShowSettings>>,
     /// The Echo Show asking to pair, if any; the window shows it and the user allows or denies it.
     pub pair: Arc<Mutex<Option<PairRequest>>>,
+    /// The Buttons tab's "Music card" switch, off.
+    pub hide_card: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -189,7 +191,9 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[
             Ok(report) => Reply::json(&shared.settings.lock().unwrap().report(report)),
             Err(_) => Reply::empty(400),
         },
-        (Method::Get, "/v1/media") => Reply::json(&pc.playback()),
+        (Method::Get, "/v1/media") => {
+            Reply::json(&Playback { hide_card: shared.hide_card.load(std::sync::atomic::Ordering::Relaxed), ..pc.playback() })
+        }
         (Method::Get, "/v1/media/art") => match pc.art() {
             Some((body, content_type)) => Reply { status: 200, body, content_type },
             None => Reply::empty(404),
@@ -328,6 +332,7 @@ mod tests {
             last_seen: Arc::new(Mutex::new(None)),
             settings: Default::default(),
             pair: Default::default(),
+            hide_card: Default::default(),
         }
     }
 
@@ -380,7 +385,10 @@ mod tests {
         let (pc, s) = (Fake::default(), shared());
         let r = route(&pc, &s, &Method::Get, "/v1/media", b"");
         assert_eq!(r.status, 200);
-        assert!(String::from_utf8(r.body).unwrap().contains("\"title\":\"Song\""));
+        let body = String::from_utf8(r.body).unwrap();
+        assert!(body.contains("\"title\":\"Song\"") && !body.contains("hideCard"));
+        s.hide_card.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(String::from_utf8(route(&pc, &s, &Method::Get, "/v1/media", b"").body).unwrap().contains("\"hideCard\":true"));
         assert_eq!(route(&pc, &s, &Method::Get, "/v1/media/art", b"").status, 404);
         assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/next", b"").status, 204);
         assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/rewind", b"").status, 404);
@@ -394,7 +402,7 @@ mod tests {
         let (pc, s) = (Fake::default(), shared());
         let r = route(&pc, &s, &Method::Get, "/v1/buttons", b"");
         let list: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list.as_array().unwrap().len(), defaults().len());
         assert_eq!(list[0]["label"], "Lock PC");
         assert!(list[0].get("action").is_none());
         assert_eq!(route(&pc, &s, &Method::Post, "/v1/buttons/lock", b"").status, 204);

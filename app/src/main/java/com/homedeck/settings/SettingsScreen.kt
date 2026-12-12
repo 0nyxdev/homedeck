@@ -336,9 +336,10 @@ fun SettingsScreen(
                                 footer = "Uses the light sensor above the screen. In the dark, a tap wakes the screen until the timer runs out again.",
                             ) {
                                 ToggleRow("Dim with room light", d.ambientDim) { d = d.copy(ambientDim = it) }
+                                ToggleRow("Lit room overrides night dimming", d.litRoomOverridesNight) { d = d.copy(litRoomOverridesNight = it) }
                                 ToggleRow("Screen off in the dark", d.darkScreenOff) { d = d.copy(darkScreenOff = it) }
                                 if (d.darkScreenOff) IntRow("Off after", d.darkScreenOffMinutes, "min") { d = d.copy(darkScreenOffMinutes = it) }
-                                if (d.ambientDim || d.darkScreenOff) {
+                                if (d.ambientDim || d.darkScreenOff || d.litRoomOverridesNight) {
                                     InfoRow("Room now", roomLux?.let { if (it < 10f) "%.1f lux".format(it) else "${it.toInt()} lux" } ?: "No reading yet")
                                     IntRow("Dark below", d.darkLux, "lux") { d = d.copy(darkLux = it) }
                                     IntRow("Full brightness from", d.fullLux, "lux", 5) { d = d.copy(fullLux = it) }

@@ -1,9 +1,14 @@
 import { Switch, LineEdit, ComboBox, ScrollView, AboutSlint } from "std-widgets.slint";
 
 global Theme {
-    out property <color> bg: #0b0b0c;
-    out property <color> card: #18181b;
+    // Windows 11 dark: the window base, one raised layer for setting rows, a thin stroke.
+    out property <color> bg: #1c1c1c;
+    out property <color> card: #2b2b2b;
+    out property <color> card-hover: #323232;
+    out property <color> stroke: #ffffff0f;
     out property <color> hairline: #ffffff14;
+    out property <color> accent: #60cdff;
+    out property <length> radius: 6px;
     out property <color> text: #f4f4f5;
     out property <color> muted: #8e8e93;
     out property <color> ok: #34c759;
@@ -22,18 +27,19 @@ export struct ButtonRow {
     has-picture: bool,
 }
 
+// One raised surface. Used once per row or block, never inside another.
 component Card inherits Rectangle {
     background: Theme.card;
-    border-radius: 18px;
+    border-radius: Theme.radius;
     border-width: 1px;
-    border-color: Theme.hairline;
+    border-color: Theme.stroke;
 }
 
+// A section header in the Windows 11 style: Body Strong, sentence case, room above it.
 component Caption inherits Text {
-    color: Theme.muted;
-    font-size: 11px;
+    color: Theme.text;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: 0.8px;
 }
 
 component PillButton inherits Rectangle {
@@ -44,9 +50,11 @@ component PillButton inherits Rectangle {
     callback clicked;
     height: 32px;
     width: t.preferred-width + 28px;
-    border-radius: 16px;
-    opacity: root.enabled ? 1 : 0.35;
-    background: root.primary ? (ta.pressed ? #d4d4d8 : Theme.text) : (ta.has-hover ? #ffffff1f : #ffffff0f);
+    border-radius: 4px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.primary ? (ta.pressed ? #4cb8e8 : ta.has-hover ? #5ac4f5 : Theme.accent) : (ta.pressed ? #ffffff0a : ta.has-hover ? #ffffff15 : #ffffff0f);
+    border-width: root.primary ? 0px : 1px;
+    border-color: #ffffff12;
     animate background { duration: 120ms; }
     ta := TouchArea {
         enabled: root.enabled;
@@ -56,8 +64,7 @@ component PillButton inherits Rectangle {
     t := Text {
         text: root.label;
         font-size: 13px;
-        font-weight: 600;
-        color: root.primary ? #111113 : (root.destructive ? Theme.danger : Theme.text);
+        color: root.primary ? #000000 : (root.destructive ? Theme.danger : Theme.text);
     }
 }
 
@@ -67,9 +74,9 @@ component NavItem inherits Rectangle {
     in property <bool> selected;
     in property <bool> badge;
     callback clicked;
-    height: 38px;
-    border-radius: 10px;
-    background: root.selected ? #ffffff17 : (ta.has-hover ? #ffffff0a : transparent);
+    height: 36px;
+    border-radius: 4px;
+    background: root.selected ? #ffffff0f : (ta.has-hover ? #ffffff0a : transparent);
     animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -78,9 +85,10 @@ component NavItem inherits Rectangle {
     Rectangle {
         x: 0;
         width: 3px;
-        height: root.selected ? 18px : 0;
+        y: (parent.height - self.height) / 2;
+        height: root.selected ? 16px : 0;
         border-radius: 2px;
-        background: Theme.text;
+        background: Theme.accent;
         animate height { duration: 150ms; }
     }
     HorizontalLayout {
@@ -91,15 +99,14 @@ component NavItem inherits Rectangle {
             text: root.glyph;
             font-family: Theme.icons;
             font-size: 15px;
-            color: root.selected ? Theme.text : Theme.muted;
+            color: Theme.text;
         }
         Text {
             horizontal-stretch: 1;
             vertical-alignment: center;
             text: root.label;
             font-size: 14px;
-            font-weight: root.selected ? 600 : 400;
-            color: root.selected ? Theme.text : Theme.muted;
+            color: Theme.text;
         }
         if root.badge: Rectangle {
             y: (parent.height - 8px) / 2;
@@ -156,9 +163,13 @@ component IconButton inherits Rectangle {
 component SettingRow inherits Rectangle {
     in property <string> title;
     in property <string> description;
+    // Kept for callers; rows are separate tiles now, so there is nothing to divide.
     in property <bool> divider;
-    min-height: 60px;
-    if root.divider: Rectangle { y: 0; x: 18px; width: parent.width - 36px; height: 1px; background: Theme.hairline; }
+    min-height: 64px;
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.stroke;
     HorizontalLayout {
         padding-left: 18px;
         padding-right: 16px;
@@ -212,17 +223,25 @@ component Chip inherits Rectangle {
     // Unsaved changes in this section, shown as a count.
     in property <int> count;
     callback clicked;
-    height: 30px;
+    height: 32px;
     horizontal-stretch: 0;
-    border-radius: 15px;
-    background: root.selected ? Theme.text : (ta.has-hover ? #ffffff1a : #ffffff0d);
-    animate background { duration: 120ms; }
+    border-radius: 4px;
+    background: ta.has-hover ? #ffffff0a : transparent;
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Rectangle {
+        y: parent.height - 3px;
+        x: (parent.width - self.width) / 2;
+        width: root.selected ? 16px : 0;
+        height: 3px;
+        border-radius: 2px;
+        background: Theme.accent;
+        animate width { duration: 150ms; }
+    }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 10px;
+        padding-right: 10px;
         spacing: 6px;
-        Text { vertical-alignment: center; text: root.label; font-size: 12px; font-weight: 600; color: root.selected ? #111113 : Theme.text; }
+        Text { vertical-alignment: center; text: root.label; font-size: 14px; font-weight: root.selected ? 600 : 400; color: root.selected ? Theme.text : Theme.muted; }
         if root.count > 0: Rectangle {
             y: (parent.height - 16px) / 2;
             width: max(16px, n.preferred-width + 8px);
@@ -323,6 +342,7 @@ export component AppWindow inherits Window {
     in-out property <bool> close-to-tray: true;
     in-out property <bool> start-in-tray;
     in-out property <bool> auto-update-check: true;
+    in-out property <bool> show-music-card: true;
     in-out property <bool> tray-glucose: true;
     callback pref-toggled(string, bool);
     in property <string> companion-version;
@@ -399,17 +419,16 @@ export component AppWindow inherits Window {
         // ---- Sidebar ----
         Rectangle {
             width: 210px;
-            background: #111113;
-            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.hairline; }
             VerticalLayout {
-                padding: 14px;
-                padding-top: 22px;
+                padding: 12px;
+                padding-top: 18px;
                 spacing: 4px;
-                VerticalLayout {
+                HorizontalLayout {
                     padding-left: 10px;
-                    padding-bottom: 18px;
-                    Text { text: "HomeDeck"; font-size: 20px; font-weight: 700; color: Theme.text; }
-                    Text { text: "Companion"; font-size: 13px; color: Theme.muted; }
+                    padding-bottom: 20px;
+                    spacing: 10px;
+                    Image { width: 20px; height: 20px; source: root.app-icon; }
+                    Text { vertical-alignment: center; text: "HomeDeck Companion"; font-size: 12px; color: Theme.text; }
                 }
                 NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 0; badge: root.show-update || root.draft-count > 0; clicked => { root.tab = 0; } }
                 NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
@@ -461,14 +480,15 @@ export component AppWindow inherits Window {
         // ---- Content ----
         VerticalLayout {
             horizontal-stretch: 1;
-            padding: 26px;
+            padding: 28px;
+            padding-top: 22px;
             padding-bottom: 18px;
             spacing: 16px;
 
             Text {
                 text: root.setup ? "Connect your Echo Show" : (root.tab == 0 ? "Echo Show" : (root.tab == 1 ? "Buttons" : "Settings"));
-                font-size: 26px;
-                font-weight: 700;
+                font-size: 28px;
+                font-weight: 600;
                 color: Theme.text;
             }
 
@@ -481,10 +501,11 @@ export component AppWindow inherits Window {
                     color: Theme.muted;
                     wrap: word-wrap;
                 }
-                Card {
+                Rectangle {
                     VerticalLayout {
-                        padding: 22px;
-                        spacing: 20px;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 22px;
                         Step {
                             number: "1";
                             title: "On the Echo Show, swipe right from the clock";
@@ -564,9 +585,8 @@ export component AppWindow inherits Window {
                         clicked => { root.pair-open = false; }
                     }
                 }
-                if root.other-ways: Card {
+                if root.other-ways: Rectangle {
                     VerticalLayout {
-                        padding: 18px;
                         spacing: 10px;
                         Text {
                             text: "Last resort: copy the pairing code and paste it under Pair another way on the Echo Show. Keep the code private: it lets a device run this PC's buttons.";
@@ -586,95 +606,73 @@ export component AppWindow inherits Window {
             if root.tab == 0 && !root.setup: VerticalLayout {
                 spacing: 14px;
                 vertical-stretch: 1;
-                Card {
-                    height: 76px;
-                    HorizontalLayout {
-                        padding-left: 18px;
-                        padding-right: 16px;
-                        spacing: 14px;
-                        Rectangle {
-                            y: (parent.height - 44px) / 2;
-                            width: 44px;
-                            height: 44px;
-                            border-radius: 12px;
-                            background: #ffffff0f;
-                            Text { text: "\u{E7F4}"; font-family: Theme.icons; font-size: 20px; color: Theme.text; }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Text {
-                                text: root.show-connected ? "Connected" : "Not connected right now";
-                                font-size: 15px;
-                                font-weight: 600;
-                                color: root.show-connected ? Theme.text : Theme.warn;
+                // One flat header: the reading big, what the Show is doing beside it, and its actions.
+                HorizontalLayout {
+                    spacing: 20px;
+                    height: 64px;
+                    Text {
+                        vertical-alignment: center;
+                        text: root.st-known && root.st-glucose != "" ? root.st-glucose : "––";
+                        font-size: 34px;
+                        font-weight: 600;
+                        color: !root.st-known ? Theme.muted
+                            : root.st-level == "urgent" || root.st-level == "low" ? Theme.danger
+                            : root.st-level == "high" ? Theme.warn
+                            : root.st-level == "ok" ? Theme.ok : Theme.muted;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                y: (parent.height - 8px) / 2;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: root.show-connected ? Theme.ok : Theme.warn;
                             }
                             Text {
-                                text: (root.show-ip != "" ? root.show-ip : "Address not known yet") + (root.show-version != "" ? " · HomeDeck " + root.show-version : "");
-                                font-size: 12px;
-                                color: Theme.muted;
+                                horizontal-stretch: 1;
+                                text: !root.show-connected ? "Not connected right now"
+                                    : !root.st-known ? "Connected"
+                                    : root.st-muted ? root.st-mute + " · " + root.st-alarms : root.st-alarms;
+                                font-size: 14px;
+                                color: root.st-muted || !root.show-connected ? Theme.warn : Theme.text;
                                 overflow: elide;
                             }
                         }
-                        if root.show-update: PillButton {
-                            y: 22px;
-                            label: "Install update";
-                            primary: true;
-                            enabled: !root.updating;
-                            clicked => { root.update-show(); }
+                        Text {
+                            text: (root.st-known && root.st-screen != "" ? root.st-screen + " · " : "")
+                                + (root.show-ip != "" ? root.show-ip : "Address not known yet")
+                                + (root.show-version != "" ? " · HomeDeck " + root.show-version : "");
+                            font-size: 12px;
+                            color: Theme.muted;
+                            overflow: elide;
                         }
-                        PillButton {
-                            y: 22px;
-                            label: "Pair again";
-                            clicked => { root.pair-open = true; }
-                        }
+                    }
+                    if root.show-update: PillButton {
+                        y: 16px;
+                        label: "Install update";
+                        primary: true;
+                        enabled: !root.updating;
+                        clicked => { root.update-show(); }
+                    }
+                    if root.st-known: PillButton {
+                        y: 16px;
+                        label: root.st-muted ? "Unmute" : "Mute";
+                        clicked => { root.toggle-mute(); }
+                    }
+                    PillButton {
+                        y: 16px;
+                        label: "Pair again";
+                        clicked => { root.pair-open = true; }
                     }
                 }
                 if root.updating && root.update-status != "": Text { text: root.update-status; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
 
-                // Live status: the reading, alarms, mute mode and screen.
-                if root.st-known: Card {
-                    height: 76px;
-                    HorizontalLayout {
-                        padding-left: 18px;
-                        padding-right: 16px;
-                        spacing: 16px;
-                        Text {
-                            min-width: 96px;
-                            vertical-alignment: center;
-                            text: root.st-glucose != "" ? root.st-glucose : "No reading";
-                            font-size: root.st-glucose != "" ? 22px : 15px;
-                            font-weight: 600;
-                            color: root.st-level == "urgent" || root.st-level == "low" ? Theme.danger
-                                : root.st-level == "high" ? Theme.warn
-                                : root.st-level == "ok" ? Theme.ok : Theme.muted;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Text {
-                                text: root.st-muted ? root.st-mute + " · " + root.st-alarms : root.st-alarms;
-                                font-size: 13px;
-                                color: root.st-muted ? Theme.warn : Theme.text;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: root.st-screen;
-                                font-size: 12px;
-                                color: Theme.muted;
-                                overflow: elide;
-                            }
-                        }
-                        PillButton {
-                            y: 22px;
-                            label: root.st-muted ? "Unmute" : "Mute";
-                            primary: root.st-muted;
-                            clicked => { root.toggle-mute(); }
-                        }
-                    }
-                }
-
-                if root.show-fields.length == 0: Card {
+                if root.show-fields.length == 0: Rectangle {
                     height: 90px;
                     Text {
                         x: 18px;
@@ -686,7 +684,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 if root.show-fields.length > 0: HorizontalLayout {
-                    spacing: 6px;
+                    spacing: 2px;
                     for s[i] in root.show-sections: Chip {
                         label: s.name;
                         count: s.changes;
@@ -708,7 +706,7 @@ export component AppWindow inherits Window {
                         edited(t) => { root.search-changed(t); }
                     }
                 }
-                if root.show-fields.length > 0: Card {
+                if root.show-fields.length > 0: Rectangle {
                     vertical-stretch: 1;
                     if root.search != "" && root.match-count == 0: Text {
                         x: 18px;
@@ -721,12 +719,15 @@ export component AppWindow inherits Window {
                     ScrollView {
                         VerticalLayout {
                             alignment: start;
-                            padding-top: 4px;
-                            padding-bottom: 4px;
+                            padding-right: 12px;
                             for f[i] in root.show-fields: VerticalLayout {
+                                padding-bottom: 3px;
                                 if (root.search == "" ? f.section == root.show-sections[root.section].name : f.matches): Rectangle {
-                                    min-height: 56px;
-                                    background: f.invalid ? #ff69611a : (f.changed ? #ff9f0a0f : transparent);
+                                    min-height: 60px;
+                                    border-radius: Theme.radius;
+                                    border-width: 1px;
+                                    border-color: f.invalid ? #ff696160 : (f.changed ? #ff9f0a50 : Theme.stroke);
+                                    background: f.invalid ? #3a2423 : (f.changed ? #33291c : Theme.card);
                                     animate background { duration: 150ms; }
                                     HorizontalLayout {
                                         padding-left: 18px;
@@ -833,8 +834,10 @@ export component AppWindow inherits Window {
                 // Changes go together, so a set that only makes sense whole (units and thresholds) arrives whole.
                 if root.draft-count > 0 || root.show-settings-status != "": Rectangle {
                     height: 52px;
-                    border-radius: 14px;
-                    background: root.draft-count > 0 ? (root.invalid-count > 0 ? #ff69611f : #ff9f0a1f) : #ffffff0a;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.stroke;
+                    background: root.draft-count > 0 ? (root.invalid-count > 0 ? #442726 : #433519) : Theme.card;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 10px;
@@ -868,15 +871,28 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     spacing: 10px;
                     horizontal-stretch: 1;
-                    Text {
-                        text: "As they appear on the Echo Show's PC page. Select one to change it, or drag to reorder.";
-                        font-size: 13px;
-                        color: Theme.muted;
-                        wrap: word-wrap;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: "As on the Echo Show. Select to edit, drag to reorder.";
+                            font-size: 13px;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        Text { vertical-alignment: center; text: "Music card"; font-size: 13px; color: Theme.text; }
+                        Switch {
+                            checked <=> root.show-music-card;
+                            toggled => { root.pref-toggled("ShowMusicCard", self.checked); }
+                        }
                     }
-                    Card {
+                    Rectangle {
                         vertical-stretch: 1;
-                        background: #050506;
+                        background: #000000;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: Theme.hairline;
                         grid := Rectangle {
                             x: 14px;
                             y: 14px;
@@ -994,7 +1010,9 @@ export component AppWindow inherits Window {
                 }
 
                 // Editor
-                Card {
+                // Editor: a plain column beside the preview, set off by a line rather than a box.
+                Rectangle {
+                    Rectangle { x: 0; width: 1px; background: Theme.hairline; }
                     width: 300px;
                     if !root.editing: VerticalLayout {
                         padding: 22px;
@@ -1027,7 +1045,7 @@ export component AppWindow inherits Window {
                         padding: 18px;
                         spacing: 8px;
                         alignment: start;
-                        Caption { text: root.edit-index < 0 ? "NEW BUTTON" : "BUTTON"; }
+                        Caption { text: root.edit-index < 0 ? "New button" : "Button"; }
                         Text { text: "Label"; font-size: 12px; color: Theme.muted; }
                         LineEdit { text <=> root.edit-label; placeholder-text: "What the Echo Show shows"; accepted => { root.save-button(); } }
                         Text { text: "When tapped"; font-size: 12px; color: Theme.muted; }
@@ -1131,9 +1149,10 @@ export component AppWindow inherits Window {
             // ---- Companion settings ----
             if root.tab == 2: VerticalLayout {
                 spacing: 8px;
-                Caption { text: "GENERAL"; }
-                Card {
+                Caption { text: "General"; }
+                Rectangle {
                     VerticalLayout {
+                        spacing: 3px;
                         SettingRow {
                             title: "Start with Windows";
                             description: "Starts quietly in the tray when you sign in.";
@@ -1171,10 +1190,11 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                Rectangle { height: 8px; }
-                Caption { text: "UPDATES"; }
-                Card {
+                Rectangle { height: 18px; }
+                Caption { text: "Updates"; }
+                Rectangle {
                     VerticalLayout {
+                        spacing: 3px;
                         SettingRow {
                             title: "HomeDeck Companion " + root.companion-version;
                             description: root.companion-update ? "Version " + root.latest-version + " is ready to install." : "Latest release: " + root.latest-version;
@@ -1193,10 +1213,11 @@ export component AppWindow inherits Window {
                         if root.update-status != "": SettingRow { divider: true; title: root.update-status; }
                     }
                 }
-                Rectangle { height: 8px; }
-                Caption { text: "CONNECTION"; }
-                Card {
+                Rectangle { height: 18px; }
+                Caption { text: "Connection"; }
+                Rectangle {
                     VerticalLayout {
+                        spacing: 3px;
                         SettingRow {
                             title: "This PC";
                             description: root.server-error != "" ? root.server-error : "The Echo Show reaches the companion at " + root.address + ".";
@@ -1215,8 +1236,8 @@ export component AppWindow inherits Window {
             // Required by Slint's royalty-free licence.
             if root.tab == 2: VerticalLayout {
                 spacing: 8px;
-                Rectangle { height: 8px; }
-                Caption { text: "ABOUT"; }
+                Rectangle { height: 18px; }
+                Caption { text: "About"; }
                 HorizontalLayout {
                     alignment: start;
                     vertical-stretch: 0;

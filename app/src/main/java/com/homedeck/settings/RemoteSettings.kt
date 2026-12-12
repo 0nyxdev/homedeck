@@ -93,6 +93,7 @@ private val specs: List<Spec> = listOf(
     hour("quietWeekendEndHour", "Display", "Weekend quiet hours end", { it.quietWeekendEndHour }) { copy(quietWeekendEndHour = it) },
     bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
     bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
+    bool("litRoomOverridesNight", "Display", "Lit room overrides night dimming", { it.litRoomOverridesNight }) { copy(litRoomOverridesNight = it) },
     bool("darkScreenOff", "Display", "Screen off in the dark", { it.darkScreenOff }) { copy(darkScreenOff = it) },
     number("darkScreenOffMinutes", "Display", "In the dark, screen off after", "min", { it.darkScreenOffMinutes }) { copy(darkScreenOffMinutes = it) },
     number("darkLux", "Display", "Dark below", "lux", { it.darkLux }) { copy(darkLux = it) },
@@ -186,7 +187,7 @@ private val exportKeys = setOf(
     "clockMediaControls", "showPageIndicators", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
-    "ambientDim", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc",
+    "ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 )
 

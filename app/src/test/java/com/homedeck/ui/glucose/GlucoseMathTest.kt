@@ -182,6 +182,16 @@ class GlucoseMathTest {
         assertNull(ratePerMinute(listOf(r(9)), 10 * min, 120.0))
         assertNull(ratePerMinute(listOf(r(-10)), 10 * min, 120.0))
     }
+
+    @org.junit.Test
+    fun arrowFollowsAbbottBands() {
+        assertEquals(com.homedeck.glucose.Trend.RISING_QUICKLY, com.homedeck.glucose.Trend.forRate(3.5)) // tonight's 4.2 -> 5.8 mmol/L in 9 minutes
+        assertEquals(com.homedeck.glucose.Trend.RISING, com.homedeck.glucose.Trend.forRate(1.0))
+        assertEquals(com.homedeck.glucose.Trend.STABLE, com.homedeck.glucose.Trend.forRate(0.9))
+        assertEquals(com.homedeck.glucose.Trend.STABLE, com.homedeck.glucose.Trend.forRate(-0.9))
+        assertEquals(com.homedeck.glucose.Trend.FALLING, com.homedeck.glucose.Trend.forRate(-2.0))
+        assertEquals(com.homedeck.glucose.Trend.FALLING_QUICKLY, com.homedeck.glucose.Trend.forRate(-2.1))
+    }
 }
 
 class FittedAxisTest {

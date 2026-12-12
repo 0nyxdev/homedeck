@@ -255,7 +255,11 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         derivedStateOf { lux.value?.takeIf { settings.ambientDim }?.let { roomScale(it, settings.fullLux) } ?: 1f }
     }
 
-    val night = resolveNight(settings.themeMode, quiet)
+    // A lamp on in the night hours: day look and brightness until the room goes dark again.
+    val litRoom by remember(settings.litRoomOverridesNight) {
+        derivedStateOf { settings.litRoomOverridesNight && lux.value != null && !roomDark }
+    }
+    val night = resolveNight(settings.themeMode, quiet && !litRoom)
     val palette: Palette = rememberAnimatedPalette(
         when {
             !night -> DayPalette

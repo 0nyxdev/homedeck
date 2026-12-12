@@ -114,6 +114,8 @@ data class Settings(
     val alarmQuietHours: Boolean = false,
     /** Scale the day and night brightness with the room's light. */
     val ambientDim: Boolean = true,
+    /** A lit room (not dark by [darkLux]) keeps the day look and brightness through the night hours. */
+    val litRoomOverridesNight: Boolean = true,
     /** Turn the screen off once the room has been dark for two minutes. */
     val darkScreenOff: Boolean = false,
     /** How long after the last touch the screen goes off in the dark. */
@@ -266,6 +268,7 @@ class SettingsRepository(context: Context) {
             it[QUIET_WEEKEND_END] = s.quietWeekendEndHour
             it[ALARM_QUIET_HOURS] = s.alarmQuietHours
             it[AMBIENT_DIM] = s.ambientDim
+            it[LIT_ROOM_OVERRIDES_NIGHT] = s.litRoomOverridesNight
             it[DARK_SCREEN_OFF] = s.darkScreenOff
             it[DARK_OFF_MINUTES] = s.darkScreenOffMinutes
             it[DARK_LUX] = s.darkLux
@@ -382,6 +385,7 @@ class SettingsRepository(context: Context) {
             quietWeekendEndHour = this[QUIET_WEEKEND_END]?.coerceIn(L.HOURS) ?: d.quietWeekendEndHour,
             alarmQuietHours = this[ALARM_QUIET_HOURS] ?: d.alarmQuietHours,
             ambientDim = this[AMBIENT_DIM] ?: d.ambientDim,
+            litRoomOverridesNight = this[LIT_ROOM_OVERRIDES_NIGHT] ?: d.litRoomOverridesNight,
             darkScreenOff = this[DARK_SCREEN_OFF] ?: d.darkScreenOff,
             darkScreenOffMinutes = this[DARK_OFF_MINUTES]?.coerceIn(L.DARK_OFF_MINUTES) ?: d.darkScreenOffMinutes,
             darkLux = this[DARK_LUX]?.coerceIn(L.DARK_LUX) ?: d.darkLux,
@@ -459,6 +463,7 @@ class SettingsRepository(context: Context) {
         val QUIET_WEEKEND_END = intPreferencesKey("quiet_weekend_end")
         val ALARM_QUIET_HOURS = booleanPreferencesKey("alarm_quiet_hours")
         val AMBIENT_DIM = booleanPreferencesKey("ambient_dim")
+        val LIT_ROOM_OVERRIDES_NIGHT = booleanPreferencesKey("lit_room_overrides_night")
         val DARK_SCREEN_OFF = booleanPreferencesKey("dark_screen_off")
         val DARK_OFF_MINUTES = intPreferencesKey("dark_screen_off_minutes")
         val DARK_LUX = intPreferencesKey("dark_lux")
