@@ -45,6 +45,8 @@ object SettingsLimits {
     val AUTO_RETURN_MINUTES = 0..60
     val INACTIVITY_MINUTES = 0..120
     val DARK_LUX = 0..100
+    val DARK_OFF_MINUTES = 1..60
+    val DAYS = 0..ALL_DAYS
     val FULL_LUX = 2..2000
     val SCREEN_TIMEOUT_MINUTES = 0..120
     val HOURS = 0..23
@@ -100,10 +102,19 @@ data class Settings(
     val inactivityDimMinutes: Int = 0,
     val screenTimeoutMinutes: Int = 0,
     val blankDuringQuietHours: Boolean = false,
+    /** Nights quiet hours start on, one bit per day: bit 0 Monday to bit 6 Sunday. */
+    val quietDays: Int = ALL_DAYS,
+    val quietWeekendSeparate: Boolean = false,
+    val quietWeekendStartHour: Int = 23,
+    val quietWeekendEndHour: Int = 9,
+    /** Low, high and no-data alarms stay silent during quiet hours (urgent low still sounds). */
+    val alarmQuietHours: Boolean = false,
     /** Scale the day and night brightness with the room's light. */
     val ambientDim: Boolean = true,
     /** Turn the screen off once the room has been dark for two minutes. */
     val darkScreenOff: Boolean = false,
+    /** How long after the last touch the screen goes off in the dark. */
+    val darkScreenOffMinutes: Int = 2,
     /** The room counts as dark below this. */
     val darkLux: Int = 1,
     /** Full brightness from this much room light. */
@@ -160,7 +171,10 @@ fun Settings.validationError(): String? = when {
     thresholdsError(urgentLowMgDl, lowMgDl, highMgDl) != null -> thresholdsError(urgentLowMgDl, lowMgDl, highMgDl)
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"
     hysteresisMgDl !in SettingsLimits.HYSTERESIS_MGDL -> "Hysteresis must be 0-30 mg/dL"
-    nightDimStartHour !in SettingsLimits.HOURS || nightDimEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
+    nightDimStartHour !in SettingsLimits.HOURS || nightDimEndHour !in SettingsLimits.HOURS ||
+        quietWeekendStartHour !in SettingsLimits.HOURS || quietWeekendEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
+    quietDays !in SettingsLimits.DAYS -> "Unknown quiet days"
+    darkScreenOffMinutes !in SettingsLimits.DARK_OFF_MINUTES -> "Dark screen-off must be 1-60 minutes"
     alarmFromHour !in SettingsLimits.HOURS || alarmToHour !in SettingsLimits.HOURS ||
         alarmWeekendFromHour !in SettingsLimits.HOURS || alarmWeekendToHour !in SettingsLimits.HOURS -> "Alarm hours must be 0-23"
     muteHours !in MUTE_HOUR_CHOICES -> "Mute length must be one of ${MUTE_HOUR_CHOICES.joinToString()} hours"
@@ -243,8 +257,14 @@ class SettingsRepository(context: Context) {
             it[INACTIVITY_DIM] = s.inactivityDimMinutes
             it[SCREEN_TIMEOUT] = s.screenTimeoutMinutes
             it[QUIET_HOURS_BLANK] = s.blankDuringQuietHours
+            it[QUIET_DAYS] = s.quietDays
+            it[QUIET_WEEKEND] = s.quietWeekendSeparate
+            it[QUIET_WEEKEND_START] = s.quietWeekendStartHour
+            it[QUIET_WEEKEND_END] = s.quietWeekendEndHour
+            it[ALARM_QUIET_HOURS] = s.alarmQuietHours
             it[AMBIENT_DIM] = s.ambientDim
             it[DARK_SCREEN_OFF] = s.darkScreenOff
+            it[DARK_OFF_MINUTES] = s.darkScreenOffMinutes
             it[DARK_LUX] = s.darkLux
             it[FULL_LUX] = s.fullLux
             it[ALARM_HOURS_LIMITED] = s.alarmHoursLimited
@@ -353,8 +373,14 @@ class SettingsRepository(context: Context) {
             inactivityDimMinutes = this[INACTIVITY_DIM]?.coerceIn(L.INACTIVITY_MINUTES) ?: d.inactivityDimMinutes,
             screenTimeoutMinutes = this[SCREEN_TIMEOUT]?.coerceIn(L.SCREEN_TIMEOUT_MINUTES) ?: d.screenTimeoutMinutes,
             blankDuringQuietHours = this[QUIET_HOURS_BLANK] ?: d.blankDuringQuietHours,
+            quietDays = this[QUIET_DAYS]?.coerceIn(L.DAYS) ?: d.quietDays,
+            quietWeekendSeparate = this[QUIET_WEEKEND] ?: d.quietWeekendSeparate,
+            quietWeekendStartHour = this[QUIET_WEEKEND_START]?.coerceIn(L.HOURS) ?: d.quietWeekendStartHour,
+            quietWeekendEndHour = this[QUIET_WEEKEND_END]?.coerceIn(L.HOURS) ?: d.quietWeekendEndHour,
+            alarmQuietHours = this[ALARM_QUIET_HOURS] ?: d.alarmQuietHours,
             ambientDim = this[AMBIENT_DIM] ?: d.ambientDim,
             darkScreenOff = this[DARK_SCREEN_OFF] ?: d.darkScreenOff,
+            darkScreenOffMinutes = this[DARK_OFF_MINUTES]?.coerceIn(L.DARK_OFF_MINUTES) ?: d.darkScreenOffMinutes,
             darkLux = this[DARK_LUX]?.coerceIn(L.DARK_LUX) ?: d.darkLux,
             fullLux = this[FULL_LUX]?.coerceIn(L.FULL_LUX) ?: d.fullLux,
             alarmHoursLimited = this[ALARM_HOURS_LIMITED] ?: d.alarmHoursLimited,
@@ -424,8 +450,14 @@ class SettingsRepository(context: Context) {
         val INACTIVITY_DIM = intPreferencesKey("inactivity_dim_minutes")
         val SCREEN_TIMEOUT = intPreferencesKey("screen_timeout_minutes")
         val QUIET_HOURS_BLANK = booleanPreferencesKey("blank_during_quiet_hours")
+        val QUIET_DAYS = intPreferencesKey("quiet_days")
+        val QUIET_WEEKEND = booleanPreferencesKey("quiet_weekend")
+        val QUIET_WEEKEND_START = intPreferencesKey("quiet_weekend_start")
+        val QUIET_WEEKEND_END = intPreferencesKey("quiet_weekend_end")
+        val ALARM_QUIET_HOURS = booleanPreferencesKey("alarm_quiet_hours")
         val AMBIENT_DIM = booleanPreferencesKey("ambient_dim")
         val DARK_SCREEN_OFF = booleanPreferencesKey("dark_screen_off")
+        val DARK_OFF_MINUTES = intPreferencesKey("dark_screen_off_minutes")
         val DARK_LUX = intPreferencesKey("dark_lux")
         val FULL_LUX = intPreferencesKey("full_lux")
         val ALARM_HOURS_LIMITED = booleanPreferencesKey("alarm_hours_limited")
@@ -453,20 +485,66 @@ val MUTE_HOUR_CHOICES = listOf(0, 1, 2, 4, 8, 12)
 fun muteLengthLabel(hours: Int) = if (hours == 0) "Until pressed again" else if (hours == 1) "1 hour" else "$hours hours"
 
 /** The alarm hours that start on [day]. Weekend hours cover Friday and Saturday nights, or Saturday and Sunday by day. */
+/** Overnight weekend hours run Friday and Saturday nights; daytime ones Saturday and Sunday. */
+private fun isWeekend(day: java.time.DayOfWeek, w: com.homedeck.alarm.HourWindow) =
+    day in (if (w.wraps) setOf(java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SATURDAY)
+    else setOf(java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY))
+
 fun Settings.alarmWindow(day: java.time.DayOfWeek): com.homedeck.alarm.HourWindow {
     val week = com.homedeck.alarm.HourWindow(alarmFromHour, alarmToHour)
     if (!alarmWeekendSeparate) return week
     val weekend = com.homedeck.alarm.HourWindow(alarmWeekendFromHour, alarmWeekendToHour)
-    val weekendDays = if (weekend.wraps) setOf(java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SATURDAY)
-    else setOf(java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY)
-    return if (day in weekendDays) weekend else week
+    return if (isWeekend(day, weekend)) weekend else week
 }
 
-fun Settings.inAlarmHours(at: java.time.LocalDateTime): Boolean =
-    !alarmHoursLimited || com.homedeck.alarm.inAlarmHours(at.dayOfWeek, at.hour, ::alarmWindow)
+const val ALL_DAYS = 0b111_1111
+
+/** When low, high and no-data alarms may sound; one choice over [Settings.alarmQuietHours] and [Settings.alarmHoursLimited]. */
+enum class AlarmHoursMode(val label: String) { ALL_DAY("All day"), OUTSIDE_QUIET("Outside quiet hours"), SET_HOURS("At set hours") }
+
+val Settings.alarmHoursMode get() = when {
+    alarmQuietHours -> AlarmHoursMode.OUTSIDE_QUIET
+    alarmHoursLimited -> AlarmHoursMode.SET_HOURS
+    else -> AlarmHoursMode.ALL_DAY
+}
+
+fun Settings.withAlarmHoursMode(m: AlarmHoursMode) =
+    copy(alarmQuietHours = m == AlarmHoursMode.OUTSIDE_QUIET, alarmHoursLimited = m == AlarmHoursMode.SET_HOURS)
+
+fun quietDayOn(days: Int, day: java.time.DayOfWeek) = days and (1 shl (day.value - 1)) != 0
+
+/** The quiet hours starting on [day], or null when that day has none. Equal start and end means none. */
+fun Settings.quietWindow(day: java.time.DayOfWeek): com.homedeck.alarm.HourWindow? {
+    if (!quietDayOn(quietDays, day)) return null
+    val week = com.homedeck.alarm.HourWindow(nightDimStartHour, nightDimEndHour)
+    val weekend = com.homedeck.alarm.HourWindow(quietWeekendStartHour, quietWeekendEndHour)
+    val w = if (quietWeekendSeparate && isWeekend(day, weekend)) weekend else week
+    return w.takeUnless { it.allDay }
+}
+
+/** Whether [at] is in quiet hours. A window past midnight belongs to the day it starts on. */
+fun Settings.inQuietHours(at: java.time.LocalDateTime): Boolean {
+    val today = quietWindow(at.dayOfWeek)
+    val yesterday = quietWindow(at.dayOfWeek.minus(1))
+    return (today != null && (if (today.wraps) at.hour >= today.from else at.hour in today.from until today.to)) ||
+        (yesterday != null && yesterday.wraps && at.hour < yesterday.to)
+}
+
+/** The hour the quiet hours in force at [at] end. Only meaningful inside quiet hours. */
+private fun Settings.quietEndHour(at: java.time.LocalDateTime): Int {
+    val yesterday = quietWindow(at.dayOfWeek.minus(1))
+    if (yesterday != null && yesterday.wraps && at.hour < yesterday.to) return yesterday.to
+    return quietWindow(at.dayOfWeek)?.to ?: 0
+}
+
+fun Settings.inAlarmHours(at: java.time.LocalDateTime): Boolean = when {
+    alarmQuietHours -> !inQuietHours(at)
+    else -> !alarmHoursLimited || com.homedeck.alarm.inAlarmHours(at.dayOfWeek, at.hour, ::alarmWindow)
+}
 
 /** The alarm hours in force at [at], e.g. "22:00–07:00"; null when alarm hours aren't limited. */
 fun Settings.alarmHoursText(at: java.time.LocalDateTime): String? {
+    if (alarmQuietHours) return "outside quiet hours"
     if (!alarmHoursLimited) return null
     val yesterday = alarmWindow(at.dayOfWeek.minus(1))
     val w = if (yesterday.wraps && at.hour < yesterday.to) yesterday else alarmWindow(at.dayOfWeek)
@@ -476,6 +554,7 @@ fun Settings.alarmHoursText(at: java.time.LocalDateTime): String? {
 /** When alarms can next sound, e.g. "22:00", while outside the alarm hours; null inside them. */
 fun Settings.alarmsQuietUntil(at: java.time.LocalDateTime): String? {
     if (inAlarmHours(at)) return null
+    if (alarmQuietHours) return "%02d:00".format(quietEndHour(at))
     val today = alarmWindow(at.dayOfWeek)
     val from = if (!today.allDay && at.hour < today.from) today.from else alarmWindow(at.dayOfWeek.plus(1)).let { if (it.allDay) 0 else it.from }
     return "%02d:00".format(from)

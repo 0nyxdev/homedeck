@@ -78,9 +78,22 @@ private val specs: List<Spec> = listOf(
         get = { it.nightDimStartHour.toString() }, set = { s, v -> s.copy(nightDimStartHour = v.toInt()) }),
     Spec("nightDimEndHour", "Display", "Quiet hours end", "choice", options = { _, _ -> hourOptions },
         get = { it.nightDimEndHour.toString() }, set = { s, v -> s.copy(nightDimEndHour = v.toInt()) }),
+    Spec("quietDays", "Display", "Quiet hours on", "days",
+        get = { s -> java.time.DayOfWeek.entries.joinToString("") { if (quietDayOn(s.quietDays, it)) "1" else "0" } },
+        set = { s, v ->
+            val t = v.trim()
+            require(t.length == 7 && t.all { it == '0' || it == '1' }) { "Quiet days must be seven 0/1 flags, Monday first" }
+            s.copy(quietDays = t.foldIndexed(0) { i, acc, c -> if (c == '1') acc or (1 shl i) else acc })
+        }),
+    bool("quietWeekendSeparate", "Display", "Different quiet hours at the weekend", { it.quietWeekendSeparate }) { copy(quietWeekendSeparate = it) },
+    Spec("quietWeekendStartHour", "Display", "Weekend quiet hours start", "choice", options = { _, _ -> hourOptions },
+        get = { it.quietWeekendStartHour.toString() }, set = { s, v -> s.copy(quietWeekendStartHour = v.toInt()) }),
+    Spec("quietWeekendEndHour", "Display", "Weekend quiet hours end", "choice", options = { _, _ -> hourOptions },
+        get = { it.quietWeekendEndHour.toString() }, set = { s, v -> s.copy(quietWeekendEndHour = v.toInt()) }),
     bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
     bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
-    bool("darkScreenOff", "Display", "Screen off in the dark (after 2 min)", { it.darkScreenOff }) { copy(darkScreenOff = it) },
+    bool("darkScreenOff", "Display", "Screen off in the dark", { it.darkScreenOff }) { copy(darkScreenOff = it) },
+    number("darkScreenOffMinutes", "Display", "In the dark, screen off after", "min", { it.darkScreenOffMinutes }) { copy(darkScreenOffMinutes = it) },
     number("darkLux", "Display", "Dark below", "lux", { it.darkLux }) { copy(darkLux = it) },
     number("fullLux", "Display", "Full brightness from", "lux", { it.fullLux }) { copy(fullLux = it) },
     number("inactivityDimMinutes", "Display", "Dim when idle after (0 = off)", "min", { it.inactivityDimMinutes }) { copy(inactivityDimMinutes = it) },
@@ -115,7 +128,10 @@ private val specs: List<Spec> = listOf(
     number("historyRetentionDays", "Glucose", "Keep history", "days", { it.historyRetentionDays }) { copy(historyRetentionDays = it) },
 
     bool("alarmEnabled", "Alarms", "Glucose alarms", { it.alarmEnabled }) { copy(alarmEnabled = it) },
-    bool("alarmHoursLimited", "Alarms", "Only sound at certain hours (urgent low always sounds)", { it.alarmHoursLimited }) { copy(alarmHoursLimited = it) },
+    Spec("alarmHoursMode", "Alarms", "Alarms sound (urgent low always sounds)", "choice",
+        options = { _, _ -> AlarmHoursMode.entries.map { RemoteOption(it.name, it.label) } },
+        get = { it.alarmHoursMode.name },
+        set = { s, v -> s.withAlarmHoursMode(AlarmHoursMode.entries.firstOrNull { it.name == v } ?: throw IllegalArgumentException("Unknown alarm hours")) }),
     Spec("alarmFromHour", "Alarms", "Alarms from", "choice", options = { _, _ -> hourOptions },
         get = { it.alarmFromHour.toString() }, set = { s, v -> s.copy(alarmFromHour = v.toInt()) }),
     Spec("alarmToHour", "Alarms", "Alarms until", "choice", options = { _, _ -> hourOptions },
@@ -174,6 +190,7 @@ private val exportKeys = setOf(
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
     "ambientDim", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc",
+    "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 )
 
 /** The exportable settings as typed JSON values. */

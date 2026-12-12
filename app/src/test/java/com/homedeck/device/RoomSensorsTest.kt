@@ -7,6 +7,9 @@ import org.junit.Test
 import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inAlarmHours
+import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.alarmHoursMode
+import com.homedeck.settings.withAlarmHoursMode
 
 class RoomSensorsTest {
     @Test
@@ -68,5 +71,39 @@ class AlarmHoursTest {
         // Thursday night ends at 7 on Friday morning.
         assertFalse(s.inAlarmHours(at(4, 7)))
         assertEquals("23:00", s.alarmsQuietUntil(at(4, 12)))
+    }
+}
+
+class QuietHoursTest {
+    private fun at(day: Int, hour: Int) = java.time.LocalDateTime.of(2026, 12, 7 + day, hour, 30) // 7 Dec 2026 is a Monday
+    private val s = com.homedeck.settings.Settings() // 22:00 to 07:00 every night
+
+    @Test
+    fun quietHoursFollowTheChosenNights() {
+        assertTrue(s.inQuietHours(at(0, 23)))
+        assertTrue(s.inQuietHours(at(1, 3)))
+        assertFalse(s.inQuietHours(at(1, 12)))
+        assertFalse("equal start and end means none", s.copy(nightDimStartHour = 7).inQuietHours(at(1, 7)))
+        // No Saturday: Saturday night is awake, but early Saturday still belongs to Friday night.
+        val noSat = s.copy(quietDays = com.homedeck.settings.ALL_DAYS and (1 shl 5).inv())
+        assertFalse(noSat.inQuietHours(at(5, 23)))
+        assertFalse(noSat.inQuietHours(at(6, 3)))
+        assertTrue(noSat.inQuietHours(at(5, 3)))
+        assertFalse(s.copy(quietDays = 0).inQuietHours(at(0, 23)))
+    }
+
+    @Test
+    fun weekendQuietHoursAndAlarmsOutsideThem() {
+        val w = s.copy(quietWeekendSeparate = true, quietWeekendStartHour = 23, quietWeekendEndHour = 9)
+        assertFalse(w.inQuietHours(at(4, 22)))
+        assertTrue(w.inQuietHours(at(5, 8)))
+        assertFalse("Sunday night is a weekday night", w.inQuietHours(at(7, 8)))
+
+        val a = com.homedeck.settings.Settings().withAlarmHoursMode(com.homedeck.settings.AlarmHoursMode.OUTSIDE_QUIET)
+        assertFalse(a.inAlarmHours(at(0, 23)))
+        assertTrue(a.inAlarmHours(at(1, 12)))
+        assertEquals("07:00", a.alarmsQuietUntil(at(1, 3)))
+        assertEquals("outside quiet hours", a.alarmHoursText(at(1, 12)))
+        assertEquals(com.homedeck.settings.AlarmHoursMode.OUTSIDE_QUIET, a.alarmHoursMode)
     }
 }

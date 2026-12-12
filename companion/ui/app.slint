@@ -118,7 +118,7 @@ export struct FieldRow {
     // The label's aside ("0 = off"), or what is wrong with the value.
     note: string,
     invalid: bool,
-    // bool, choice, number, colour or text.
+    // bool, choice, number, colour, text or days.
     kind: string,
     value: string,
     unit: string,
@@ -128,6 +128,8 @@ export struct FieldRow {
     // Matches the search box.
     matches: bool,
     swatch: color,
+    // For days fields: Monday to Sunday.
+    days: [bool],
 }
 
 export struct SectionRow {
@@ -344,6 +346,8 @@ export component AppWindow inherits Window {
     callback field-edited(int, string);
     callback field-chosen(int, int);
     callback field-step(int, bool);
+    // Flips one day (0 = Monday) of a days field.
+    callback field-day(int, int);
     callback field-reset(int);
     callback search-changed(string);
     callback apply-show-settings();
@@ -777,6 +781,24 @@ export component AppWindow inherits Window {
                                             width: 210px;
                                             text: f.value;
                                             edited(t) => { root.field-edited(i, t); }
+                                        }
+                                        if f.kind == "days": HorizontalLayout {
+                                            spacing: 4px;
+                                            width: 210px;
+                                            for on[d] in f.days: Rectangle {
+                                                y: (parent.height - 28px) / 2;
+                                                width: 26px;
+                                                height: 28px;
+                                                border-radius: 8px;
+                                                background: on ? #60cdff : (day-touch.has-hover ? #ffffff24 : #ffffff14);
+                                                Text {
+                                                    text: ["M", "T", "W", "T", "F", "S", "S"][d];
+                                                    font-size: 12px;
+                                                    font-weight: 600;
+                                                    color: on ? #000000 : Theme.muted;
+                                                }
+                                                day-touch := TouchArea { mouse-cursor: pointer; clicked => { root.field-day(i, d); } }
+                                            }
                                         }
                                     }
                                 }

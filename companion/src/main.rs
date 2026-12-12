@@ -207,6 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let sample = r#"{"fields":[
             {"key":"themeMode","section":"Display","label":"Theme","type":"choice","value":"AUTO","options":[{"value":"AUTO","label":"Auto (quiet hours)"},{"value":"DAY","label":"Always day"}]},
             {"key":"dayBrightnessPercent","section":"Display","label":"Day brightness","type":"number","value":"100","unit":"%"},
+            {"key":"quietDays","section":"Display","label":"Quiet hours on","type":"days","value":"1111100"},
             {"key":"clock24h","section":"Display","label":"24-hour clock","type":"bool","value":"true"},
             {"key":"inactivityDimMinutes","section":"Display","label":"Dim when idle after (0 = off)","type":"number","value":"5","unit":"min"},
             {"key":"clockColorRgb","section":"Display","label":"Clock colour (hex RRGGBB, blank = theme)","type":"text","value":""},
@@ -509,6 +510,7 @@ fn field_row(f: &show_settings::Field, value: &str, changed: bool, query: &str) 
         changed,
         matches: !q.is_empty() && (f.label.to_lowercase().contains(&q) || f.section.to_lowercase().contains(&q)),
         swatch: show_settings::hex_rgb(value).map_or(slint::Color::from_argb_u8(0, 0, 0, 0), |v| hex_color(&format!("{v:06x}"))),
+        days: ModelRc::new(VecModel::from(if f.kind == "days" { (0..7).map(|d| value.as_bytes().get(d) == Some(&b'1')).collect() } else { Vec::new() })),
     }
 }
 
@@ -605,6 +607,12 @@ fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         };
         if let Some(value) = next {
             e(i as usize, value);
+        }
+    });
+    let (e, r) = (edit.clone(), rows.clone());
+    ui.on_field_day(move |i, day| {
+        if let Some(row) = r.row_data(i as usize) {
+            e(i as usize, show_settings::flip_day(&row.value, day as usize));
         }
     });
     let (r, d, q, t) = (rows.clone(), drawn.clone(), query.clone(), tally.clone());

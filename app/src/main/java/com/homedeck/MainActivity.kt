@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.homedeck.settings.inQuietHours
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.ui.text.font.FontWeight
@@ -200,14 +201,14 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val glucose by app.glucose.state.collectAsState()
     // The hour, not the minute, so this whole tree recomposes once an hour rather than every minute.
     val now = rememberNowMillis()
-    val hour by remember { derivedStateOf { localHour(now.value) } }
+    val hour by remember { derivedStateOf { localTime(now.value).truncatedTo(java.time.temporal.ChronoUnit.HOURS) } }
+    val quiet = settings.inQuietHours(hour)
 
     // Any touch counts as activity: it restarts the inactivity dim timer and the idle return on the pager.
     // Only read in snapshot flows: reading it in composition would recompose every page on each touch.
     val touches = remember { mutableIntStateOf(0) }
     var dimmed by remember { mutableStateOf(false) }
-    val scheduledStandby = settings.onboardingComplete && settings.blankDuringQuietHours &&
-        isNightAt(hour, settings.nightDimStartHour, settings.nightDimEndHour)
+    val scheduledStandby = settings.onboardingComplete && settings.blankDuringQuietHours && quiet
     val standbyMinutes = when {
         !settings.onboardingComplete -> 0
         scheduledStandby -> max(settings.screenTimeoutMinutes, 1)
@@ -245,12 +246,12 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     }
     val dark = settings.onboardingComplete && settings.darkScreenOff && roomDark
     var darkBlanked by remember { mutableStateOf(false) }
-    LaunchedEffect(dark) {
+    LaunchedEffect(dark, settings.darkScreenOffMinutes) {
         darkBlanked = false
         if (dark) {
             snapshotFlow { touches.intValue }.collectLatest {
                 darkBlanked = false
-                delay(DARK_SCREEN_OFF_MS)
+                delay(settings.darkScreenOffMinutes * 60_000L)
                 darkBlanked = true
             }
         }
@@ -261,7 +262,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         derivedStateOf { lux.value?.takeIf { settings.ambientDim }?.let { roomScale(it, settings.fullLux) } ?: 1f }
     }
 
-    val night = resolveNight(settings.themeMode, hour, settings.nightDimStartHour, settings.nightDimEndHour)
+    val night = resolveNight(settings.themeMode, quiet)
     val palette: Palette = rememberAnimatedPalette(
         when {
             !night -> DayPalette
@@ -371,7 +372,6 @@ private fun localTime(millis: Long): java.time.LocalDateTime =
 internal fun mutedUntilText(until: Long): String? =
     if (until <= 0L || until == Long.MAX_VALUE) null else DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until))
 
-private const val DARK_SCREEN_OFF_MS = 2 * 60_000L
 
 
 @Composable
@@ -608,7 +608,7 @@ private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> U
     val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
     val away by app.phoneAway.collectAsState()
     val mutedUntil by app.mutedUntil.collectAsState()
-    val night = resolveNight(settings.themeMode, localHour(now), settings.nightDimStartHour, settings.nightDimEndHour)
+    val night = resolveNight(settings.themeMode, settings.inQuietHours(localTime(now)))
     // Settings are read fresh before each save so a toggle never writes back a stale copy.
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
     QuickPanel(

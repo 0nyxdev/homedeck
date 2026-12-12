@@ -100,6 +100,13 @@ fun isNightAt(hour: Int, startHour: Int, endHour: Int): Boolean = when {
     else -> hour >= startHour || hour < endHour
 }
 
+/** DAY and NIGHT force the theme; AUTO follows the quiet-hours schedule. */
+fun resolveNight(mode: ThemeMode, quiet: Boolean): Boolean = when (mode) {
+    ThemeMode.DAY -> false
+    ThemeMode.NIGHT -> true
+    ThemeMode.AUTO -> quiet
+}
+
 /** DAY and NIGHT force the theme; AUTO follows the night schedule. */
 fun resolveNight(mode: ThemeMode, hour: Int, startHour: Int, endHour: Int): Boolean = when (mode) {
     ThemeMode.DAY -> false

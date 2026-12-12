@@ -5,6 +5,10 @@ import android.content.Intent
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -300,20 +304,29 @@ fun SettingsScreen(
                             }
                             Group(
                                 "Quiet hours",
-                                footer = if (d.blankDuringQuietHours) "The screen goes black during quiet hours. Tap once to wake it."
-                                else "The screen dims to night brightness during quiet hours.",
+                                footer = (if (d.blankDuringQuietHours) "The screen goes black during quiet hours. Tap once to wake it."
+                                else "The screen dims to night brightness during quiet hours.") +
+                                    " Days are the nights quiet hours start on, so Friday covers early Saturday." +
+                                    (if (d.quietWeekendSeparate) " Weekend hours cover Friday and Saturday nights, or Saturday and Sunday for daytime hours." else ""),
                             ) {
                                 val hourText = { h: Int -> "%02d:00".format(h) }
                                 ChoiceRow("Starts", d.nightDimStartHour, (0..23).toList(), hourText) { d = d.copy(nightDimStartHour = it) }
                                 ChoiceRow("Ends", d.nightDimEndHour, (0..23).toList(), hourText) { d = d.copy(nightDimEndHour = it) }
+                                DaysRow("On", d.quietDays) { d = d.copy(quietDays = it) }
+                                ToggleRow("Different at the weekend", d.quietWeekendSeparate) { d = d.copy(quietWeekendSeparate = it) }
+                                if (d.quietWeekendSeparate) {
+                                    ChoiceRow("Weekend starts", d.quietWeekendStartHour, (0..23).toList(), hourText) { d = d.copy(quietWeekendStartHour = it) }
+                                    ChoiceRow("Weekend ends", d.quietWeekendEndHour, (0..23).toList(), hourText) { d = d.copy(quietWeekendEndHour = it) }
+                                }
                                 ToggleRow("Turn screen off", d.blankDuringQuietHours) { d = d.copy(blankDuringQuietHours = it) }
                             }
                             Group(
                                 "Room light",
-                                footer = "Uses the light sensor above the screen. In the dark, a tap wakes the screen for two minutes.",
+                                footer = "Uses the light sensor above the screen. In the dark, a tap wakes the screen until the timer runs out again.",
                             ) {
                                 ToggleRow("Dim with room light", d.ambientDim) { d = d.copy(ambientDim = it) }
                                 ToggleRow("Screen off in the dark", d.darkScreenOff) { d = d.copy(darkScreenOff = it) }
+                                if (d.darkScreenOff) IntRow("Off after", d.darkScreenOffMinutes, "min") { d = d.copy(darkScreenOffMinutes = it) }
                                 if (d.ambientDim || d.darkScreenOff) {
                                     InfoRow("Room now", roomLux?.let { if (it < 10f) "%.1f lux".format(it) else "${it.toInt()} lux" } ?: "No reading yet")
                                     IntRow("Dark below", d.darkLux, "lux") { d = d.copy(darkLux = it) }
@@ -393,13 +406,16 @@ fun SettingsScreen(
                                 }
                             }
                             Group(
-                                "Only at certain hours",
-                                footer = if (d.alarmHoursLimited) "Outside these hours low, high and no-data alarms stay quiet. Urgent low always sounds." +
-                                    (if (d.alarmWeekendSeparate) " Weekend hours cover Friday and Saturday nights, or Saturday and Sunday for daytime hours." else "")
-                                else "Alarms can sound at any time.",
+                                "When alarms sound",
+                                footer = when (d.alarmHoursMode) {
+                                    AlarmHoursMode.ALL_DAY -> "Alarms can sound at any time."
+                                    AlarmHoursMode.OUTSIDE_QUIET -> "During quiet hours (Display) low, high and no-data alarms stay quiet. Urgent low always sounds."
+                                    AlarmHoursMode.SET_HOURS -> "Outside these hours low, high and no-data alarms stay quiet. Urgent low always sounds." +
+                                        (if (d.alarmWeekendSeparate) " Weekend hours cover Friday and Saturday nights, or Saturday and Sunday for daytime hours." else "")
+                                },
                             ) {
-                                ToggleRow("Limit alarm hours", d.alarmHoursLimited) { d = d.copy(alarmHoursLimited = it) }
-                                if (d.alarmHoursLimited) {
+                                ChoiceRow("Alarms sound", d.alarmHoursMode, AlarmHoursMode.entries, { it.label }) { d = d.withAlarmHoursMode(it) }
+                                if (d.alarmHoursMode == AlarmHoursMode.SET_HOURS) {
                                     val hourText = { h: Int -> "%02d:00".format(h) }
                                     ChoiceRow("From", d.alarmFromHour, (0..23).toList(), hourText) { d = d.copy(alarmFromHour = it) }
                                     ChoiceRow("Until", d.alarmToHour, (0..23).toList(), hourText) { d = d.copy(alarmToHour = it) }
@@ -623,6 +639,30 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     RowShell(onClick = { onChange(!checked) }, role = Role.Switch) {
         Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** Seven day toggles, Monday first, over a bit mask (bit 0 Monday). */
+@Composable
+private fun DaysRow(label: String, days: Int, onChange: (Int) -> Unit) {
+    RowShell {
+        Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            java.time.DayOfWeek.entries.forEach { day ->
+                val on = quietDayOn(days, day)
+                val name = day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                        .toggleable(value = on, role = Role.Checkbox) { onChange(days xor (1 shl (day.value - 1))) }
+                        .semantics { contentDescription = name },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(name.take(1), fontWeight = FontWeight.SemiBold,
+                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
+                }
+            }
+        }
     }
 }
 

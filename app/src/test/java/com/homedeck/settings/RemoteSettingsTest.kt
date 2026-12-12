@@ -35,6 +35,9 @@ class RemoteSettingsTest {
         assertEquals(null, apply("clockColorRgb" to "").getOrThrow().clockColorRgb)
         assertEquals(0xFF0000, apply("clockColorRgb" to "#ff0000").getOrThrow().clockColorRgb)
         assertEquals(Panel.GLUCOSE, apply("defaultPanel" to "GLUCOSE").getOrThrow().defaultPanel)
+        assertEquals(0b0011111, apply("quietDays" to "1111100").getOrThrow().quietDays)
+        assertTrue(apply("quietDays" to "11").isFailure)
+        assertEquals(true, apply("alarmHoursMode" to "OUTSIDE_QUIET").getOrThrow().alarmQuietHours)
         // Units change first, so a threshold in the same batch is read in the new unit.
         val mgdl = apply("units" to "MG_DL", "lowMgDl" to "80").getOrThrow()
         assertEquals(80, mgdl.lowMgDl)

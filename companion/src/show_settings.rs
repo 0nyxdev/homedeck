@@ -73,6 +73,15 @@ impl Field {
 }
 
 /// "FFAA00" or "#ffaa00" as 0xRRGGBB.
+/// Flips one day (0 = Monday) of a "1111100" days value; anything malformed counts as every day.
+pub fn flip_day(value: &str, day: usize) -> String {
+    let mut days: Vec<u8> = if value.len() == 7 && value.bytes().all(|b| b == b'0' || b == b'1') { value.bytes().collect() } else { vec![b'1'; 7] };
+    if let Some(d) = days.get_mut(day) {
+        *d = if *d == b'1' { b'0' } else { b'1' };
+    }
+    String::from_utf8(days).unwrap_or_default()
+}
+
 pub fn hex_rgb(v: &str) -> Option<u32> {
     let h = v.trim().trim_start_matches('#');
     (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten()
@@ -246,6 +255,13 @@ mod tests {
         assert_eq!(colour.problem("#ffaa00"), None);
         assert!(colour.problem("ffaa0").is_some());
         assert_eq!(hex_rgb("FFAA00"), Some(0xFFAA00));
+    }
+
+    #[test]
+    fn days_flip_one_at_a_time() {
+        assert_eq!(flip_day("1111111", 5), "1111101");
+        assert_eq!(flip_day("1111101", 5), "1111111");
+        assert_eq!(flip_day("junk", 0), "0111111");
     }
 
     #[test]
