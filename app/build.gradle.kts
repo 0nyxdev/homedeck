@@ -89,6 +89,8 @@ android {
     lint {
         // targetSdk 30 is deliberate per spec; not a Play-upload target yet.
         disable += "ExpiredTargetSdkVersion"
+        // Lint the app, not its tests: test code ships nowhere, and analysing it was a third of lint's time.
+        ignoreTestSources = true
     }
 }
 
