@@ -163,6 +163,8 @@ fun SettingsScreen(
     onClearHistory: (() -> Unit)? = null,
     /** "Seen 2 min ago" / "Away" for the saved phone address, or null. */
     phoneStatus: String? = null,
+    /** The light sensor's reading now, in lux; null without a sensor or reading yet. */
+    roomLux: Float? = null,
 ) {
     val context = LocalContext.current
     // One draft of every plain value. The typed thresholds and colour keep their own text, so "3." survives typing.
@@ -190,6 +192,7 @@ fun SettingsScreen(
         clockColorRgb = clockColorHex.trim().takeIf { it.isNotEmpty() }?.let { it.removePrefix("#").toIntOrNull(16) ?: -1 },
         lluPatientId = d.lluPatientId.trim(),
         haBaseUrl = d.haBaseUrl.trim(),
+        haWeatherEntity = d.haWeatherEntity.trim(),
         alarmPhoneBluetooth = d.alarmPhoneBluetooth.trim(),
     )
     // Compare against the untouched form, not [settings]: unit rounding (mmol/L) would otherwise read as a change.
@@ -311,6 +314,11 @@ fun SettingsScreen(
                             ) {
                                 ToggleRow("Dim with room light", d.ambientDim) { d = d.copy(ambientDim = it) }
                                 ToggleRow("Screen off in the dark", d.darkScreenOff) { d = d.copy(darkScreenOff = it) }
+                                if (d.ambientDim || d.darkScreenOff) {
+                                    InfoRow("Room now", roomLux?.let { if (it < 10f) "%.1f lux".format(it) else "${it.toInt()} lux" } ?: "No reading yet")
+                                    IntRow("Dark below", d.darkLux, "lux") { d = d.copy(darkLux = it) }
+                                    IntRow("Full brightness from", d.fullLux, "lux", 5) { d = d.copy(fullLux = it) }
+                                }
                             }
                             Group("When idle", footer = "0 turns a timer off.") {
                                 IntRow("Dim after", d.inactivityDimMinutes, "min") { d = d.copy(inactivityDimMinutes = it) }
@@ -386,7 +394,8 @@ fun SettingsScreen(
                             }
                             Group(
                                 "Only at certain hours",
-                                footer = if (d.alarmHoursLimited) "Outside these hours low, high and no-data alarms stay quiet. Urgent low always sounds."
+                                footer = if (d.alarmHoursLimited) "Outside these hours low, high and no-data alarms stay quiet. Urgent low always sounds." +
+                                    (if (d.alarmWeekendSeparate) " Weekend hours cover Friday and Saturday nights, or Saturday and Sunday for daytime hours." else "")
                                 else "Alarms can sound at any time.",
                             ) {
                                 ToggleRow("Limit alarm hours", d.alarmHoursLimited) { d = d.copy(alarmHoursLimited = it) }
@@ -394,7 +403,18 @@ fun SettingsScreen(
                                     val hourText = { h: Int -> "%02d:00".format(h) }
                                     ChoiceRow("From", d.alarmFromHour, (0..23).toList(), hourText) { d = d.copy(alarmFromHour = it) }
                                     ChoiceRow("Until", d.alarmToHour, (0..23).toList(), hourText) { d = d.copy(alarmToHour = it) }
+                                    ToggleRow("Different at the weekend", d.alarmWeekendSeparate) { d = d.copy(alarmWeekendSeparate = it) }
+                                    if (d.alarmWeekendSeparate) {
+                                        ChoiceRow("Weekend from", d.alarmWeekendFromHour, (0..23).toList(), hourText) { d = d.copy(alarmWeekendFromHour = it) }
+                                        ChoiceRow("Weekend until", d.alarmWeekendToHour, (0..23).toList(), hourText) { d = d.copy(alarmWeekendToHour = it) }
+                                    }
                                 }
+                            }
+                            Group(
+                                "Mute button",
+                                footer = "The button on top of the Show mutes alarms (except urgent low) and dims the screen. Press again, or tap the red badge, to unmute.",
+                            ) {
+                                ChoiceRow("Mute lasts", d.muteHours, MUTE_HOUR_CHOICES, ::muteLengthLabel) { d = d.copy(muteHours = it) }
                             }
                             Group(
                                 "Only when my phone is in the room",
@@ -445,6 +465,7 @@ fun SettingsScreen(
                             Group("Home Assistant") {
                                 TextRow("URL", d.haBaseUrl, placeholder = "https://ha.local:8123", keyboard = KeyboardType.Uri) { d = d.copy(haBaseUrl = it) }
                                 TextRow("Token", haToken, placeholder = "Long-lived access token", password = true) { haToken = it }
+                                TextRow("Weather", d.haWeatherEntity, placeholder = "weather.home (shown on the clock)") { d = d.copy(haWeatherEntity = it) }
                                 ActionRow("Save token", enabled = haToken.isNotBlank()) {
                                     onSaveHaToken(haToken.trim()); haToken = ""
                                 }
@@ -459,6 +480,7 @@ fun SettingsScreen(
                             }
                             Group("PC companion", footer = "Controls whatever is playing on the PC: Spotify, browsers, VLC and more.") {
                                 ToggleRow("Media controls on clock", d.clockMediaControls) { d = d.copy(clockMediaControls = it) }
+                                ToggleRow("Volume buttons control the PC", d.volumeKeysPc) { d = d.copy(volumeKeysPc = it) }
                                 Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSettings() } }
                             }
                         }

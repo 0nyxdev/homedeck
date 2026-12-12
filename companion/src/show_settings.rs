@@ -84,12 +84,40 @@ pub struct Report {
     #[serde(default)]
     pub applied: u64,
     pub error: Option<String>,
+    /// Older Shows send none.
+    #[serde(default)]
+    pub status: Option<Status>,
+}
+
+/// What the Show is doing right now, for the device card and the tray icon.
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct Status {
+    /// Latest reading as shown, e.g. "5.2"; blank when there is no recent one.
+    pub glucose: String,
+    pub unit: String,
+    pub trend: String,
+    /// urgent, low, high, ok or stale.
+    pub level: String,
+    pub muted: bool,
+    /// "Muted until 07:00" or "Muted"; blank when not muted.
+    pub mute: String,
+    pub alarms: String,
+    /// 0-100, or -1 when unknown.
+    pub brightness: i32,
+    pub lux: Option<f32>,
 }
 
 #[derive(Serialize, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct Edits {
     pub id: u64,
     pub edits: BTreeMap<String, String>,
+    /// This PC's microphone or camera is in use; the Show puts up an "On air" sign.
+    pub on_air: bool,
+    /// Mute mode asked for here, until the Show reports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mute: Option<bool>,
 }
 
 #[derive(Default)]
@@ -99,8 +127,13 @@ pub struct ShowSettings {
     next_id: u64,
     /// Outcome of the last edits: None while none finished, Some("") saved, Some(reason) rejected.
     pub outcome: Option<String>,
-    /// Bumped whenever fields or outcome change, so the window knows to redraw.
+    /// Bumped whenever fields, outcome or status change, so the window knows to redraw.
     pub revision: u64,
+    pub status: Option<Status>,
+    /// Set by the window from the microphone and camera watcher.
+    pub on_air: bool,
+    /// Mute mode the user asked for here; cleared once the Show reports it.
+    pub mute: Option<bool>,
 }
 
 impl ShowSettings {
@@ -109,7 +142,7 @@ impl ShowSettings {
         // Time-based, so ids never repeat across restarts; the Show skips ids it has already applied.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         self.next_id = now.max(self.next_id + 1);
-        self.pending = Some(Edits { id: self.next_id, edits });
+        self.pending = Some(Edits { id: self.next_id, edits, on_air: false, mute: None });
         self.outcome = None;
     }
 
@@ -128,10 +161,18 @@ impl ShowSettings {
             self.fields = report.fields;
             self.revision += 1;
         }
-        match &self.pending {
-            Some(p) => Edits { id: p.id, edits: p.edits.clone() },
-            None => Edits { id: 0, edits: BTreeMap::new() },
+        if report.status != self.status {
+            self.status = report.status;
+            self.revision += 1;
         }
+        if self.status.as_ref().is_some_and(|s| Some(s.muted) == self.mute) {
+            self.mute = None;
+        }
+        let (id, edits) = match &self.pending {
+            Some(p) => (p.id, p.edits.clone()),
+            None => (0, BTreeMap::new()),
+        };
+        Edits { id, edits, on_air: self.on_air, mute: self.mute }
     }
 }
 
@@ -141,7 +182,7 @@ mod tests {
 
     fn report(applied: u64, error: Option<&str>, value: &str) -> Report {
         let field = Field { key: "clock24h".into(), section: "Display".into(), label: "24-hour".into(), kind: "bool".into(), value: value.into(), unit: String::new(), options: vec![] };
-        Report { fields: vec![field], applied, error: error.map(Into::into) }
+        Report { fields: vec![field], applied, error: error.map(Into::into), status: None }
     }
 
     #[test]
@@ -216,5 +257,21 @@ mod tests {
         let r: Report = serde_json::from_str(r#"{"fields":[{"key":"units","section":"Glucose","label":"Units","type":"choice","value":"MMOL","options":[{"value":"MMOL","label":"mmol/L"}]}]}"#).unwrap();
         assert_eq!(r.fields[0].options[0].label, "mmol/L");
         assert_eq!(r.applied, 0);
+        assert_eq!(r.status, None);
+    }
+
+    #[test]
+    fn mute_requests_last_until_the_show_reports_them() {
+        let mut s = ShowSettings { on_air: true, mute: Some(true), ..Default::default() };
+        let status = |muted| Some(Status { muted, glucose: "5.2".into(), ..Default::default() });
+        let mut r = report(0, None, "true");
+        r.status = status(false);
+        let reply = s.report(r);
+        assert_eq!((reply.on_air, reply.mute), (true, Some(true)));
+        assert_eq!(serde_json::to_value(&reply).unwrap()["onAir"], true);
+        let mut r = report(0, None, "true");
+        r.status = status(true);
+        assert_eq!(s.report(r).mute, None);
+        assert_eq!(s.status.as_ref().map(|s| s.glucose.as_str()), Some("5.2"));
     }
 }

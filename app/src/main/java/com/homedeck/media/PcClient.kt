@@ -62,6 +62,26 @@ internal data class PcButton(
     val caption: String = "",
     /** Hash of the button's picture; changes when the picture does. Null when it has none. */
     val image: String? = null,
+    /** For toggles such as the PC microphone: true while it is muted. Null for ordinary buttons. */
+    val active: Boolean? = null,
+)
+
+/** What the Show is doing, for the companion's status card and tray icon. */
+@Serializable
+internal data class ShowStatus(
+    /** Latest reading as shown, e.g. "5.2"; blank when there is no recent one. */
+    val glucose: String = "",
+    val unit: String = "",
+    val trend: String = "",
+    /** urgent, low, high, ok, or stale. */
+    val level: String = "stale",
+    val muted: Boolean = false,
+    /** "Muted until 07:00" or "Muted"; blank when not muted. */
+    val mute: String = "",
+    val alarms: String = "",
+    /** Screen brightness 0-100, or -1 when unknown. */
+    val brightness: Int = -1,
+    val lux: Float? = null,
 )
 
 /** What the Show posts to the companion: its editable settings, and how the last edits went. */
@@ -70,11 +90,19 @@ internal data class SettingsReport(
     val fields: List<com.homedeck.settings.RemoteField>,
     val applied: Long = 0,
     val error: String? = null,
+    val status: ShowStatus? = null,
 )
 
 /** Edits waiting in the companion; id 0 means none. */
 @Serializable
-internal data class SettingsEdits(val id: Long = 0, val edits: Map<String, String> = emptyMap())
+internal data class SettingsEdits(
+    val id: Long = 0,
+    val edits: Map<String, String> = emptyMap(),
+    /** The PC's microphone or camera is in use. */
+    val onAir: Boolean = false,
+    /** Mute mode as asked for on the PC; null when it asked for nothing. */
+    val mute: Boolean? = null,
+)
 
 @Serializable
 private class PcError(val error: String = "")

@@ -15,12 +15,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.sp
-import com.homedeck.device.rememberRoomLight
+import com.homedeck.device.nextDark
+import com.homedeck.device.roomScale
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.runtime.rememberUpdatedState
+import android.view.KeyEvent
+import androidx.compose.runtime.DisposableEffect
+import com.homedeck.media.PcMediaAction
 import androidx.compose.runtime.IntState
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.flow.collectLatest
@@ -56,6 +62,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -74,6 +83,8 @@ import com.homedeck.media.rememberPcMedia
 import com.homedeck.settings.OnboardingScreen
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
+import com.homedeck.settings.alarmHoursText
+import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.SettingsScreen
 import com.homedeck.settings.ThemeMode
 import com.homedeck.ui.DayPalette
@@ -132,6 +143,20 @@ class MainActivity : ComponentActivity() {
         showingUntil = android.os.SystemClock.elapsedRealtime() + 2_000L
     }
 
+    // Both the press and its release are taken, so the Show's own volume panel never appears.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = pcKey(keyCode, true) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = pcKey(keyCode, false) || super.onKeyUp(keyCode, event)
+
+    private fun pcKey(keyCode: Int, press: Boolean): Boolean {
+        val up = when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> true
+            KeyEvent.KEYCODE_VOLUME_DOWN -> false
+            else -> return false
+        }
+        return pcVolume?.invoke(up, press) == true
+    }
+
     // singleTask: a Home press while running arrives here and resets to the clock page.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -150,6 +175,9 @@ class MainActivity : ComponentActivity() {
         val homeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
         @Volatile private var showingUntil = 0L
+
+        /** Set while PC music can take the volume buttons: (up, pressed) -> whether the PC took the key. */
+        var pcVolume: ((up: Boolean, press: Boolean) -> Boolean)? = null
 
         /** Whether the clock is in front, or was until a moment ago. */
         fun showingRecently() = android.os.SystemClock.elapsedRealtime() <= showingUntil
@@ -207,8 +235,13 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     }
 
     // Room light: scales brightness, and a dark room can turn the screen off after two minutes untouched.
-    val room by rememberRoomLight(settings.onboardingComplete && (settings.ambientDim || settings.darkScreenOff))
-    val dark = settings.darkScreenOff && room.dark
+    // Read only inside derived state and snapshot flows, so a lux change redraws nothing unless brightness or darkness changes.
+    val lux = app.roomLux.collectAsState()
+    var roomDark by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.darkLux) {
+        snapshotFlow { lux.value }.collect { l -> if (l != null) roomDark = nextDark(roomDark, l, settings.darkLux) }
+    }
+    val dark = settings.onboardingComplete && settings.darkScreenOff && roomDark
     var darkBlanked by remember { mutableStateOf(false) }
     LaunchedEffect(dark) {
         darkBlanked = false
@@ -222,7 +255,9 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     }
     val off = blanked || darkBlanked
     val muted by app.muteButton.collectAsState()
-    val scale = if (settings.ambientDim) room.scale else 1f
+    val scale by remember(settings.ambientDim, settings.fullLux) {
+        derivedStateOf { lux.value?.takeIf { settings.ambientDim }?.let { roomScale(it, settings.fullLux) } ?: 1f }
+    }
 
     val night = resolveNight(settings.themeMode, hour, settings.nightDimStartHour, settings.nightDimEndHour)
     val palette: Palette = rememberAnimatedPalette(
@@ -241,13 +276,13 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
             dimmed -> low
             else -> settings.dayBrightnessPercent / 100f * scale
         }
-        window.attributes = window.attributes.apply {
-            screenBrightness = when {
-                off -> 0f
-                muted -> minOf(chosen, MUTED_BRIGHTNESS)
-                else -> chosen
-            }.coerceAtLeast(if (off) 0f else 0.01f)
-        }
+        val level = when {
+            off -> 0f
+            muted -> minOf(chosen, MUTED_BRIGHTNESS)
+            else -> chosen
+        }.coerceAtLeast(if (off) 0f else 0.01f)
+        window.attributes = window.attributes.apply { screenBrightness = level }
+        app.screenBrightness = level
         (context as? MainActivity)?.hideBars()
     }
 
@@ -283,9 +318,17 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                             Onboarding(app, settings)
                         }
                     }
-                    if (muted && !off) {
-                        val scope = rememberCoroutineScope()
-                        MutedBadge(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { scope.launch { app.settingsRepo.setMuted(false) } }
+                    val onAir by app.pcOnAir.collectAsState()
+                    if ((muted || onAir) && !off) {
+                        Column(Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (onAir) OnAirBadge()
+                            if (muted) {
+                                val scope = rememberCoroutineScope()
+                                val until by app.mutedUntil.collectAsState()
+                                MutedBadge(Modifier, mutedUntilText(until)) { scope.launch { app.setMute(false) } }
+                            }
+                        }
                     }
                     if (off) {
                         Box(
@@ -308,9 +351,24 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     }
 }
 
+/** The PC's microphone or camera is in use: a sign for anyone about to walk in. */
+@Composable
+private fun OnAirBadge() {
+    val p = LocalPalette.current
+    Row(
+        Modifier.clip(CircleShape).background(p.alarm).padding(horizontal = 16.dp, vertical = 6.dp)
+            .semantics { contentDescription = "On a call: the PC's microphone or camera is in use" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
+        Spacer(Modifier.width(8.dp))
+        Text("ON AIR", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+    }
+}
+
 /** Shown in mute mode, so it's clear why alarms are paused and the screen is dim. Tapping it unmutes. */
 @Composable
-private fun MutedBadge(modifier: Modifier, onUnmute: () -> Unit) {
+private fun MutedBadge(modifier: Modifier, until: String?, onUnmute: () -> Unit) {
     val p = LocalPalette.current
     Row(
         modifier.clip(CircleShape).background(p.alarm.copy(alpha = 0.22f))
@@ -320,9 +378,16 @@ private fun MutedBadge(modifier: Modifier, onUnmute: () -> Unit) {
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(p.alarm))
         Spacer(Modifier.width(8.dp))
-        Text("Muted · alarms paused", color = p.text, fontSize = 13.sp)
+        Text(if (until != null) "Muted until $until · alarms paused" else "Muted · alarms paused", color = p.text, fontSize = 13.sp)
     }
 }
+
+private fun localTime(millis: Long): java.time.LocalDateTime =
+    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+
+/** "07:00" for a timed mute, null for one that lasts until the button is pressed again. */
+internal fun mutedUntilText(until: Long): String? =
+    if (until <= 0L || until == Long.MAX_VALUE) null else DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until))
 
 private const val DARK_SCREEN_OFF_MS = 2 * 60_000L
 
@@ -382,8 +447,19 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // recomposes every page, which costs a dropped frame mid-swipe on the Show.
     val clockMedia by rememberUpdatedState(settings.clockMediaControls)
     val settingsShown by rememberUpdatedState(settingsOpen)
-    val pcMedia = rememberPcMedia(pcPairing) {
-        !settingsShown && pagerState.currentPage.let { it == PAGE_PC || (clockMedia && it == PAGE_CLOCK) }
+    val pcShown = { !settingsShown && pagerState.currentPage.let { it == PAGE_PC || (clockMedia && it == PAGE_CLOCK) } }
+    val pcMedia = rememberPcMedia(pcPairing, pcShown)
+    // While PC music is on screen, the Show's volume buttons change the PC's volume instead of the Show's.
+    val volumeKeys by rememberUpdatedState(settings.volumeKeysPc)
+    DisposableEffect(pcMedia) {
+        MainActivity.pcVolume = pcMedia?.let { state ->
+            { up: Boolean, press: Boolean ->
+                (volumeKeys && pcShown() && state.playback?.available == true).also { taken ->
+                    if (taken && press) scope.launch { state.send(if (up) PcMediaAction.VolumeUp else PcMediaAction.VolumeDown) }
+                }
+            }
+        }
+        onDispose { MainActivity.pcVolume = null }
     }
 
     fun goTo(page: Int) {
@@ -432,6 +508,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onGlucoseTap = { goTo(PAGE_GLUCOSE) },
                         onLongPress = { settingsOpen = true },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
+                        weather = app.weather.collectAsState().value,
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
                             { ClockPcMedia(state, onOpen = { goTo(PAGE_PC) }) }
                         },
@@ -494,6 +571,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onTestAlarm = { AlarmController.test(AlarmType.LOW) },
                         onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
                         onClearHistory = { scope.launch { app.glucose.deleteAll() } },
+                        roomLux = app.roomLux.collectAsState().value,
                         phoneStatus = run {
                             val away by app.phoneAway.collectAsState()
                             val seen by app.phoneLastSeen.collectAsState()
@@ -549,7 +627,7 @@ private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> U
     val now by rememberNowMillis(15_000L)
     val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
     val away by app.phoneAway.collectAsState()
-    val muted by app.muteButton.collectAsState()
+    val mutedUntil by app.mutedUntil.collectAsState()
     val night = resolveNight(settings.themeMode, localHour(now), settings.nightDimStartHour, settings.nightDimEndHour)
     // Settings are read fresh before each save so a toggle never writes back a stale copy.
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
@@ -558,10 +636,10 @@ private fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> U
         pausedUntil = pausedUntil,
         nowMillis = now,
         phoneAway = away,
-        muteButton = muted,
-        alarmHours = if (settings.alarmHoursLimited && settings.alarmFromHour != settings.alarmToHour)
-            "%02d:00–%02d:00".format(settings.alarmFromHour, settings.alarmToHour) else null,
-        inAlarmHours = com.homedeck.alarm.inAlarmHours(settings.alarmHoursLimited, localHour(now), settings.alarmFromHour, settings.alarmToHour),
+        muteButton = mutedUntil > 0L,
+        mutedUntil = mutedUntilText(mutedUntil),
+        alarmHours = settings.alarmHoursText(localTime(now)),
+        quietUntil = settings.alarmsQuietUntil(localTime(now)),
         nightOn = settings.themeMode == ThemeMode.NIGHT,
         brightness = if (night) max(settings.nightBrightness, 1) else settings.dayBrightnessPercent,
         onPause = { m -> scope.launch { app.settingsRepo.pauseAlarmsUntil(System.currentTimeMillis() + m * MINUTE_MS) } },

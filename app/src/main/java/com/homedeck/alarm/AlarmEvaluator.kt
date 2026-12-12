@@ -165,9 +165,23 @@ const val PHONE_AWAY_AFTER_MILLIS = 20 * 60_000L
 fun alarmsActive(enabled: Boolean, phoneAway: Boolean, pausedUntilMillis: Long, nowMillis: Long): Boolean =
     enabled && !phoneAway && nowMillis >= pausedUntilMillis
 
-/** Whether [hour] falls in the alarm hours. Unlimited, or the same start and end hour, means all day; 22 to 7 wraps midnight. */
-fun inAlarmHours(limited: Boolean, hour: Int, fromHour: Int, toHour: Int): Boolean =
-    !limited || fromHour == toHour || com.homedeck.ui.isNightAt(hour, fromHour, toHour)
+/** Alarm hours starting on one day, e.g. 22 to 7. The same hour twice means all day. */
+data class HourWindow(val from: Int, val to: Int) {
+    val allDay get() = from == to
+    val wraps get() = from > to
+}
+
+/**
+ * Whether [hour] on [day] is inside the alarm hours, where [windowFor] gives the window starting on a day.
+ * A window that wraps midnight belongs to the day it starts on, so 03:00 Saturday is in Friday's 22 to 7.
+ */
+fun inAlarmHours(day: java.time.DayOfWeek, hour: Int, windowFor: (java.time.DayOfWeek) -> HourWindow): Boolean {
+    val today = windowFor(day)
+    val yesterday = windowFor(day.minus(1))
+    return today.allDay ||
+        (if (today.wraps) hour >= today.from else hour in today.from until today.to) ||
+        (yesterday.wraps && hour < yesterday.to)
+}
 
 fun phoneAway(configured: Boolean, lastSeenMillis: Long, nowMillis: Long): Boolean =
     configured && nowMillis - lastSeenMillis > PHONE_AWAY_AFTER_MILLIS

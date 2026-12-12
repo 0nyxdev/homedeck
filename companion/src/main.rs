@@ -6,6 +6,7 @@ mod media;
 mod pairing;
 mod server;
 mod show_settings;
+mod tray_status;
 mod updater;
 
 use buttons::{Action, Button, COLORS};
@@ -113,15 +114,62 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_menu_on_left_click(false)
         .build()?;
 
+    // "On air": the Show puts up a sign while an app here uses the microphone or camera.
+    let settings = shared.settings.clone();
+    std::thread::spawn(move || loop {
+        let on = tray_status::on_air();
+        settings.lock().unwrap().on_air = on;
+        std::thread::sleep(Duration::from_secs(3));
+    });
+    let settings = shared.settings.clone();
+    ui.on_toggle_mute(move || {
+        let mut s = settings.lock().unwrap();
+        let muted = s.mute.unwrap_or_else(|| s.status.as_ref().is_some_and(|st| st.muted));
+        s.mute = Some(!muted);
+    });
+
     // Connection status: the Show checks in every few seconds while it is paired.
     let weak = ui.as_weak();
-    let (seen, show_ip) = (shared.last_seen.clone(), shared.show_ip.clone());
+    let (seen, show_ip, settings) = (shared.last_seen.clone(), shared.show_ip.clone(), shared.settings.clone());
     let status = slint::Timer::default();
     let mut tooltip = String::new();
+    let mut icon_shown = (String::new(), String::new());
+    // Snapshots draw a made-up status, so the live one stays out of the way.
+    let live = snapshot_dir.is_none();
     status.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
-        let Some(ui) = weak.upgrade() else { return };
+        let Some(ui) = weak.upgrade().filter(|_| live) else { return };
         let connected = seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         ui.set_show_connected(connected);
+        let (st, on_air, asked) = {
+            let s = settings.lock().unwrap();
+            (s.status.clone().filter(|_| connected), s.on_air, s.mute)
+        };
+        ui.set_on_air(on_air);
+        ui.set_st_known(st.is_some());
+        let reading = st.as_ref().filter(|s| !s.glucose.is_empty()).map(|s| (s.glucose.clone(), s.level.clone()));
+        if let Some(s) = &st {
+            ui.set_st_glucose(if s.glucose.is_empty() { "".into() } else { format!("{} {} {}", s.glucose, s.unit, s.trend).trim().into() });
+            ui.set_st_level(s.level.clone().into());
+            ui.set_st_alarms(s.alarms.clone().into());
+            ui.set_st_mute(s.mute.clone().into());
+            // A mute asked for here shows straight away; the Show confirms within a few seconds.
+            ui.set_st_muted(asked.unwrap_or(s.muted));
+            let screen = match s.brightness {
+                0 => "Screen off".to_string(),
+                b if b > 0 => format!("Screen {b}%"),
+                _ => String::new(),
+            };
+            let room = s.lux.map(|l| format!("room {} lux", if l < 10.0 { format!("{l:.1}") } else { format!("{l:.0}") }));
+            ui.set_st_screen([Some(screen).filter(|s| !s.is_empty()), room].into_iter().flatten().collect::<Vec<_>>().join(" · ").into());
+        }
+        // The reading in the tray: drawn into the icon, and spelled out in the tooltip.
+        let shown = reading.clone().unwrap_or_default();
+        if shown != icon_shown {
+            let icon = reading.as_ref().and_then(|(g, l)| tray_status::glucose_icon(g, l));
+            let icon = icon.map(|i| Icon::from_rgba(i.into_raw(), 32, 32).expect("valid icon")).unwrap_or_else(tray_icon_image);
+            let _ = _tray.set_icon(Some(icon));
+            icon_shown = shown;
+        }
         if let Some(ip) = *show_ip.lock().unwrap() {
             ui.set_show_ip(ip.to_string().into());
         }
@@ -132,7 +180,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.set_pair_status("".into());
             ui.set_toast("Echo Show connected.".into());
         }
-        let text = format!("HomeDeck Companion: {}", if connected { "Echo Show connected" } else { "Echo Show not connected" });
+        let text = match (&st, connected) {
+            (Some(s), _) if !s.glucose.is_empty() => format!("HomeDeck: {} {} {}{}", s.glucose, s.unit, s.trend, if s.muted { " · muted" } else { "" }),
+            (_, true) => "HomeDeck Companion: Echo Show connected".to_string(),
+            _ => "HomeDeck Companion: Echo Show not connected".to_string(),
+        };
         if text != tooltip {
             let _ = _tray.set_tooltip(Some(&text));
             tooltip = text;
@@ -770,6 +822,20 @@ fn snapshots(ui: &AppWindow, dir: &std::path::Path) -> Result<(), Box<dyn std::e
         ("show-settings", Box::new(|ui: &AppWindow| {
             ui.set_editing(false);
             ui.set_tab(0);
+            ui.set_show_connected(true);
+            ui.set_st_known(true);
+            ui.set_st_glucose("5.2 mmol/L →".into());
+            ui.set_st_level("ok".into());
+            ui.set_st_alarms("Alarms on".into());
+            ui.set_st_screen("Screen 40% · room 12 lux".into());
+        })),
+        ("show-status-muted", Box::new(|ui: &AppWindow| {
+            ui.set_st_muted(true);
+            ui.set_st_mute("Muted until 07:00".into());
+            ui.set_st_alarms("Alarms paused · urgent low still sounds".into());
+            ui.set_st_glucose("3.6 mmol/L ↓".into());
+            ui.set_st_level("low".into());
+            ui.set_on_air(true);
         })),
         ("show-settings-edited", Box::new(|ui: &AppWindow| {
             ui.invoke_field_step(1, false);

@@ -41,14 +41,6 @@ data class GlucoseState(
         return nowMillis - timestamp !in -FUTURE_TOLERANCE_MILLIS..thresholdMinutes * 60_000
     }
 
-    /** Calculated mg/dL per minute from the last two readings. Null when unknown or the gap is over 15 min. */
-    fun deltaPerMinute(): Double? {
-        val a = latest ?: return null
-        val b = previous ?: return null
-        val minutes = (a.timestampMillis - b.timestampMillis) / 60_000.0
-        return if (minutes <= 0 || minutes > STALE_AFTER_MINUTES) null else (a.mgdl - b.mgdl) / minutes
-    }
-
     fun freshness(nowMillis: Long, thresholdMinutes: Long = STALE_AFTER_MINUTES): FreshnessState {
         return when {
             notConfigured -> FreshnessState.NotConfigured

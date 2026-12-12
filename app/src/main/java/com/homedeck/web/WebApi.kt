@@ -1,5 +1,6 @@
 package com.homedeck.web
 
+import com.homedeck.ui.glucose.ratePerMinute
 import com.homedeck.deck.DeckAction
 import com.homedeck.deck.DeckButton
 import com.homedeck.glucose.GlucoseEntity
@@ -63,13 +64,15 @@ class WebApi(private val deps: WebDeps, private val limiter: FailureLimiter = Fa
         val g = deps.glucose()
         val now = deps.now()
         val latest = g.latest
+        // The same 5-15 minute rate as the glucose page, so the two never disagree.
+        val rate = latest?.let { l -> ratePerMinute(deps.history(l.timestampMillis - 15 * 60_000L), l.timestampMillis, l.mgdl) }
         val json = buildString {
             append("{")
             append("\"units\":${quote(if (s.units == GlucoseUnit.MMOL) "mmol" else "mgdl")},")
             append("\"low\":${s.lowMgDl},\"high\":${s.highMgDl},\"urgentLow\":${s.urgentLowMgDl},")
             append("\"freshness\":${quote(g.freshness(now, s.staleMinutes.toLong()).name)},")
             append("\"demo\":${g.demo},")
-            append("\"deltaPerMinute\":${g.deltaPerMinute()?.takeIf { it.isFinite() } ?: "null"},")
+            append("\"deltaPerMinute\":${rate?.takeIf { it.isFinite() } ?: "null"},")
             append("\"error\":${g.error?.let(::quote) ?: "null"},")
             if (latest == null) append("\"latest\":null")
             else append("\"latest\":{\"t\":${latest.timestampMillis},\"mgdl\":${latest.mgdl},\"trend\":${latest.trend?.name?.let(::quote) ?: "null"}}")

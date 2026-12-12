@@ -81,6 +81,8 @@ private val specs: List<Spec> = listOf(
     bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
     bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
     bool("darkScreenOff", "Display", "Screen off in the dark (after 2 min)", { it.darkScreenOff }) { copy(darkScreenOff = it) },
+    number("darkLux", "Display", "Dark below", "lux", { it.darkLux }) { copy(darkLux = it) },
+    number("fullLux", "Display", "Full brightness from", "lux", { it.fullLux }) { copy(fullLux = it) },
     number("inactivityDimMinutes", "Display", "Dim when idle after (0 = off)", "min", { it.inactivityDimMinutes }) { copy(inactivityDimMinutes = it) },
     number("screenTimeoutMinutes", "Display", "Screen off when idle after (0 = off)", "min", { it.screenTimeoutMinutes }) { copy(screenTimeoutMinutes = it) },
     bool("clock24h", "Display", "24-hour clock", { it.clock24h }) { copy(clock24h = it) },
@@ -118,6 +120,15 @@ private val specs: List<Spec> = listOf(
         get = { it.alarmFromHour.toString() }, set = { s, v -> s.copy(alarmFromHour = v.toInt()) }),
     Spec("alarmToHour", "Alarms", "Alarms until", "choice", options = { _, _ -> hourOptions },
         get = { it.alarmToHour.toString() }, set = { s, v -> s.copy(alarmToHour = v.toInt()) }),
+    bool("alarmWeekendSeparate", "Alarms", "Different hours at the weekend", { it.alarmWeekendSeparate }) { copy(alarmWeekendSeparate = it) },
+    Spec("alarmWeekendFromHour", "Alarms", "Weekend alarms from", "choice", options = { _, _ -> hourOptions },
+        get = { it.alarmWeekendFromHour.toString() }, set = { s, v -> s.copy(alarmWeekendFromHour = v.toInt()) }),
+    Spec("alarmWeekendToHour", "Alarms", "Weekend alarms until", "choice", options = { _, _ -> hourOptions },
+        get = { it.alarmWeekendToHour.toString() }, set = { s, v -> s.copy(alarmWeekendToHour = v.toInt()) }),
+    Spec("muteHours", "Alarms", "Mute button lasts", "choice",
+        options = { _, _ -> MUTE_HOUR_CHOICES.map { RemoteOption(it.toString(), muteLengthLabel(it)) } },
+        get = { it.muteHours.toString() },
+        set = { s, v -> s.copy(muteHours = v.toIntOrNull()?.takeIf { it in MUTE_HOUR_CHOICES } ?: throw IllegalArgumentException("Unknown mute length")) }),
     Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
         options = { s, paired ->
             listOf(RemoteOption("", "Off (always alarm)")) +
@@ -140,7 +151,10 @@ private val specs: List<Spec> = listOf(
     bool("webEnabled", "Connections", "Web dashboard", { it.webEnabled }) { copy(webEnabled = it) },
     number("webPort", "Connections", "Web dashboard port", "", { it.webPort }) { copy(webPort = it) },
     Spec("haBaseUrl", "Connections", "Home Assistant URL", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
+    Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
+        get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
     bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },
+    bool("volumeKeysPc", "Connections", "Volume buttons control the PC while its music shows", { it.volumeKeysPc }) { copy(volumeKeysPc = it) },
 )
 
 /** Every companion-editable setting with its current value. [pairedPhones] maps Bluetooth address to name. */
@@ -158,7 +172,7 @@ private val exportKeys = setOf(
     "clockMediaControls", "showPageIndicators", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
-    "ambientDim", "darkScreenOff",
+    "ambientDim", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc",
 )
 
 /** The exportable settings as typed JSON values. */

@@ -28,6 +28,11 @@ import com.homedeck.settings.remoteFields
 import com.homedeck.media.PcClient
 import com.homedeck.media.PcPairing
 import com.homedeck.media.SettingsReport
+import com.homedeck.media.ShowStatus
+import com.homedeck.settings.alarmsQuietUntil
+import com.homedeck.ui.formatGlucose
+import com.homedeck.ui.trendArrow
+import com.homedeck.ui.unitLabel
 import com.homedeck.alarm.pairedDevices
 import com.homedeck.settings.importJson
 import com.homedeck.web.WebApi
@@ -41,14 +46,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import com.homedeck.alarm.PHONE_AWAY_AFTER_MILLIS
 import com.homedeck.alarm.alarmsActive
 import com.homedeck.alarm.phoneAway
-import com.homedeck.alarm.inAlarmHours
-import com.homedeck.ui.localHour
+import com.homedeck.settings.inAlarmHours
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
 import kotlinx.coroutines.flow.SharingStarted
+import com.homedeck.device.roomLux
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import com.homedeck.alarm.phoneInRange
@@ -98,6 +103,7 @@ open class HomeDeckApp : Application() {
         }
         watchPhonePresence()
         watchMuteButton()
+        watchWeather()
         bridgeGlucoseToAlarms()
         runWebDashboard()
         syncCompanionSettings()
@@ -116,12 +122,15 @@ open class HomeDeckApp : Application() {
                 while (true) {
                     val reply = try {
                         val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@HomeDeckApp))
-                        client.syncSettings(SettingsReport(fields, applied, error))
+                        client.syncSettings(SettingsReport(fields, applied, error, showStatus()))
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         null
                     }
+                    pcOnAir.value = reply?.onAir == true
+                    // The companion keeps asking until the status it gets back matches.
+                    reply?.mute?.let { if (it != muteButton.value) setMute(it) }
                     if (reply != null && reply.id != 0L && reply.id != applied) {
                         val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
                         result.getOrNull()?.let { settingsRepo.save(it) }
@@ -133,6 +142,45 @@ open class HomeDeckApp : Application() {
                 }
             }
         }
+    }
+
+    /** The PC's microphone or camera is in use, as last reported by the companion. */
+    val pcOnAir = MutableStateFlow(false)
+
+    /** Screen brightness 0-1 as last set by the home screen, or -1 before it has. */
+    @Volatile var screenBrightness = -1f
+
+    private suspend fun showStatus(): ShowStatus {
+        val s = settingsRepo.settings.first()
+        val now = System.currentTimeMillis()
+        val g = glucose.state.value
+        val r = g.latest?.takeUnless { g.isStale(now) }
+        val until = mutedUntil.value
+        val paused = settingsRepo.alarmsPausedUntil.first()
+        val alarms = when {
+            !s.alarmEnabled -> "Alarms off"
+            until > now -> "Alarms paused · urgent low still sounds"
+            paused > now -> "Paused until ${mutedUntilText(paused)} · urgent low still sounds"
+            phoneAway.value -> "Phone away · urgent low still sounds"
+            else -> s.alarmsQuietUntil(java.time.LocalDateTime.now())?.let { "Quiet until $it · urgent low still sounds" } ?: "Alarms on"
+        }
+        return ShowStatus(
+            glucose = r?.let { formatGlucose(it.mgdl, s.units) } ?: "",
+            unit = unitLabel(s.units),
+            trend = r?.let { trendArrow(it.trend) } ?: "",
+            level = when {
+                r == null -> "stale"
+                r.mgdl < s.urgentLowMgDl -> "urgent"
+                r.mgdl < s.lowMgDl -> "low"
+                r.mgdl > s.highMgDl -> "high"
+                else -> "ok"
+            },
+            muted = until > now,
+            mute = if (until <= now) "" else mutedUntilText(until)?.let { "Muted until $it" } ?: "Muted",
+            alarms = alarms,
+            brightness = if (screenBrightness < 0) -1 else (screenBrightness * 100).roundToInt(),
+            lux = roomLux.value,
+        )
     }
 
     /** Starts, restarts or stops the LAN dashboard whenever its settings change. */
@@ -213,7 +261,7 @@ open class HomeDeckApp : Application() {
         val held = combine(phoneAway, muteButton) { away, muted -> away || muted }
         combine(glucose.state, settingsAndPause, GlucosePollService.health, held, ticks) { state, (settings, pausedUntil), poll, away, _ ->
             val now = System.currentTimeMillis()
-            val quietHours = !inAlarmHours(settings.alarmHoursLimited, localHour(now), settings.alarmFromHour, settings.alarmToHour)
+            val quietHours = !settings.inAlarmHours(java.time.LocalDateTime.now())
             AlarmInputs(state, settings, poll.startRefused, alarmsActive(settings.alarmEnabled, away || quietHours, pausedUntil, now))
         }
             .onEach { (state, settings, startRefused, active) ->
@@ -233,7 +281,36 @@ open class HomeDeckApp : Application() {
     val phoneLastSeen = MutableStateFlow(System.currentTimeMillis())
 
     /** Mute mode: alarms pause (urgent low still sounds), the screen dims and a badge shows. */
-    val muteButton: StateFlow<Boolean> by lazy { settingsRepo.muted.stateIn(scope, SharingStarted.Eagerly, false) }
+    /** "12° Cloudy" from the Home Assistant weather entity for the clock; null when off or unavailable. */
+    val weather = MutableStateFlow<String?>(null)
+
+    private fun watchWeather() {
+        scope.launch {
+            settingsRepo.settings.map { it.haWeatherEntity.trim() to it.haBaseUrl }.distinctUntilChanged().collectLatest { (entity, _) ->
+                weather.value = null
+                if (entity.isEmpty()) return@collectLatest
+                while (true) {
+                    val (base, token) = haConfig() ?: return@collectLatest
+                    ha.weather(base, token, entity).onSuccess { weather.value = it }.onFailure { weather.value = null }
+                    delay(15 * 60_000L)
+                }
+            }
+        }
+    }
+
+    /** Room light in lux from the ambient light sensor; null until the first reading. */
+    val roomLux: StateFlow<Float?> by lazy { roomLux(this).stateIn(scope, SharingStarted.Eagerly, null) }
+
+    val mutedUntil: StateFlow<Long> by lazy { settingsRepo.mutedUntil.stateIn(scope, SharingStarted.Eagerly, 0L) }
+    val muteButton: StateFlow<Boolean> by lazy { mutedUntil.map { it > 0L }.stateIn(scope, SharingStarted.Eagerly, false) }
+
+    /** Turns mute mode on for the chosen length, or off. */
+    suspend fun toggleMute() = setMute(settingsRepo.mutedUntil.first() <= System.currentTimeMillis())
+
+    suspend fun setMute(on: Boolean) {
+        val hours = settingsRepo.settings.first().muteHours
+        settingsRepo.setMutedUntil(if (!on) 0L else if (hours == 0) Long.MAX_VALUE else System.currentTimeMillis() + hours * 3_600_000L)
+    }
 
     /**
      * Under LineageOS the Show's top (mic/camera) button is a power key: it turns the screen off. The clock keeps the
@@ -244,12 +321,20 @@ open class HomeDeckApp : Application() {
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (!MainActivity.showingRecently()) return
-                scope.launch { settingsRepo.setMuted(!settingsRepo.muted.first()) }
+                scope.launch { toggleMute() }
                 @Suppress("DEPRECATION") // still the only way for an app to turn the screen back on from the background
                 val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE
                 getSystemService(PowerManager::class.java).newWakeLock(flags, "homedeck:mute-button").acquire(1_000L)
             }
         }, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        // A timed mute ends by itself.
+        scope.launch {
+            while (true) {
+                val until = settingsRepo.mutedUntil.first()
+                if (until in 1..System.currentTimeMillis()) settingsRepo.setMutedUntil(0L)
+                delay(30_000L)
+            }
+        }
     }
 
     private fun watchPhonePresence() {

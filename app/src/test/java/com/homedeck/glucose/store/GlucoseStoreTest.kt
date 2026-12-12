@@ -24,21 +24,6 @@ class GlucoseStoreTest {
         GlucoseRepository(LibreLinkUpClient(), dao, credentials = { null }, clock = { now })
 
     @Test
-    fun deltaUsesLastTwoReadingsAndNullsLargeGaps() = runBlocking {
-        val repo = repo(FakeGlucoseDao())
-        repo.enterDemo()
-        repo.ingestDemo(listOf(reading(now - 5 * min, 100.0), reading(now, 130.0)))
-        assertEquals(6.0, repo.state.value.deltaPerMinute()!!, 1e-9)
-
-        repo.ingestDemo(listOf(reading(now + 1 * min, 131.0)))
-        assertEquals(1.0, repo.state.value.deltaPerMinute()!!, 1e-9)
-
-        val far = GlucoseState(latest = reading(now), previous = reading(now - 20 * min))
-        assertNull(far.deltaPerMinute())
-        assertNull(GlucoseState(latest = reading(now)).deltaPerMinute())
-    }
-
-    @Test
     fun sameTimestampIsDeduplicated() = runBlocking {
         val dao = FakeGlucoseDao()
         val repo = repo(dao)

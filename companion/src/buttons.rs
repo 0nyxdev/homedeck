@@ -19,11 +19,13 @@ pub enum Action {
     Hotkey { keys: String },
     Lock,
     Sleep,
+    /// Mutes or unmutes this PC's default microphone.
+    MicMute,
 }
 
 impl Action {
     /// Kinds offered in the editor, in order, with the label shown for each.
-    pub const KINDS: [(&'static str, &'static str); 9] = [
+    pub const KINDS: [(&'static str, &'static str); 10] = [
         ("launch", "Open app or file"),
         ("url", "Open website"),
         ("command", "Run command"),
@@ -31,6 +33,7 @@ impl Action {
         ("volume_up", "Volume up"),
         ("volume_down", "Volume down"),
         ("mute", "Mute"),
+        ("mic_mute", "Mute microphone"),
         ("lock", "Lock PC"),
         ("sleep", "Sleep PC"),
     ];
@@ -47,6 +50,7 @@ impl Action {
             Action::Hotkey { .. } => "hotkey",
             Action::Lock => "lock",
             Action::Sleep => "sleep",
+            Action::MicMute => "mic_mute",
         }
     }
 
@@ -85,6 +89,7 @@ impl Action {
             "mute" => Action::Hotkey { keys: "volumemute".into() },
             "lock" => Action::Lock,
             "sleep" => Action::Sleep,
+            "mic_mute" => Action::MicMute,
             _ => return Err("Choose what the button does.".into()),
         })
     }
@@ -102,6 +107,7 @@ impl Action {
             "hotkey" => "Shortcut",
             "volume_up" | "volume_down" | "mute" => "Volume",
             "lock" => "Lock",
+            "mic_mute" => "Microphone",
             _ => "Sleep",
         }
     }
@@ -129,6 +135,9 @@ pub struct PublicButton<'a> {
     /// Changes whenever the picture does, so the Show knows when to fetch it again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<&'a str>,
+    /// For toggles such as the microphone: true while it is muted, so the Show can colour the tile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
 }
 
 pub const COLORS: [&str; 6] = ["#3a3a3c", "#0a84ff", "#30d158", "#ff9f0a", "#ff453a", "#bf5af2"];
@@ -141,7 +150,18 @@ pub fn defaults() -> Vec<Button> {
 }
 
 pub fn public(buttons: &[Button]) -> Vec<PublicButton<'_>> {
-    buttons.iter().map(|b| PublicButton { id: &b.id, label: &b.label, color: &b.color, caption: b.action.caption(), image: b.image.as_deref() }).collect()
+    let mic = buttons.iter().any(|b| b.action == Action::MicMute).then(mic_muted).flatten();
+    buttons
+        .iter()
+        .map(|b| PublicButton {
+            id: &b.id,
+            label: &b.label,
+            color: &b.color,
+            caption: b.action.caption(),
+            image: b.image.as_deref(),
+            active: if b.action == Action::MicMute { mic } else { None },
+        })
+        .collect()
 }
 
 pub fn new_id(buttons: &[Button]) -> String {
@@ -226,6 +246,10 @@ pub fn run(action: &Action) -> Result<(), String> {
             let ok = unsafe { windows::Win32::System::Power::SetSuspendState(false, false, false) };
             if ok { Ok(()) } else { Err("Windows refused to sleep".into()) }
         }
+        Action::MicMute => {
+            let mic = endpoint(true)?;
+            unsafe { mic.SetMute(!mic.GetMute().map_err(|e| e.to_string())?.as_bool(), std::ptr::null()) }.map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -233,7 +257,7 @@ pub fn run(action: &Action) -> Result<(), String> {
 /// refuses synthetic input (locked or disconnected session).
 fn volume(keys: &str) -> Result<(), String> {
     let none = std::ptr::null();
-    let endpoint = speakers()?;
+    let endpoint = endpoint(false)?;
     unsafe {
         match keys {
             "volumeup" => endpoint.VolumeStepUp(none),
@@ -246,17 +270,27 @@ fn volume(keys: &str) -> Result<(), String> {
 
 /// Whether the default speakers are muted, or None when there are none.
 pub fn muted() -> Option<bool> {
-    unsafe { speakers().ok()?.GetMute().ok().map(|m| m.as_bool()) }
+    unsafe { endpoint(false).ok()?.GetMute().ok().map(|m| m.as_bool()) }
 }
 
-fn speakers() -> Result<windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume, String> {
-    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+/// Whether the default microphone is muted, or None when there is none.
+pub fn mic_muted() -> Option<bool> {
+    unsafe { endpoint(true).ok()?.GetMute().ok().map(|m| m.as_bool()) }
+}
+
+/// The default speakers, or with `capture` the default microphone.
+fn endpoint(capture: bool) -> Result<windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume, String> {
+    use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
-        let speaker = devices.GetDefaultAudioEndpoint(eRender, eConsole).map_err(|_| "No speakers or headphones are connected.")?;
-        speaker.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())
+        let device = if capture {
+            devices.GetDefaultAudioEndpoint(eCapture, eConsole).map_err(|_| "No microphone is connected.")?
+        } else {
+            devices.GetDefaultAudioEndpoint(eRender, eConsole).map_err(|_| "No speakers or headphones are connected.")?
+        };
+        device.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())
     }
 }
 

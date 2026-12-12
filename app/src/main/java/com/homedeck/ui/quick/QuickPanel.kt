@@ -66,9 +66,12 @@ fun QuickPanel(
     nowMillis: Long,
     phoneAway: Boolean,
     muteButton: Boolean,
+    /** When a timed mute ends, e.g. "07:00". */
+    mutedUntil: String?,
     /** "22:00–07:00" when alarm hours are limited, else null. */
     alarmHours: String?,
-    inAlarmHours: Boolean,
+    /** When alarms can next sound while outside the alarm hours, e.g. "22:00"; null inside them. */
+    quietUntil: String?,
     nightOn: Boolean,
     brightness: Int,
     onPause: (minutes: Int) -> Unit,
@@ -98,7 +101,7 @@ fun QuickPanel(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val dot = when {
                         !alarmsOn -> p.warn
-                        paused || phoneAway || muteButton || !inAlarmHours -> p.warn
+                        paused || phoneAway || muteButton || quietUntil != null -> p.warn
                         else -> p.ok
                     }
                     Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
@@ -110,8 +113,8 @@ fun QuickPanel(
                     when {
                         !alarmsOn -> "Off"
                         paused -> "Paused until ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(pausedUntil))}"
-                        muteButton -> "Paused · mute button"
-                        !inAlarmHours -> "Quiet until ${alarmHours?.substringBefore('–')}"
+                        muteButton -> if (mutedUntil != null) "Muted until $mutedUntil" else "Muted"
+                        quietUntil != null -> "Quiet until $quietUntil"
                         phoneAway -> "Paused · phone away"
                         else -> "On"
                     },

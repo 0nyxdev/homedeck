@@ -249,6 +249,16 @@ export component AppWindow inherits Window {
     in property <string> address;
     in property <string> server-error;
     in property <string> show-ip;
+    // What the Show is doing, from its last check-in; st-known is false until an up-to-date Show reports.
+    in property <bool> st-known;
+    in property <string> st-glucose;
+    in property <string> st-level;
+    in property <string> st-alarms;
+    in property <string> st-mute;
+    in property <string> st-screen;
+    in property <bool> st-muted;
+    in property <bool> on-air;
+    callback toggle-mute();
     in property <bool> pairing;
     in property <string> pair-status;
     // 0 nothing yet, 1 working, 2 paired, 3 failed
@@ -299,6 +309,7 @@ export component AppWindow inherits Window {
         "Turns this PC's volume up.",
         "Turns this PC's volume down.",
         "Mutes or unmutes this PC.",
+        "Mutes or unmutes this PC's microphone. The tile on the Show turns red while it is muted.",
         "Locks this PC.",
         "Puts this PC to sleep.",
     ];
@@ -592,6 +603,48 @@ export component AppWindow inherits Window {
                     }
                 }
                 if root.updating && root.update-status != "": Text { text: root.update-status; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+
+                // Live status: the reading, alarms, mute mode and screen.
+                if root.st-known: Card {
+                    height: 76px;
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 16px;
+                        spacing: 16px;
+                        Text {
+                            min-width: 96px;
+                            vertical-alignment: center;
+                            text: root.st-glucose != "" ? root.st-glucose : "No reading";
+                            font-size: root.st-glucose != "" ? 22px : 15px;
+                            font-weight: 600;
+                            color: root.st-level == "urgent" || root.st-level == "low" ? Theme.danger
+                                : root.st-level == "high" ? Theme.warn
+                                : root.st-level == "ok" ? Theme.ok : Theme.muted;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: root.st-muted ? root.st-mute + " · " + root.st-alarms : root.st-alarms;
+                                font-size: 13px;
+                                color: root.st-muted ? Theme.warn : Theme.text;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.st-screen + (root.on-air ? " · On air sign showing" : "");
+                                font-size: 12px;
+                                color: Theme.muted;
+                                overflow: elide;
+                            }
+                        }
+                        PillButton {
+                            y: 22px;
+                            label: root.st-muted ? "Unmute" : "Mute";
+                            primary: root.st-muted;
+                            clicked => { root.toggle-mute(); }
+                        }
+                    }
+                }
 
                 if root.show-fields.length == 0: Card {
                     height: 90px;

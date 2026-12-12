@@ -49,4 +49,12 @@ class HomeAssistantClientTest {
         req.body!!.writeTo(buf)
         return buf.readUtf8()
     }
+
+    @Test
+    fun weatherReadsConditionAndTemperature() {
+        assertEquals("12° Partly cloudy", HomeAssistantClient.weatherText("""{"state":"partlycloudy","attributes":{"temperature":11.6}}"""))
+        assertEquals("Rain", HomeAssistantClient.weatherText("""{"state":"rainy","attributes":{}}"""))
+        assertEquals("Smoky haze", HomeAssistantClient.weatherText("""{"state":"smoky-haze"}"""))
+        assertThrows(HomeAssistantException::class.java) { HomeAssistantClient.weatherText("""{"state":"unavailable"}""") }
+    }
 }

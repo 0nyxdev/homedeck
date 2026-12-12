@@ -134,6 +134,7 @@ internal class PcMediaState(private val client: PcClient) {
             pressing = null
         }
         done = button.id
+        if (button.active != null) refreshButtons() // a toggle: show its new state now
         delay(1_200)
         if (done == button.id) done = null
     }
@@ -453,7 +454,8 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
         LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.buttons, key = { it.id }) { button ->
-                val tint = runCatching { Color(android.graphics.Color.parseColor(button.color)) }
+                // A muted microphone is red whatever colour the button was given.
+                val tint = if (button.active == true) p.alarm else runCatching { Color(android.graphics.Color.parseColor(button.color)) }
                     .getOrDefault(p.text.copy(alpha = .12f))
                 val shape = RoundedCornerShape(16.dp)
                 Row(
@@ -477,7 +479,11 @@ private fun PcButtonGrid(state: PcMediaState, modifier: Modifier) {
                         val (caption, colour) = when (button.id) {
                             state.pressing -> "Running…" to p.text
                             state.done -> "Done ✓" to p.ok
-                            else -> button.caption to p.muted
+                            else -> when (button.active) {
+                                true -> "Muted" to p.text
+                                false -> "Live" to p.muted
+                                null -> button.caption to p.muted
+                            }
                         }
                         if (caption.isNotBlank()) Text(caption, color = colour, fontSize = 13.sp, maxLines = 1)
                     }

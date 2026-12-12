@@ -46,6 +46,10 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
             }
         }
 
+    /** The weather entity's state as "12° Cloudy". */
+    suspend fun weather(baseUrl: String, token: String, entityId: String): Result<String> =
+        execute { stateRequest(baseUrl, token, entityId) }.mapCatching(::weatherText)
+
     /** GET {base}/api/ with the token. Success proves the URL is reachable and the token is accepted. */
     suspend fun ping(baseUrl: String, token: String): Result<Unit> =
         execute { pingRequest(baseUrl, token) }.map { }
@@ -71,6 +75,23 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
     }
 
     internal companion object {
+        /** "12° Cloudy" from a weather.* state; the condition alone when there is no temperature. */
+        internal fun weatherText(body: String): String {
+            val json = Json.parseToJsonElement(body).jsonObject
+            val condition = json["state"]?.jsonPrimitive?.content ?: throw HomeAssistantException("No weather state")
+            if (condition == "unavailable" || condition == "unknown") throw HomeAssistantException("Weather unavailable")
+            val label = WEATHER_LABELS[condition] ?: condition.replace('-', ' ').replaceFirstChar(Char::uppercase)
+            val temp = json["attributes"]?.jsonObject?.get("temperature")?.jsonPrimitive?.content?.toDoubleOrNull()
+            return if (temp == null) label else "${kotlin.math.round(temp).toInt()}° $label"
+        }
+
+        private val WEATHER_LABELS = mapOf(
+            "clear-night" to "Clear", "cloudy" to "Cloudy", "exceptional" to "Unusual weather", "fog" to "Fog",
+            "hail" to "Hail", "lightning" to "Thunder", "lightning-rainy" to "Thunderstorms", "partlycloudy" to "Partly cloudy",
+            "pouring" to "Heavy rain", "rainy" to "Rain", "snowy" to "Snow", "snowy-rainy" to "Sleet", "sunny" to "Sunny",
+            "windy" to "Windy", "windy-variant" to "Windy",
+        )
+
         private val defaultHttp = OkHttpClient()
         private val JSON = "application/json".toMediaType()
 

@@ -44,6 +44,8 @@ object SettingsLimits {
     val HISTORY_DAYS = 1..365
     val AUTO_RETURN_MINUTES = 0..60
     val INACTIVITY_MINUTES = 0..120
+    val DARK_LUX = 0..100
+    val FULL_LUX = 2..2000
     val SCREEN_TIMEOUT_MINUTES = 0..120
     val HOURS = 0..23
     val RGB = 0..0xFFFFFF
@@ -60,6 +62,10 @@ data class Settings(
     val lluEmailPresent: Boolean = false,
     val lluPatientId: String = "",
     val haBaseUrl: String = "",
+    /** A Home Assistant weather entity (weather.home) shown on the clock; blank shows none. */
+    val haWeatherEntity: String = "",
+    /** The Show's volume buttons change the PC's volume while PC music is on screen. */
+    val volumeKeysPc: Boolean = true,
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
     val alarmPhoneBluetooth: String = "",
     /** How often to page the phone; longer saves phone battery. */
@@ -98,10 +104,20 @@ data class Settings(
     val ambientDim: Boolean = true,
     /** Turn the screen off once the room has been dark for two minutes. */
     val darkScreenOff: Boolean = false,
+    /** The room counts as dark below this. */
+    val darkLux: Int = 1,
+    /** Full brightness from this much room light. */
+    val fullLux: Int = 30,
     /** Low, high and no-data alarms only sound from [alarmFromHour] until [alarmToHour]; urgent low always sounds. */
     val alarmHoursLimited: Boolean = false,
     val alarmFromHour: Int = 22,
     val alarmToHour: Int = 7,
+    /** Different alarm hours at the weekend: Friday and Saturday nights, or Saturday and Sunday for daytime hours. */
+    val alarmWeekendSeparate: Boolean = false,
+    val alarmWeekendFromHour: Int = 23,
+    val alarmWeekendToHour: Int = 9,
+    /** How long a press of the top button mutes for; 0 means until it's pressed again. */
+    val muteHours: Int = 0,
     val urgentLowMgDl: Int = 55,
     val lowMgDl: Int = 70,
     val highMgDl: Int = 250,
@@ -143,7 +159,9 @@ fun Settings.validationError(): String? = when {
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"
     hysteresisMgDl !in SettingsLimits.HYSTERESIS_MGDL -> "Hysteresis must be 0-30 mg/dL"
     nightDimStartHour !in SettingsLimits.HOURS || nightDimEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
-    alarmFromHour !in SettingsLimits.HOURS || alarmToHour !in SettingsLimits.HOURS -> "Alarm hours must be 0-23"
+    alarmFromHour !in SettingsLimits.HOURS || alarmToHour !in SettingsLimits.HOURS ||
+        alarmWeekendFromHour !in SettingsLimits.HOURS || alarmWeekendToHour !in SettingsLimits.HOURS -> "Alarm hours must be 0-23"
+    muteHours !in MUTE_HOUR_CHOICES -> "Mute length must be one of ${MUTE_HOUR_CHOICES.joinToString()} hours"
     nightBrightness !in SettingsLimits.PERCENT -> "Night brightness must be 0-100"
     webEnabled && webPort !in 1024..65535 -> "Web port must be 1024-65535"
     dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
@@ -155,6 +173,9 @@ fun Settings.validationError(): String? = when {
     historyRetentionDays !in SettingsLimits.HISTORY_DAYS -> "History retention must be 1-365 days"
     autoReturnMinutes !in SettingsLimits.AUTO_RETURN_MINUTES -> "Auto-return must be 0-60 minutes"
     inactivityDimMinutes !in SettingsLimits.INACTIVITY_MINUTES -> "Inactivity dim must be 0-120 minutes"
+    darkLux !in SettingsLimits.DARK_LUX -> "Dark level must be 0-100 lux"
+    fullLux !in SettingsLimits.FULL_LUX -> "Full brightness level must be 2-2000 lux"
+    darkLux >= fullLux -> "The dark level must be below the full brightness level"
     screenTimeoutMinutes !in SettingsLimits.SCREEN_TIMEOUT_MINUTES -> "Screen timeout must be 0-120 minutes"
     clockColorRgb != null && clockColorRgb !in SettingsLimits.RGB -> "Clock colour must be a hex value RRGGBB"
     else -> null
@@ -172,11 +193,14 @@ class SettingsRepository(context: Context) {
         store.edit { it[ALARMS_PAUSED_UNTIL] = millis }
     }
 
-    /** Mute mode, toggled by the Show's top button: alarms pause (urgent low still sounds) and the screen dims. */
-    val muted: Flow<Boolean> = store.data.map { it[MUTED] ?: false }.distinctUntilChanged()
+    /**
+     * Mute mode, toggled by the Show's top button: alarms pause (urgent low still sounds) and the screen dims.
+     * The time it ends, [Long.MAX_VALUE] until pressed again, or 0 when not muted.
+     */
+    val mutedUntil: Flow<Long> = store.data.map { it[MUTED_UNTIL] ?: 0L }.distinctUntilChanged()
 
-    suspend fun setMuted(on: Boolean) {
-        store.edit { it[MUTED] = on }
+    suspend fun setMutedUntil(millis: Long) {
+        store.edit { it[MUTED_UNTIL] = millis }
     }
 
     /** Saves all non-secret settings. Callers validate with [Settings.validationError] first. */
@@ -186,6 +210,8 @@ class SettingsRepository(context: Context) {
             it[UNITS] = s.units.name
             it[LLU_PATIENT] = s.lluPatientId.trim()
             it[HA_BASE_URL] = s.haBaseUrl.trim()
+            it[HA_WEATHER] = s.haWeatherEntity.trim()
+            it[VOLUME_KEYS_PC] = s.volumeKeysPc
             it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
             it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckMinutes
             it[CLOCK_24H] = s.clock24h
@@ -216,9 +242,15 @@ class SettingsRepository(context: Context) {
             it[QUIET_HOURS_BLANK] = s.blankDuringQuietHours
             it[AMBIENT_DIM] = s.ambientDim
             it[DARK_SCREEN_OFF] = s.darkScreenOff
+            it[DARK_LUX] = s.darkLux
+            it[FULL_LUX] = s.fullLux
             it[ALARM_HOURS_LIMITED] = s.alarmHoursLimited
             it[ALARM_FROM_HOUR] = s.alarmFromHour
             it[ALARM_TO_HOUR] = s.alarmToHour
+            it[MUTE_HOURS] = s.muteHours
+            it[ALARM_WEEKEND] = s.alarmWeekendSeparate
+            it[ALARM_WEEKEND_FROM] = s.alarmWeekendFromHour
+            it[ALARM_WEEKEND_TO] = s.alarmWeekendToHour
             it[URGENT_LOW] = s.urgentLowMgDl
             it[LOW] = s.lowMgDl
             it[HIGH] = s.highMgDl
@@ -287,6 +319,8 @@ class SettingsRepository(context: Context) {
             lluEmailPresent = this[LLU_EMAIL] != null,
             lluPatientId = this[LLU_PATIENT] ?: d.lluPatientId,
             haBaseUrl = this[HA_BASE_URL] ?: d.haBaseUrl,
+            haWeatherEntity = this[HA_WEATHER] ?: d.haWeatherEntity,
+            volumeKeysPc = this[VOLUME_KEYS_PC] ?: d.volumeKeysPc,
             alarmPhoneBluetooth = this[ALARM_PHONE_BLUETOOTH] ?: d.alarmPhoneBluetooth,
             alarmPhoneCheckMinutes = this[ALARM_PHONE_CHECK]?.coerceIn(L.PHONE_CHECK_MINUTES) ?: d.alarmPhoneCheckMinutes,
             clock24h = this[CLOCK_24H] ?: d.clock24h,
@@ -317,9 +351,15 @@ class SettingsRepository(context: Context) {
             blankDuringQuietHours = this[QUIET_HOURS_BLANK] ?: d.blankDuringQuietHours,
             ambientDim = this[AMBIENT_DIM] ?: d.ambientDim,
             darkScreenOff = this[DARK_SCREEN_OFF] ?: d.darkScreenOff,
+            darkLux = this[DARK_LUX]?.coerceIn(L.DARK_LUX) ?: d.darkLux,
+            fullLux = this[FULL_LUX]?.coerceIn(L.FULL_LUX) ?: d.fullLux,
             alarmHoursLimited = this[ALARM_HOURS_LIMITED] ?: d.alarmHoursLimited,
             alarmFromHour = this[ALARM_FROM_HOUR]?.coerceIn(L.HOURS) ?: d.alarmFromHour,
             alarmToHour = this[ALARM_TO_HOUR]?.coerceIn(L.HOURS) ?: d.alarmToHour,
+            alarmWeekendSeparate = this[ALARM_WEEKEND] ?: d.alarmWeekendSeparate,
+            alarmWeekendFromHour = this[ALARM_WEEKEND_FROM]?.coerceIn(L.HOURS) ?: d.alarmWeekendFromHour,
+            alarmWeekendToHour = this[ALARM_WEEKEND_TO]?.coerceIn(L.HOURS) ?: d.alarmWeekendToHour,
+            muteHours = this[MUTE_HOURS]?.takeIf { it in MUTE_HOUR_CHOICES } ?: d.muteHours,
             urgentLowMgDl = this[URGENT_LOW] ?: d.urgentLowMgDl,
             lowMgDl = this[LOW] ?: d.lowMgDl,
             highMgDl = this[HIGH] ?: d.highMgDl,
@@ -343,7 +383,13 @@ class SettingsRepository(context: Context) {
         val ALARM_PHONE_BLUETOOTH = stringPreferencesKey("alarm_phone_bluetooth")
         val ALARM_PHONE_CHECK = intPreferencesKey("alarm_phone_check_minutes")
         val ALARMS_PAUSED_UNTIL = longPreferencesKey("alarms_paused_until")
-        val MUTED = booleanPreferencesKey("muted")
+        val MUTED_UNTIL = longPreferencesKey("muted_until")
+        val MUTE_HOURS = intPreferencesKey("mute_hours")
+        val HA_WEATHER = stringPreferencesKey("ha_weather_entity")
+        val VOLUME_KEYS_PC = booleanPreferencesKey("volume_keys_pc")
+        val ALARM_WEEKEND = booleanPreferencesKey("alarm_weekend_separate")
+        val ALARM_WEEKEND_FROM = intPreferencesKey("alarm_weekend_from_hour")
+        val ALARM_WEEKEND_TO = intPreferencesKey("alarm_weekend_to_hour")
         val HA_TOKEN = stringPreferencesKey("ha_token_enc")
         val CLOCK_24H = booleanPreferencesKey("clock_24h")
         val CLOCK_SECONDS = booleanPreferencesKey("clock_seconds")
@@ -374,6 +420,8 @@ class SettingsRepository(context: Context) {
         val QUIET_HOURS_BLANK = booleanPreferencesKey("blank_during_quiet_hours")
         val AMBIENT_DIM = booleanPreferencesKey("ambient_dim")
         val DARK_SCREEN_OFF = booleanPreferencesKey("dark_screen_off")
+        val DARK_LUX = intPreferencesKey("dark_lux")
+        val FULL_LUX = intPreferencesKey("full_lux")
         val ALARM_HOURS_LIMITED = booleanPreferencesKey("alarm_hours_limited")
         val ALARM_FROM_HOUR = intPreferencesKey("alarm_from_hour")
         val ALARM_TO_HOUR = intPreferencesKey("alarm_to_hour")
@@ -392,3 +440,37 @@ class SettingsRepository(context: Context) {
 
 private inline fun <reified E : Enum<E>> enumOr(raw: String?, default: E): E =
     runCatching { enumValueOf<E>(raw ?: "") }.getOrDefault(default)
+
+/** How long the top button can mute for, in hours; 0 means until pressed again. */
+val MUTE_HOUR_CHOICES = listOf(0, 1, 2, 4, 8, 12)
+
+fun muteLengthLabel(hours: Int) = if (hours == 0) "Until pressed again" else if (hours == 1) "1 hour" else "$hours hours"
+
+/** The alarm hours that start on [day]. Weekend hours cover Friday and Saturday nights, or Saturday and Sunday by day. */
+fun Settings.alarmWindow(day: java.time.DayOfWeek): com.homedeck.alarm.HourWindow {
+    val week = com.homedeck.alarm.HourWindow(alarmFromHour, alarmToHour)
+    if (!alarmWeekendSeparate) return week
+    val weekend = com.homedeck.alarm.HourWindow(alarmWeekendFromHour, alarmWeekendToHour)
+    val weekendDays = if (weekend.wraps) setOf(java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SATURDAY)
+    else setOf(java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY)
+    return if (day in weekendDays) weekend else week
+}
+
+fun Settings.inAlarmHours(at: java.time.LocalDateTime): Boolean =
+    !alarmHoursLimited || com.homedeck.alarm.inAlarmHours(at.dayOfWeek, at.hour, ::alarmWindow)
+
+/** The alarm hours in force at [at], e.g. "22:00–07:00"; null when alarm hours aren't limited. */
+fun Settings.alarmHoursText(at: java.time.LocalDateTime): String? {
+    if (!alarmHoursLimited) return null
+    val yesterday = alarmWindow(at.dayOfWeek.minus(1))
+    val w = if (yesterday.wraps && at.hour < yesterday.to) yesterday else alarmWindow(at.dayOfWeek)
+    return if (w.allDay) "all day" else "%02d:00–%02d:00".format(w.from, w.to)
+}
+
+/** When alarms can next sound, e.g. "22:00", while outside the alarm hours; null inside them. */
+fun Settings.alarmsQuietUntil(at: java.time.LocalDateTime): String? {
+    if (inAlarmHours(at)) return null
+    val today = alarmWindow(at.dayOfWeek)
+    val from = if (!today.allDay && at.hour < today.from) today.from else alarmWindow(at.dayOfWeek.plus(1)).let { if (it.allDay) 0 else it.from }
+    return "%02d:00".format(from)
+}
