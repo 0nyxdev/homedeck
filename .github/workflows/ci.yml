@@ -68,9 +68,6 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          # Lets the action keep Gradle's configuration cache between runs (~15 s per job).
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - run: ./gradlew testDebugUnitTest
 
   android-lint:
@@ -86,9 +83,6 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          # Lets the action keep Gradle's configuration cache between runs (~15 s per job).
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - run: ./gradlew lintDebug
 
   companion-test:
@@ -119,9 +113,6 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          # Lets the action keep Gradle's configuration cache between runs (~15 s per job).
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       # The Show only accepts an update signed with the key it was installed with.
       - name: Decode signing keystore
         env:
