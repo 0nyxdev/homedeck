@@ -55,7 +55,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Port 8765 from private ranges only, on every network profile, so a network marked Public still works.
 ; Only this step needs admin; Windows asks for it once.
 Filename: "{sys}\cmd.exe"; \
-  Parameters: "/c netsh advfirewall firewall delete rule name=""HomeDeck Companion"" >nul & netsh advfirewall firewall add rule name=""HomeDeck Companion"" dir=in action=allow program=""{app}\homedeck-companion.exe"" protocol=TCP localport=8765 remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 profile=any"; \
+  Parameters: "/c netsh advfirewall firewall delete rule name=""HomeDeck Companion"" >nul & netsh advfirewall firewall delete rule name=all dir=in program=""{app}\homedeck-companion.exe"" >nul & netsh advfirewall firewall add rule name=""HomeDeck Companion"" dir=in action=allow program=""{app}\homedeck-companion.exe"" protocol=TCP localport=8765 remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 profile=any"; \
   Verb: runas; Flags: shellexec runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Letting the Echo Show through Windows Firewall..."
 Filename: "{app}\homedeck-companion.exe"; Description: "Open HomeDeck Companion"; Flags: nowait postinstall skipifsilent
 

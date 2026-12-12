@@ -93,9 +93,10 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
         let weak = weak.clone();
         start3(Box::new(move || match updater::install_on_show(ip, &r) {
             Ok(()) => {
-                on_ui(&weak, |ui| {
+                let version = r.version.clone();
+                on_ui(&weak, move |ui| {
                     ui.set_show_update(false);
-                    ui.set_show_version("".into());
+                    ui.set_show_version(version.into());
                 });
                 format!("Echo Show updated to {}.", r.version)
             }
