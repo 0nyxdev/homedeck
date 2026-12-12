@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -319,15 +321,14 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                         }
                     }
                     val onAir by app.pcOnAir.collectAsState()
-                    if ((muted || onAir) && !off) {
-                        Column(Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (onAir) OnAirBadge()
-                            if (muted) {
-                                val scope = rememberCoroutineScope()
-                                val until by app.mutedUntil.collectAsState()
-                                MutedBadge(Modifier, mutedUntilText(until)) { scope.launch { app.setMute(false) } }
-                            }
+                    if (onAir && !off) OnAirBadge(Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
+                    if (muted && !off) {
+                        val scope = rememberCoroutineScope()
+                        val until by app.mutedUntil.collectAsState()
+                        // A red frame round the whole screen, readable from across the room, and a quiet label in the corner.
+                        Box(Modifier.fillMaxSize().border(3.dp, palette.alarm.copy(alpha = 0.8f)))
+                        MutedLabel(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 8.dp), mutedUntilText(until)) {
+                            scope.launch { app.setMute(false) }
                         }
                     }
                     if (off) {
@@ -353,10 +354,10 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
 
 /** The PC's microphone or camera is in use: a sign for anyone about to walk in. */
 @Composable
-private fun OnAirBadge() {
+private fun OnAirBadge(modifier: Modifier) {
     val p = LocalPalette.current
     Row(
-        Modifier.clip(CircleShape).background(p.alarm).padding(horizontal = 16.dp, vertical = 6.dp)
+        modifier.clip(CircleShape).background(p.alarm).padding(horizontal = 16.dp, vertical = 6.dp)
             .semantics { contentDescription = "On a call: the PC's microphone or camera is in use" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -366,19 +367,17 @@ private fun OnAirBadge() {
     }
 }
 
-/** Shown in mute mode, so it's clear why alarms are paused and the screen is dim. Tapping it unmutes. */
+/** Says why the screen has a red frame: alarms are paused. Tapping it unmutes. */
 @Composable
-private fun MutedBadge(modifier: Modifier, until: String?, onUnmute: () -> Unit) {
+private fun MutedLabel(modifier: Modifier, until: String?, onUnmute: () -> Unit) {
     val p = LocalPalette.current
-    Row(
-        modifier.clip(CircleShape).background(p.alarm.copy(alpha = 0.22f))
+    Column(
+        modifier.clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = "Unmute", onClick = onUnmute)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(p.alarm))
-        Spacer(Modifier.width(8.dp))
-        Text(if (until != null) "Muted until $until · alarms paused" else "Muted · alarms paused", color = p.text, fontSize = 13.sp)
+        Text(if (until != null) "Muted until $until" else "Muted", color = p.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text("Alarms paused · urgent low still sounds", color = p.muted, fontSize = 12.sp)
     }
 }
 
