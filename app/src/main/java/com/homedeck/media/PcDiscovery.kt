@@ -8,9 +8,11 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -66,17 +68,39 @@ internal object PcDiscovery {
         .sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
         .build()
 
-    /** This device's /24 first, then 192.168.1.x and 192.168.0.x. */
-    internal fun candidates(own: String?): List<String> =
-        listOfNotNull(own?.substringBeforeLast('.', "").takeUnless { it.isNullOrEmpty() }, "192.168.1", "192.168.0")
+    private val ipv4 = Regex("""(\d{1,3}\.){3}\d{1,3}""")
+
+    private fun net(ip: String?) = ip?.takeIf { ipv4.matches(it) }?.substringBeforeLast('.')
+
+    /** [near]'s /24 first (where the PC last was), then this device's, then 192.168.1.x and 192.168.0.x. */
+    internal fun candidates(own: String?, near: String? = null): List<String> =
+        listOfNotNull(net(near), net(own), "192.168.1", "192.168.0")
             .distinct()
             .flatMap { net -> (1..254).map { "$net.$it" } }
             .filter { it != own }
 
     // ponytail: probes three /24s (about 10 s worst case); add mDNS if other ranges matter.
-    fun find(own: String?): Flow<FoundPc> = channelFlow {
+    fun find(own: String?, near: String? = null): Flow<FoundPc> = channelFlow {
         val gate = Semaphore(64)
-        for (host in candidates(own)) launch(Dispatchers.IO) { gate.withPermit { hello(host)?.let { send(it) } } }
+        for (host in candidates(own, near)) launch(Dispatchers.IO) { gate.withPermit { hello(host)?.let { send(it) } } }
+    }
+
+    /** The companion at a typed address such as "192.168.1.20" or "my-pc:8765", or null if none answers there. */
+    suspend fun lookup(address: String): FoundPc? {
+        val host = address.trim().removePrefix("https://").substringBefore('/').substringBefore(':')
+        if (!Regex("[A-Za-z0-9.-]{1,253}").matches(host)) return null
+        return withContext(Dispatchers.IO) { hello(host) }
+    }
+
+    /**
+     * Finds the paired PC again after DHCP gave it a new address: the same pinned certificate somewhere else.
+     * Returns the pairing code with the new address, or null when it isn't on the network.
+     */
+    suspend fun relocate(code: String, own: String?): String? {
+        val pairing = PcPairing.parse(code) ?: return null
+        val old = pairing.url.host
+        val pc = find(own, near = old).firstOrNull { it.fingerprint == pairing.fingerprint && it.ip != old } ?: return null
+        return "https://${pc.ip}:$PORT/|${pairing.fingerprint}|${pairing.token}"
     }
 
     private fun hello(host: String): FoundPc? = runCatching {
@@ -100,10 +124,21 @@ internal object PcDiscovery {
             if (r.code == 409) throw IOException("Another Echo Show is pairing with ${pc.name}. Try again in a minute.")
             r.json()?.get("id")?.jsonPrimitive?.content ?: throw IOException("${pc.name} didn't answer the pairing request.")
         }
+        try {
+            poll(http, "$url/$id", pc)
+        } finally {
+            // Cancelled on the Show (or failed): take the prompt off the PC too. Harmless once answered.
+            withContext(NonCancellable) {
+                runCatching { http.newCall(Request.Builder().url("$url/$id").delete().build()).execute().close() }
+            }
+        }
+    }
+
+    private suspend fun poll(http: OkHttpClient, url: String, pc: FoundPc): String {
         repeat(125) {
             delay(1_000)
             val token = runCatching {
-                http.newCall(Request.Builder().url("$url/$id").build()).execute().use { r ->
+                http.newCall(Request.Builder().url(url).build()).execute().use { r ->
                     when (r.code) {
                         202 -> null
                         200 -> r.json()?.get("token")?.jsonPrimitive?.content
@@ -112,7 +147,7 @@ internal object PcDiscovery {
                     }
                 }
             }.getOrElse { if (it is PairRefused) throw IOException(it.message) else null }
-            if (token != null) return@withContext "https://${pc.ip}:$PORT/|${pc.fingerprint}|$token"
+            if (token != null) return "https://${pc.ip}:$PORT/|${pc.fingerprint}|$token"
         }
         throw IOException("The request ran out of time. Try again and select Allow on the PC.")
     }

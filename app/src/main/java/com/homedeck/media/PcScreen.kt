@@ -157,7 +157,8 @@ internal class PcMediaState(private val client: PcClient) {
             throw e
         } catch (_: Exception) {
             playback = null
-            message = "PC unavailable. Check that the companion is running and the pairing code is current."
+            // The app finds the PC again by itself if DHCP moved it, so this only asks for something if it stays away.
+            message = "Reconnecting to your PC… Check that it's on and HomeDeck Companion is running."
         }
     }
 
@@ -397,9 +398,10 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
         searching = true
         try {
             PcDiscovery.find(ip).collect { pc ->
-                if (found.none { it.ip == pc.ip }) found = found + pc
+                // One PC with two network cards answers twice; its certificate tells.
+                if (found.none { it.fingerprint == pc.fingerprint }) found = found + pc
                 // The first PC found is asked straight away; most homes have one.
-                if (!autoAsked && asking == null) {
+                if (!autoAsked && asking == null && !byCode) {
                     autoAsked = true
                     asking = pc
                 }
@@ -424,12 +426,13 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
         Modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Connect a PC", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Connect a PC", Modifier.weight(1f), color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            if (byCode) TextButton(onClick = { byCode = false }) { Text("Find the PC instead", fontSize = 15.sp) }
+        }
         if (byCode) {
-            Text("Paste the companion's pairing code (Settings → Pairing code → Copy), or enter this Echo Show's address, $ip, in the companion.",
-                color = p.muted, fontSize = 15.sp)
+            ManualPair(onFound = { byCode = false; asking = it })
             PcSettings(code, onSave)
-            TextButton(onClick = { byCode = false }) { Text("Find the PC instead", fontSize = 15.sp) }
             return@Column
         }
         val pc = asking
@@ -456,8 +459,41 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
         }
         error?.let { Text(it, color = p.chartLow, fontSize = 15.sp) }
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = { byCode = true }) { Text("Pair with a code instead", fontSize = 15.sp) }
+        TextButton(onClick = { byCode = true }) { Text("Pair another way", fontSize = 15.sp) }
     }
+}
+
+/** Typing the PC's address, for when it's on a range the search doesn't cover. The PC still has to Allow. */
+@Composable
+private fun ManualPair(onFound: (FoundPc) -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Text("Type the PC's address. HomeDeck Companion shows it under Other ways to pair.", color = p.muted, fontSize = 15.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = address,
+            onValueChange = { if (it.length <= 64) address = it },
+            placeholder = { Text("e.g. 192.168.1.20", fontSize = 16.sp) },
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+        )
+        Button(enabled = address.isNotBlank() && !checking, onClick = {
+            checking = true
+            error = null
+            scope.launch {
+                try {
+                    PcDiscovery.lookup(address)?.let(onFound) ?: run { error = "HomeDeck Companion isn't answering at ${address.trim()}." }
+                } finally {
+                    checking = false
+                }
+            }
+        }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (checking) "Checking…" else "Connect", fontSize = 16.sp) }
+    }
+    error?.let { Text(it, color = p.chartLow, fontSize = 15.sp) }
 }
 
 @Composable

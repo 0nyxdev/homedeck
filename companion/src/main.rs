@@ -16,8 +16,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 slint::include_modules!();
 
@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_latest_version("Not checked yet".into());
     if snapshot_dir.is_some() {
         // Docs and visual checks: no server, so it can run beside the real companion.
-    } else if let Err(e) = server::spawn(ip, &pairing, shared.clone()) {
+    } else if let Err(e) = server::spawn(&pairing, shared.clone()) {
         ui.set_serving(false);
         ui.set_server_error(format!("Could not listen on {ip}:{}: {e}", pairing::PORT).into());
     }
@@ -104,11 +104,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         slint::CloseRequestResponse::HideWindow
     });
+    // The tray menu: what the Show is doing at the top, then the everyday actions. The status timer
+    // keeps the first item, the mute label and the startup tick current.
+    let status_item = MenuItem::new("Echo Show not connected", false, None);
     let open = MenuItem::new("Open HomeDeck Companion", true, None);
-    let quit = MenuItem::new("Quit", true, None);
+    let mute_item = MenuItem::new("Mute Echo Show alarms", false, None);
+    let buttons_item = MenuItem::new("Edit buttons", true, None);
+    let pair_item = MenuItem::new("Pair an Echo Show\u{2026}", true, None);
+    let updates_item = MenuItem::new("Check for updates", true, None);
+    let autostart_item = CheckMenuItem::new("Start with Windows", true, autostart_enabled(), None);
+    let quit = MenuItem::new("Quit HomeDeck Companion", true, None);
     let menu = Menu::new();
-    menu.append(&open)?;
-    menu.append(&quit)?;
+    menu.append_items(&[
+        &status_item,
+        &PredefinedMenuItem::separator(),
+        &open,
+        &mute_item,
+        &buttons_item,
+        &pair_item,
+        &updates_item,
+        &PredefinedMenuItem::separator(),
+        &autostart_item,
+        &PredefinedMenuItem::separator(),
+        &quit,
+    ])?;
     let _tray = TrayIconBuilder::new()
         .with_tooltip("HomeDeck Companion")
         .with_icon(tray_icon_image())
@@ -168,6 +187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let status = slint::Timer::default();
     let mut tooltip = String::new();
     let mut icon_shown = (String::new(), String::new());
+    let (status_menu, mute_menu, autostart_menu) = (status_item.clone(), mute_item.clone(), autostart_item.clone());
     // Snapshots draw a made-up status, so the live one stays out of the way.
     let live = snapshot_dir.is_none();
     status.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
@@ -206,6 +226,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(ip) = *show_ip.lock().unwrap() {
             ui.set_show_ip(ip.to_string().into());
         }
+        // DHCP can move this PC too; the server listens everywhere, so only the shown address needs following.
+        if let Ok(ip) = local_ip_address::local_ip() {
+            ui.set_address(format!("{ip}:{}", pairing::PORT).into());
+        }
         // Once a fresh pairing connects, the setup guide has done its job.
         if connected && ui.get_pair_open() && ui.get_pair_state() == 2 {
             ui.set_pair_open(false);
@@ -220,26 +244,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         if text != tooltip {
             let _ = _tray.set_tooltip(Some(&text));
+            status_menu.set_text(text.trim_start_matches("HomeDeck Companion: ").replacen("HomeDeck: ", "Echo Show: ", 1));
             tooltip = text;
         }
+        mute_menu.set_enabled(connected);
+        mute_menu.set_text(if connected && ui.get_st_muted() { "Unmute Echo Show alarms" } else { "Mute Echo Show alarms" });
+        autostart_menu.set_checked(ui.get_autostart());
     });
 
-    let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
+    let ids = [&open, &mute_item, &buttons_item, &pair_item, &updates_item, &quit].map(|i| i.id().clone());
+    let autostart_id = autostart_item.id().clone();
     let weak = ui.as_weak();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        if event.id == quit_id {
-            let _ = slint::invoke_from_event_loop(|| {
+        let id = event.id;
+        let [open, mute, buttons, pair, updates, quit] = ids.clone();
+        let autostart_id = autostart_id.clone();
+        on_ui(&weak, move |ui| {
+            if id == quit {
                 let _ = slint::quit_event_loop();
-            });
-        } else if event.id == open_id {
-            on_ui(&weak, |ui| bring_forward(&ui));
-        }
+            } else if id == mute {
+                ui.invoke_toggle_mute();
+            } else if id == autostart_id {
+                let on = !ui.get_autostart();
+                ui.set_autostart(on);
+                ui.invoke_autostart_toggled(on);
+            } else {
+                if id == buttons {
+                    ui.set_tab(1);
+                } else if id == pair {
+                    ui.set_tab(0);
+                    ui.set_pair_open(true);
+                } else if id == updates {
+                    ui.set_tab(2);
+                    ui.invoke_check_updates();
+                } else if id != open {
+                    return;
+                }
+                bring_forward(&ui);
+            }
+        });
     }));
+    // One left click opens the window; the menu is on the right button.
     let weak = ui.as_weak();
-    TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
-        if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
-            on_ui(&weak, |ui| bring_forward(&ui));
-        }
+    TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| match event {
+        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
+        | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => on_ui(&weak, |ui| bring_forward(&ui)),
+        _ => {}
     }));
 
     if let Some(dir) = snapshot_dir {
@@ -302,7 +352,7 @@ fn single_instance(weak: slint::Weak<AppWindow>) -> bool {
 fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAddr, fingerprint: &str) {
     let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
     ui.on_copy_code(move || {
-        let code = pairing::code(ip, &fp, &token.read().unwrap());
+        let code = pairing::code(local_ip_address::local_ip().unwrap_or(ip), &fp, &token.read().unwrap());
         let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(code)).is_ok();
         if let Some(ui) = weak.upgrade() {
             ui.set_toast(if ok { "Pairing code copied. Keep it private." } else { "Could not copy to the clipboard." }.into());
@@ -333,7 +383,7 @@ fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::IpAdd
         ui.set_pairing(true);
         ui.set_pair_state(1);
         ui.set_pair_status("Connecting to the Echo Show…".into());
-        let (weak, code) = (weak.clone(), pairing::code(ip, &fp, &token.read().unwrap()));
+        let (weak, code) = (weak.clone(), pairing::code(local_ip_address::local_ip().unwrap_or(ip), &fp, &token.read().unwrap()));
         std::thread::spawn(move || {
             let result = updater::pair_show(show, &code);
             on_ui(&weak, move |ui| {

@@ -1,4 +1,5 @@
-//! Pairing credentials: a self-signed certificate for the PC's LAN address and a bearer token.
+//! Pairing credentials: a self-signed certificate and a bearer token. The Show pins the certificate itself,
+//! not the address in it, so both are kept when DHCP gives the PC a new address.
 //! HomeDeck stores the code `https://<ip>:<port>/|<cert sha256>|<token>` and pins the certificate.
 
 use sha2::{Digest, Sha256};
@@ -22,18 +23,16 @@ pub fn data_dir() -> PathBuf {
 }
 
 impl Pairing {
-    /// Reuses saved credentials while the address is unchanged; a new address needs a new certificate.
+    /// Reuses saved credentials, even after the PC's address changes, so paired Shows keep working.
     pub fn load_or_create(ip: IpAddr) -> io::Result<Self> {
         let dir = data_dir();
         fs::create_dir_all(&dir)?;
-        let (cert, key, addr) = (dir.join("cert.pem"), dir.join("key.pem"), dir.join("address"));
-        let same_address = fs::read_to_string(&addr).map(|a| a.trim() == ip.to_string()).unwrap_or(false);
-        if !same_address || !cert.exists() || !key.exists() {
+        let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
+        if !cert.exists() || !key.exists() {
             let generated = rcgen::generate_simple_self_signed(vec![ip.to_string()])
                 .map_err(|e| io::Error::other(e.to_string()))?;
             fs::write(&cert, generated.cert.pem())?;
             fs::write(&key, generated.signing_key.serialize_pem())?;
-            fs::write(&addr, ip.to_string())?;
         }
         let token_file = dir.join("token");
         let token = match fs::read_to_string(&token_file) {

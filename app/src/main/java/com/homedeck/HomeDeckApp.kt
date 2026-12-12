@@ -26,6 +26,7 @@ import com.homedeck.settings.applyRemoteEdits
 import com.homedeck.settings.exportJson
 import com.homedeck.settings.remoteFields
 import com.homedeck.media.PcClient
+import com.homedeck.media.PcDiscovery
 import com.homedeck.media.PcPairing
 import com.homedeck.media.SettingsReport
 import com.homedeck.media.ShowStatus
@@ -70,6 +71,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val SETTINGS_SYNC_MS = 2_000L
+private const val PC_SEARCH_MIN_MS = 60_000L
+private const val PC_SEARCH_MAX_MS = 15 * 60_000L
 
 /** Application-level wiring. Plain lazy singletons, no DI container. */
 open class HomeDeckApp : Application() {
@@ -119,6 +122,9 @@ open class HomeDeckApp : Application() {
                 val client = PcClient(code?.let(PcPairing::parse) ?: return@collectLatest)
                 var applied = 0L
                 var error: String? = null
+                var failures = 0
+                var searchGap = PC_SEARCH_MIN_MS
+                var nextSearch = 0L
                 while (true) {
                     val reply = try {
                         val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@HomeDeckApp))
@@ -127,6 +133,19 @@ open class HomeDeckApp : Application() {
                         throw e
                     } catch (_: Exception) {
                         null
+                    }
+                    if (reply != null) {
+                        failures = 0
+                        searchGap = PC_SEARCH_MIN_MS
+                    } else if (++failures >= 3 && android.os.SystemClock.elapsedRealtime() >= nextSearch) {
+                        // Gone quiet: DHCP may have moved the PC. Look for its certificate elsewhere, backing off
+                        // while it stays away (switched off overnight, say). Saving the new address restarts this loop.
+                        PcDiscovery.relocate(code, com.homedeck.web.localIpv4(this@HomeDeckApp))?.let {
+                            settingsRepo.setPcPairing(it)
+                            return@collectLatest
+                        }
+                        nextSearch = android.os.SystemClock.elapsedRealtime() + searchGap
+                        searchGap = (searchGap * 2).coerceAtMost(PC_SEARCH_MAX_MS)
                     }
                     // The companion keeps asking until the status it gets back matches.
                     reply?.mute?.let { if (it != muteButton.value) setMute(it) }

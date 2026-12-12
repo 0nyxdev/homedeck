@@ -106,6 +106,14 @@ pub fn pairing_route(shared: &Shared, method: &Method, path: &str, body: &[u8], 
                 }
             }
         }
+        // The Show cancelled: take the Allow prompt off the PC's screen.
+        (Method::Delete, p) if p.starts_with("/v1/pair/") => {
+            let mut pair = shared.pair.lock().unwrap();
+            if pair.as_ref().is_some_and(|r| constant_time_eq(r.id.as_bytes(), p["/v1/pair/".len()..].as_bytes())) {
+                *pair = None;
+            }
+            Reply::empty(204)
+        }
         _ => return None,
     })
 }
@@ -212,12 +220,13 @@ pub fn authorized(header: Option<&str>, token: &str) -> bool {
     header.is_some_and(|h| constant_time_eq(h.as_bytes(), expected.as_bytes()))
 }
 
-pub fn spawn(ip: IpAddr, pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
+/// Listens on every interface, so a new DHCP address doesn't need a restart. Paired routes need the token.
+pub fn spawn(pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
     let ssl = || SslConfig { certificate: pairing.cert_pem.clone().into_bytes(), private_key: pairing.key_pem.clone().into_bytes() };
     // After a self-update the old process may still hold the port for a moment.
     let mut attempt = 0;
     let server = loop {
-        match Server::https(SocketAddr::new(ip, PORT), ssl()) {
+        match Server::https(SocketAddr::new(std::net::Ipv4Addr::UNSPECIFIED.into(), PORT), ssl()) {
             Ok(s) => break s,
             Err(_) if attempt < 20 => {
                 attempt += 1;
@@ -335,6 +344,13 @@ mod tests {
         let id = serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["id"].as_str().unwrap().to_string();
         s.pair.lock().unwrap().as_mut().unwrap().state = PairState::Denied;
         assert_eq!(pairing_route(&s, &Method::Get, &format!("/v1/pair/{id}"), b"", other).unwrap().status, 403);
+
+        let r = pairing_route(&s, &Method::Post, "/v1/pair", b"", show).unwrap();
+        let id = serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["id"].as_str().unwrap().to_string();
+        pairing_route(&s, &Method::Delete, "/v1/pair/wrong", b"", other).unwrap();
+        assert!(s.pair.lock().unwrap().is_some(), "only the right id cancels");
+        pairing_route(&s, &Method::Delete, &format!("/v1/pair/{id}"), b"", show).unwrap();
+        assert!(s.pair.lock().unwrap().is_none(), "cancelling takes the prompt down");
     }
 
     #[test]

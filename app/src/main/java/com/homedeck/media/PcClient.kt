@@ -128,6 +128,8 @@ internal class PcClient(private val pairing: PcPairing) {
     }
     private val http = OkHttpClient.Builder()
         .sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
+        // The pinned certificate is the check; the address in it goes stale when DHCP moves the PC.
+        .hostnameVerifier { _, _ -> true }
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .callTimeout(4, TimeUnit.SECONDS)
