@@ -126,6 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let muted = s.mute.unwrap_or_else(|| s.status.as_ref().is_some_and(|st| st.muted));
         s.mute = Some(!muted);
     });
+    let settings = shared.settings.clone();
+    ui.on_test_alarm(move |kind| settings.lock().unwrap().test_alarm = Some(kind.into()));
 
     if let Some(dir) = snapshot_dir {
         return snapshots::run(&ui, &shared, std::path::Path::new(&dir));

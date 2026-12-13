@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.alarm.pairedDevices
+import com.homedeck.alarm.AlarmType
 import com.homedeck.web.localIpv4
 import com.homedeck.web.newAccessCode
 import java.time.DayOfWeek
@@ -172,7 +173,8 @@ fun SettingsScreen(
     configuration: @Composable () -> Unit = {},
     /** PC companion pairing controls, shown under Connections. */
     pcSettings: @Composable () -> Unit = {},
-    onTestAlarm: (() -> Unit)? = null,
+    /** Plays a 10-second test of an alarm sound at the given volume percent. */
+    onTestAlarm: ((AlarmType, Int) -> Unit)? = null,
     /** Reports a connection-test result message. The caller performs the fetch. */
     onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
     onClearHistory: (() -> Unit)? = null,
@@ -466,7 +468,10 @@ fun SettingsScreen(
                                 IntRow("Snooze", d.alarmSnoozeMinutes, "min") { d = d.copy(alarmSnoozeMinutes = it) }
                             }
                             if (onTestAlarm != null) {
-                                Group(null) { ActionRow("Test alarm", onClick = onTestAlarm) }
+                                Group("Test the sounds", footer = "Each plays for 10 seconds at the volume above, saved or not.") {
+                                    listOf(AlarmType.URGENT_LOW to "urgent low", AlarmType.LOW to "low", AlarmType.HIGH to "high", AlarmType.STALE to "no data")
+                                        .forEach { (type, name) -> ActionRow("Test $name alarm") { onTestAlarm(type, d.alarmVolumePercent) } }
+                                }
                             }
                         }
                         SettingsPage.PANELS -> {

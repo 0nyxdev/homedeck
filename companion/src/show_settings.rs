@@ -125,6 +125,9 @@ pub struct Edits {
     /// Mute mode asked for here, until the Show reports it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mute: Option<bool>,
+    /// An alarm type to test once on the Show; sent in one reply only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test_alarm: Option<String>,
 }
 
 #[derive(Default)]
@@ -139,6 +142,8 @@ pub struct ShowSettings {
     pub status: Option<Status>,
     /// Mute mode the user asked for here; cleared once the Show reports it.
     pub mute: Option<bool>,
+    /// Alarm test asked for here; handed to the Show with the next reply, once.
+    pub test_alarm: Option<String>,
 }
 
 impl ShowSettings {
@@ -147,7 +152,7 @@ impl ShowSettings {
         // Time-based, so ids never repeat across restarts; the Show skips ids it has already applied.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         self.next_id = now.max(self.next_id + 1);
-        self.pending = Some(Edits { id: self.next_id, edits, mute: None });
+        self.pending = Some(Edits { id: self.next_id, edits, mute: None, test_alarm: None });
         self.outcome = None;
     }
 
@@ -177,7 +182,7 @@ impl ShowSettings {
             Some(p) => (p.id, p.edits.clone()),
             None => (0, BTreeMap::new()),
         };
-        Edits { id, edits, mute: self.mute }
+        Edits { id, edits, mute: self.mute, test_alarm: self.test_alarm.take() }
     }
 }
 
@@ -285,5 +290,14 @@ mod tests {
         r.status = status(true);
         assert_eq!(s.report(r).mute, None);
         assert_eq!(s.status.as_ref().map(|s| s.glucose.as_str()), Some("5.2"));
+    }
+
+    #[test]
+    fn alarm_tests_are_sent_once() {
+        let mut s = ShowSettings { test_alarm: Some("URGENT_LOW".into()), ..Default::default() };
+        let reply = s.report(report(0, None, "true"));
+        assert_eq!(serde_json::to_value(&reply).unwrap()["testAlarm"], "URGENT_LOW");
+        let again = s.report(report(0, None, "true"));
+        assert!(serde_json::to_value(&again).unwrap().get("testAlarm").is_none());
     }
 }

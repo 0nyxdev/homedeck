@@ -2,6 +2,8 @@ package com.homedeck.media
 
 import android.os.SystemClock
 import com.homedeck.HomeDeckApp
+import com.homedeck.alarm.AlarmController
+import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.pairedDevices
 import com.homedeck.mutedUntilText
 import com.homedeck.settings.alarmsQuietUntil
@@ -65,6 +67,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 // The companion keeps asking until the status it gets back matches.
                 reply?.mute?.let { if (it != muteButton.value) setMute(it) }
+                reply?.testAlarm?.let { name -> AlarmType.entries.firstOrNull { it.name == name }?.let { AlarmController.test(it) } }
                 if (reply != null && reply.id != 0L && reply.id != applied) {
                     val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
                     result.getOrNull()?.let { settingsRepo.save(it) }

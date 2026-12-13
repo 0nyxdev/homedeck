@@ -78,7 +78,7 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                         GlucosePollService.stop(context)
                     }
                 },
-                onTestAlarm = { AlarmController.test(AlarmType.LOW) },
+                onTestAlarm = { type, volume -> AlarmController.test(type, volume) },
                 onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
                 onClearHistory = { scope.launch { app.glucose.deleteAll() } },
                 roomLux = app.roomLux.collectAsState().value,

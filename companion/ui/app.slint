@@ -270,6 +270,7 @@ export component AppWindow inherits Window {
     in property <string> st-screen;
     in property <bool> st-muted;
     callback toggle-mute();
+    callback test-alarm(string);
     in property <bool> pairing;
     in property <string> pair-status;
     // 0 nothing yet, 1 working, 2 paired, 3 failed
@@ -348,7 +349,7 @@ export component AppWindow inherits Window {
     // Echo Show settings
     in property <[FieldRow]> show-fields;
     in property <[SectionRow]> show-sections;
-    property <int> section: 0;
+    in-out property <int> section: 0;
     in property <int> draft-count;
     in property <int> invalid-count;
     in property <int> match-count;
@@ -829,6 +830,31 @@ export component AppWindow inherits Window {
                                                 day-touch := TouchArea { mouse-cursor: pointer; clicked => { root.field-day(i, d); } }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                            // Alarm sounds can be heard from here: each plays 10 seconds on the Show at its saved volume.
+                            if root.search == "" && root.show-sections[root.section].name == "Alarms": Rectangle {
+                                min-height: 42px;
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 12px;
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        Text { text: "Test the sounds"; font-size: 13px; color: Theme.text; }
+                                        Text {
+                                            text: root.show-connected ? "Plays 10 seconds on the Echo Show at the saved volume." : "Connect the Echo Show to test.";
+                                            font-size: 11px;
+                                            color: Theme.muted;
+                                        }
+                                    }
+                                    for t in [{ k: "URGENT_LOW", l: "Urgent low" }, { k: "LOW", l: "Low" }, { k: "HIGH", l: "High" }, { k: "STALE", l: "No data" }]: PillButton {
+                                        y: (parent.height - 26px) / 2;
+                                        label: t.l;
+                                        enabled: root.show-connected;
+                                        clicked => { root.test-alarm(t.k); }
                                     }
                                 }
                             }

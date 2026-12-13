@@ -76,6 +76,11 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_search("clock".into());
             ui.invoke_search_changed("clock".into());
         })),
+        ("show-settings-alarms", Box::new(|ui: &AppWindow| {
+            ui.set_search("".into());
+            ui.invoke_search_changed("".into());
+            ui.set_section(2);
+        })),
         ("settings", Box::new(|ui: &AppWindow| ui.set_tab(2))),
     ];
     let (weak, dir) = (ui.as_weak(), dir.to_path_buf());

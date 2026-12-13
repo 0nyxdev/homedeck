@@ -161,7 +161,7 @@ fun OnboardingScreen(
                 OnboardingStep.ALARM -> {
                     Text("Test the alarm", style = MaterialTheme.typography.headlineSmall)
                     Text("Play the alarm. You should hear it and see it on screen. Alarms use their own volume " +
-                        "(Settings, Alarm volume), not the device volume buttons.")
+                        "(Settings › Alarms › Volume), not the device volume buttons.")
                     if (onTestAlarm != null) {
                         BigButton("Play test alarm", modifier = Modifier.fillMaxWidth(), onClick = onTestAlarm)
                     } else {
