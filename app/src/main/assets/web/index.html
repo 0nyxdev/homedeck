@@ -185,7 +185,8 @@ document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
 const mmol = () => state && state.units === "mmol";
 const fmt = (mgdl) => mmol() ? (mgdl / MMOL).toFixed(1) : Math.round(mgdl).toString();
 const targetHigh = () => Math.min(state.high, 180);
-const band = (v) => v < state.low ? "low" : v > targetHigh() ? "high" : "ok";
+// Colours and words follow the user's high, like the Show; only time in range caps it at the 180 consensus target.
+const band = (v) => v < state.low ? "low" : v > state.high ? "high" : "ok";
 
 $("ranges").innerHTML = HOURS.map((h) => `<button data-h="${h}">${h}h</button>`).join("");
 $("ranges").onclick = (e) => { const h = +e.target.dataset.h; if (!h) return; hours = h; localStorage.setItem("hd.hours", h); refresh(); };

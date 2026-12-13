@@ -83,7 +83,7 @@ private suspend fun HomeDeckApp.showStatus(): ShowStatus {
     val s = settingsRepo.settings.first()
     val now = System.currentTimeMillis()
     val g = glucose.state.value
-    val r = g.latest?.takeUnless { g.isStale(now) }
+    val r = g.latest?.takeUnless { g.isStale(now, s.staleMinutes.toLong()) }
     val until = mutedUntil.value
     val paused = settingsRepo.alarmsPausedUntil.first()
     val alarms = when {

@@ -91,18 +91,11 @@ internal class DemoCurve(private val scenario: DemoScenario, nowMillis: Long) {
         val value = (clean(slot) + noise).roundToInt().toDouble().coerceIn(40.0, 400.0)
         // Trend from the underlying slope without the wobble (Libre's arrow is smoothed too), mg/dL per minute.
         val rate = (clean(slot, wobble = false) - clean(slot - SLOT_MILLIS, wobble = false)) / 5.0
-        return GlucoseReading(slot, value, trendFor(rate), source = ReadingSource.DEMO)
+        return GlucoseReading(slot, value, Trend.forRate(rate), source = ReadingSource.DEMO)
     }
 
     /** 24 h of readings, oldest first, ending at the data end (now, or 30 min ago for STALE). */
     fun backfill(): List<GlucoseReading> =
         (0..BACKFILL_SLOTS).map { readingAt(dataEnd - it * SLOT_MILLIS) }.reversed()
 
-    private fun trendFor(rate: Double): Trend = when {
-        rate >= 2 -> Trend.RISING_QUICKLY
-        rate >= 1 -> Trend.RISING
-        rate <= -2 -> Trend.FALLING_QUICKLY
-        rate <= -1 -> Trend.FALLING
-        else -> Trend.STABLE
-    }
 }
