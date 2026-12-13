@@ -23,7 +23,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -63,6 +71,14 @@ fun OnboardingScreen(
     var error by remember { mutableStateOf<String?>(null) }
 
     val unitLabel = if (units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
+
+    // Without a network the login can't be checked and nothing works; get that done first. The answers
+    // above survive, so a dropped connection mid-setup comes back to the same step.
+    val online by rememberOnline()
+    if (!online) {
+        WifiFirst(modifier)
+        return
+    }
 
     // Threshold check on the parsed values, so the Next button and Finish agree.
     val draftLow = displayToMgdl(urgentLow, units) ?: -1
@@ -210,6 +226,48 @@ fun OnboardingScreen(
                     if (error == null) onDone(done)
                 }
             }
+        }
+    }
+}
+
+/** True while a real (non-VPN) network with internet is up. Tailscale's VPN alone doesn't count. */
+@Composable
+private fun rememberOnline(): State<Boolean> {
+    val context = LocalContext.current
+    return produceState(initialValue = true) {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val up = mutableSetOf<Network>()
+        @Suppress("DEPRECATION")
+        value = cm.allNetworks.any { n ->
+            cm.getNetworkCapabilities(n)?.let {
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            } == true
+        }
+        // The default request excludes VPNs.
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = synchronized(up) { up += network; value = true }
+            override fun onLost(network: Network) = synchronized(up) { up -= network; value = up.isNotEmpty() }
+        }
+        cm.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
+        awaitDispose { cm.unregisterNetworkCallback(callback) }
+    }
+}
+
+@Composable
+private fun WifiFirst(modifier: Modifier) {
+    val context = LocalContext.current
+    Column(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Before setup", style = MaterialTheme.typography.labelLarge)
+        Text("Connect to Wi-Fi first", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "This Echo Show isn't on a network. HomeDeck needs the internet to read glucose. " +
+                "Join your Wi-Fi, then come back with the back arrow: setup carries on by itself.",
+        )
+        BigButton("Open Wi-Fi settings", modifier = Modifier.fillMaxWidth()) {
+            context.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
         }
     }
 }
