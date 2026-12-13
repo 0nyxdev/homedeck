@@ -9,7 +9,7 @@ use std::time::Duration;
 type SnapshotStep = (&'static str, Box<dyn Fn(&AppWindow)>);
 
 pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    // A sample of what the Show reports, so the Echo Show tab has something to draw.
+    // A sample of what the Show reports, so the Configuration tab has something to draw.
     let sample = r#"{"fields":[
         {"key":"themeMode","section":"Display","label":"Theme","type":"choice","value":"AUTO","options":[{"value":"AUTO","label":"Auto (quiet hours)"},{"value":"DAY","label":"Always day"}]},
         {"key":"dayBrightnessPercent","section":"Display","label":"Day brightness","type":"number","value":"100","unit":"%"},

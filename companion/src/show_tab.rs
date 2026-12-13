@@ -1,4 +1,4 @@
-//! The Echo Show tab: the Show's settings as a form, edited here and collected by the Show.
+//! The Configuration tab: the Show's settings as a form, edited here and collected by the Show.
 
 use crate::{hex_color, server, show_settings, AppWindow, FieldRow, SectionRow};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -28,7 +28,7 @@ fn field_row(f: &show_settings::Field, value: &str, changed: bool, query: &str) 
     }
 }
 
-/// The Echo Show tab: a form built from the fields the Show reports. Edits collect here
+/// The Configuration tab: a form built from the fields the Show reports. Edits collect here
 /// until Apply, then wait in the server for the Show to collect and acknowledge them.
 pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
     use std::collections::BTreeMap;

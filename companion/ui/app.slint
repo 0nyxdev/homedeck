@@ -412,7 +412,7 @@ export component AppWindow inherits Window {
                 // No app name here: the title bar already says it.
                 padding-top: 22px;
                 spacing: 4px;
-                NavItem { glyph: "\u{E7F4}"; label: "Echo Show"; selected: root.tab == 0; badge: root.show-update || root.draft-count > 0; clicked => { root.tab = 0; } }
+                NavItem { glyph: "\u{E9E9}"; label: "Configuration"; selected: root.tab == 0; badge: root.show-update || root.draft-count > 0; clicked => { root.tab = 0; } }
                 NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
                 Rectangle { vertical-stretch: 1; }
                 // Status, which leads to setup when the Show isn't connected.
@@ -468,7 +468,7 @@ export component AppWindow inherits Window {
             spacing: 12px;
 
             Text {
-                text: root.setup ? "Connect your Echo Show" : (root.tab == 0 ? "Echo Show" : (root.tab == 1 ? "Buttons" : "Settings"));
+                text: root.setup ? "Connect your Echo Show" : (root.tab == 0 ? "Configuration" : (root.tab == 1 ? "Buttons" : "Settings"));
                 font-size: 18px;
                 font-weight: 600;
                 color: Theme.text;
@@ -563,7 +563,7 @@ export component AppWindow inherits Window {
                         clicked => { root.other-ways = !root.other-ways; }
                     }
                     if root.known: PillButton {
-                        label: "Back to Echo Show";
+                        label: "Back to Configuration";
                         clicked => { root.pair-open = false; }
                     }
                 }
