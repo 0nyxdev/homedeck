@@ -868,52 +868,107 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ---- Buttons: a preview of the Show's PC page, with the editor beside it ----
-            if root.tab == 1: HorizontalLayout {
-                spacing: 16px;
+            // ---- Buttons: the Show's PC page drawn to scale, with the editor under it ----
+            if root.tab == 1: VerticalLayout {
+                spacing: 10px;
                 vertical-stretch: 1;
-                VerticalLayout {
+                HorizontalLayout {
                     spacing: 10px;
-                    horizontal-stretch: 1;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: "As on the Echo Show. Select to edit, drag to reorder.";
-                            font-size: 13px;
-                            color: Theme.muted;
-                            wrap: word-wrap;
-                        }
-                        Text { vertical-alignment: center; text: "Music card"; font-size: 13px; color: Theme.text; }
-                        Switch {
-                            checked <=> root.show-music-card;
-                            toggled => { root.pref-toggled("ShowMusicCard", self.checked); }
-                        }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: "The Echo Show's PC page, to scale. Select a button to edit it, drag to reorder.";
+                        font-size: 12px;
+                        color: Theme.muted;
+                        overflow: elide;
                     }
-                    Rectangle {
-                        vertical-stretch: 1;
+                    Text { vertical-alignment: center; text: "Music card"; font-size: 12px; color: Theme.text; }
+                    Switch {
+                        checked <=> root.show-music-card;
+                        toggled => { root.pref-toggled("ShowMusicCard", self.checked); }
+                    }
+                }
+                area := Rectangle {
+                    vertical-stretch: 1;
+                    // No taller than the screen it holds, so the editor sits right under it.
+                    max-height: self.width / 2;
+                    // The Show's 960 x 480 screen, as large as fits. Every size below is the Show's, times k.
+                    screen := Rectangle {
+                        property <float> k: min(area.width / 960px, area.height / 480px);
+                        property <bool> card: root.show-music-card;
+                        x: 0;
+                        y: 0;
+                        width: 960px * self.k;
+                        height: 480px * self.k;
                         background: #000000;
-                        border-radius: 12px;
+                        border-radius: 10px;
                         border-width: 1px;
                         border-color: Theme.hairline;
+                        clip: true;
+                        Text { x: 32px * screen.k; y: 20px * screen.k; height: 48px * screen.k; vertical-alignment: center; text: "PC"; font-size: 24px * screen.k; font-weight: 600; color: Theme.text; }
+                        // Volume: mute, then the − / + pair.
+                        Rectangle {
+                            x: (960px - 32px - 113px - 10px - 56px) * screen.k;
+                            y: 20px * screen.k;
+                            width: 56px * screen.k;
+                            height: 48px * screen.k;
+                            border-radius: 24px * screen.k;
+                            border-width: 1px;
+                            border-color: #ffffff3d;
+                            Text { text: "\u{E767}"; font-family: Theme.icons; font-size: 18px * screen.k; color: Theme.text; }
+                        }
+                        Rectangle {
+                            x: (960px - 32px - 113px) * screen.k;
+                            y: 20px * screen.k;
+                            width: 113px * screen.k;
+                            height: 48px * screen.k;
+                            border-radius: 24px * screen.k;
+                            border-width: 1px;
+                            border-color: #ffffff3d;
+                            HorizontalLayout {
+                                Text { horizontal-alignment: center; vertical-alignment: center; text: "−"; font-size: 24px * screen.k; color: Theme.text; }
+                                Text { horizontal-alignment: center; vertical-alignment: center; text: "+"; font-size: 24px * screen.k; color: Theme.text; }
+                            }
+                        }
+                        if screen.card: Rectangle {
+                            x: 32px * screen.k;
+                            y: 82px * screen.k;
+                            width: 300px * screen.k;
+                            height: 364px * screen.k;
+                            border-radius: 24px * screen.k;
+                            background: #ffffff0f;
+                            Rectangle {
+                                x: 16px * screen.k;
+                                y: 16px * screen.k;
+                                width: 104px * screen.k;
+                                height: 104px * screen.k;
+                                border-radius: 16px * screen.k;
+                                background: #ffffff14;
+                                Text { text: "♪"; font-size: 48px * screen.k; color: Theme.muted; }
+                            }
+                            Text { x: 16px * screen.k; y: 136px * screen.k; text: "What's playing"; font-size: 20px * screen.k; font-weight: 600; color: Theme.text; }
+                            Text { x: 16px * screen.k; y: 166px * screen.k; text: "on this PC"; font-size: 15px * screen.k; color: Theme.muted; }
+                        }
                         grid := Rectangle {
-                            x: 14px;
-                            y: 14px;
-                            width: parent.width - 28px;
-                            height: parent.height - 28px;
-                            property <length> gap: 8px;
-                            property <length> tile-w: (self.width - self.gap) / 2;
-                            property <length> tile-h: 66px;
+                            x: (screen.card ? 348px : 32px) * screen.k;
+                            y: 82px * screen.k;
+                            width: 960px * screen.k - 32px * screen.k - self.x;
+                            height: 364px * screen.k;
+                            property <int> cols: screen.card ? 2 : 3;
+                            property <length> gap: 10px * screen.k;
+                            property <length> tile-w: (self.width - self.gap * (self.cols - 1)) / self.cols;
+                            property <length> tile-h: 84px * screen.k;
+                            property <length> r: 16px * screen.k;
                             // The slot a dragged tile would land in.
                             property <int> drop-to: min(root.buttons.length - 1,
-                                max(0, floor(root.drag-y / (self.tile-h + self.gap))) * 2 + (root.drag-x > self.tile-w + self.gap / 2 ? 1 : 0));
+                                max(0, floor(root.drag-y / (self.tile-h + self.gap))) * self.cols
+                                    + clamp(floor(root.drag-x / (self.tile-w + self.gap)), 0, self.cols - 1));
                             if root.drag-from >= 0: Rectangle {
-                                x: mod(grid.drop-to, 2) * (grid.tile-w + grid.gap);
-                                y: floor(grid.drop-to / 2) * (grid.tile-h + grid.gap);
+                                x: mod(grid.drop-to, grid.cols) * (grid.tile-w + grid.gap);
+                                y: floor(grid.drop-to / grid.cols) * (grid.tile-h + grid.gap);
                                 width: grid.tile-w;
                                 height: grid.tile-h;
-                                border-radius: 14px;
+                                border-radius: grid.r;
                                 border-width: 2px;
                                 border-color: #ffffff60;
                             }
@@ -921,14 +976,14 @@ export component AppWindow inherits Window {
                                 // The tile being edited shows the editor's values as you type.
                                 property <bool> live: root.editing && root.edit-index == i;
                                 property <color> tint: self.live ? root.colors[root.edit-color] : b.color;
-                                x: root.drag-from == i ? root.drag-x - tile.pressed-x : mod(i, 2) * (grid.tile-w + grid.gap);
-                                y: root.drag-from == i ? root.drag-y - tile.pressed-y : floor(i / 2) * (grid.tile-h + grid.gap);
+                                x: root.drag-from == i ? root.drag-x - tile.pressed-x : mod(i, grid.cols) * (grid.tile-w + grid.gap);
+                                y: root.drag-from == i ? root.drag-y - tile.pressed-y : floor(i / grid.cols) * (grid.tile-h + grid.gap);
                                 opacity: root.drag-from == i ? 0.85 : 1;
                                 drop-shadow-blur: root.drag-from == i ? 16px : 0;
                                 drop-shadow-color: #000000a0;
                                 width: grid.tile-w;
                                 height: grid.tile-h;
-                                border-radius: 14px;
+                                border-radius: grid.r;
                                 background: self.tint.with-alpha(tile.has-hover ? 0.4 : 0.28);
                                 border-width: self.live ? 2px : 1px;
                                 border-color: self.live ? Theme.text : self.tint.with-alpha(0.6);
@@ -959,31 +1014,31 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 10px;
-                                    spacing: 10px;
+                                    padding-left: 12px * screen.k;
+                                    padding-right: 10px * screen.k;
+                                    spacing: 10px * screen.k;
                                     if live ? root.edit-has-picture : b.has-picture: Image {
-                                        y: (parent.height - 34px) / 2;
-                                        width: 34px;
-                                        height: 34px;
+                                        y: (parent.height - 36px * screen.k) / 2;
+                                        width: 36px * screen.k;
+                                        height: 36px * screen.k;
                                         source: live ? root.edit-picture : b.picture;
                                         image-fit: contain;
                                     }
                                     VerticalLayout {
                                         alignment: center;
-                                        Text { text: !live ? b.label : root.edit-label != "" ? root.edit-label : "Untitled"; font-size: 14px; font-weight: 600; color: Theme.text; overflow: elide; }
-                                        Text { text: live ? root.captions[root.edit-kind] : b.caption; font-size: 11px; color: Theme.muted; overflow: elide; }
+                                        Text { text: !live ? b.label : root.edit-label != "" ? root.edit-label : "Untitled"; font-size: 18px * screen.k; font-weight: 600; color: Theme.text; overflow: elide; }
+                                        Text { text: live ? root.captions[root.edit-kind] : b.caption; font-size: 13px * screen.k; color: Theme.muted; overflow: elide; }
                                     }
                                 }
                             }
                             // The add tile, in the next free slot.
-                            Rectangle {
-                                x: mod(root.buttons.length, 2) * (grid.tile-w + grid.gap);
-                                y: floor(root.buttons.length / 2) * (grid.tile-h + grid.gap);
+                            addtile := Rectangle {
+                                x: mod(root.buttons.length, grid.cols) * (grid.tile-w + grid.gap);
+                                y: floor(root.buttons.length / grid.cols) * (grid.tile-h + grid.gap);
                                 width: grid.tile-w;
                                 height: grid.tile-h;
                                 property <bool> live: root.editing && root.edit-index < 0;
-                                border-radius: 14px;
+                                border-radius: grid.r;
                                 border-width: self.live ? 2px : 1px;
                                 border-color: self.live ? Theme.text : (add.has-hover ? #ffffff40 : #ffffff1f);
                                 background: self.live ? root.colors[root.edit-color].with-alpha(0.28) : (add.has-hover ? #ffffff08 : transparent);
@@ -991,46 +1046,23 @@ export component AppWindow inherits Window {
                                     mouse-cursor: pointer;
                                     clicked => { root.add-button(); }
                                 }
-                                if root.editing && root.edit-index < 0: HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 10px;
-                                    spacing: 10px;
-                                    if root.edit-has-picture: Image { y: (parent.height - 34px) / 2; width: 34px; height: 34px; source: root.edit-picture; image-fit: contain; }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Text { text: root.edit-label != "" ? root.edit-label : "New button"; font-size: 14px; font-weight: 600; color: Theme.text; overflow: elide; }
-                                        Text { text: root.captions[root.edit-kind]; font-size: 11px; color: Theme.muted; overflow: elide; }
-                                    }
-                                }
-                                if !(root.editing && root.edit-index < 0): HorizontalLayout {
+                                VerticalLayout {
                                     alignment: center;
-                                    spacing: 8px;
-                                    Text { vertical-alignment: center; text: "\u{E710}"; font-family: Theme.icons; font-size: 13px; color: Theme.muted; }
-                                    Text { vertical-alignment: center; text: "Add button"; font-size: 13px; color: Theme.muted; }
+                                    padding-left: 12px * screen.k;
+                                    Text {
+                                        text: addtile.live ? (root.edit-label != "" ? root.edit-label : "New button") : "+  Add button";
+                                        font-size: (addtile.live ? 18px : 15px) * screen.k;
+                                        font-weight: addtile.live ? 600 : 400;
+                                        color: addtile.live ? Theme.text : Theme.muted;
+                                        overflow: elide;
+                                    }
                                 }
                             }
                         }
                     }
                 }
-
-                // Editor
-                // Editor: a plain column beside the preview, set off by a line rather than a box.
-                Rectangle {
-                    Rectangle { x: 0; width: 1px; background: Theme.hairline; }
-                    width: 300px;
-                    if !root.editing: VerticalLayout {
-                        padding: 22px;
-                        alignment: center;
-                        spacing: 8px;
-                        Text { text: "\u{F0E2}"; font-family: Theme.icons; font-size: 28px; color: #ffffff40; horizontal-alignment: center; }
-                        Text {
-                            text: "Select a button to change it, or add one. Buttons run on this PC when tapped on the Echo Show.";
-                            font-size: 13px;
-                            color: Theme.muted;
-                            wrap: word-wrap;
-                            horizontal-alignment: center;
-                        }
-                    }
+                // Editor: under the preview, in two columns: what it does, then how it looks.
+                if root.editing: Card {
                     // Catches the next key press while recording a shortcut.
                     rec := FocusScope {
                         width: 0px;
@@ -1045,109 +1077,122 @@ export component AppWindow inherits Window {
                             accept
                         }
                     }
-                    if root.editing: VerticalLayout {
-                        padding: 18px;
-                        spacing: 8px;
-                        alignment: start;
-                        Caption { text: root.edit-index < 0 ? "New button" : "Button"; }
-                        Text { text: "Label"; font-size: 12px; color: Theme.muted; }
-                        LineEdit { text <=> root.edit-label; placeholder-text: "What the Echo Show shows"; accepted => { root.save-button(); } }
-                        Text { text: "When tapped"; font-size: 12px; color: Theme.muted; }
-                        ComboBox { model: root.kinds; current-index <=> root.edit-kind; }
-                        if root.edit-kind < 4: HorizontalLayout {
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 20px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
                             spacing: 6px;
-                            LineEdit {
-                                horizontal-stretch: 1;
-                                text <=> root.edit-value;
-                                placeholder-text: rec.has-focus ? "Press the keys…" : root.placeholders[root.edit-kind];
-                                accepted => { root.save-button(); }
-                            }
-                            if root.edit-kind == 0: PillButton { y: 2px; label: "Browse…"; clicked => { root.browse-target(); } }
-                            if root.edit-kind == 3: PillButton {
-                                y: 2px;
-                                label: rec.has-focus ? "Press keys…" : "Record";
-                                primary: rec.has-focus;
-                                clicked => { if rec.has-focus { keys.focus(); } else { rec.focus(); } }
-                            }
-                        }
-                        Text { text: root.hints[root.edit-kind]; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
-                        Rectangle { height: 2px; }
-                        Text { text: "Look"; font-size: 12px; color: Theme.muted; }
-                        HorizontalLayout {
-                            spacing: 8px;
                             alignment: start;
-                            for c[i] in root.colors: Rectangle {
-                                width: 26px;
-                                height: 26px;
-                                border-radius: 13px;
-                                background: c;
-                                border-width: root.edit-color == i ? 3px : 1px;
-                                border-color: root.edit-color == i ? Theme.text : Theme.hairline;
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.edit-color = i; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    horizontal-stretch: 1;
+                                    Text { text: "Label"; font-size: 11px; color: Theme.muted; }
+                                    LineEdit { min-width: 80px; text <=> root.edit-label; placeholder-text: "What the Echo Show shows"; accepted => { root.save-button(); } }
+                                }
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    horizontal-stretch: 1;
+                                    Text { text: "When tapped"; font-size: 11px; color: Theme.muted; }
+                                    ComboBox { min-width: 80px; model: root.kinds; current-index <=> root.edit-kind; }
                                 }
                             }
+                            if root.edit-kind < 4: HorizontalLayout {
+                                spacing: 6px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    text <=> root.edit-value;
+                                    min-width: 80px;
+                                    placeholder-text: rec.has-focus ? "Press the keys…" : root.placeholders[root.edit-kind];
+                                    accepted => { root.save-button(); }
+                                }
+                                if root.edit-kind == 0: PillButton { y: 3px; label: "Browse…"; clicked => { root.browse-target(); } }
+                                if root.edit-kind == 3: PillButton {
+                                    y: 3px;
+                                    label: rec.has-focus ? "Press keys…" : "Record";
+                                    primary: rec.has-focus;
+                                    clicked => { if rec.has-focus { keys.focus(); } else { rec.focus(); } }
+                                }
+                            }
+                            Text { text: root.hints[root.edit-kind]; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
+                            if root.edit-error != "": HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "\u{E7BA}"; font-family: Theme.icons; font-size: 12px; color: Theme.warn; }
+                                Text { horizontal-stretch: 1; text: root.edit-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
+                            }
                         }
-                        HorizontalLayout {
+                        VerticalLayout {
+                            width: 210px;
                             spacing: 8px;
                             alignment: start;
-                            Rectangle {
-                                width: 40px;
-                                height: 40px;
-                                border-radius: 10px;
-                                clip: true;
-                                background: #0b0b0c;
-                                border-width: 1px;
-                                border-color: Theme.hairline;
-                                if root.edit-has-picture: Image { width: parent.width; height: parent.height; source: root.edit-picture; image-fit: contain; }
-                                if !root.edit-has-picture: Text { text: "\u{EB9F}"; font-family: Theme.icons; font-size: 16px; color: #ffffff40; }
+                            Text { text: "Colour and picture"; font-size: 11px; color: Theme.muted; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                for c[i] in root.colors: Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    border-radius: 11px;
+                                    background: c;
+                                    border-width: root.edit-color == i ? 2px : 1px;
+                                    border-color: root.edit-color == i ? Theme.text : Theme.hairline;
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.edit-color = i; }
+                                    }
+                                }
                             }
-                            PillButton { y: 4px; label: root.edit-has-picture ? "Change picture" : "Add picture"; clicked => { root.choose-picture(); } }
-                            if root.edit-has-picture: PillButton { y: 4px; label: "Remove"; clicked => { root.clear-picture(); } }
-                        }
-                        if root.edit-error != "": HorizontalLayout {
-                            spacing: 6px;
-                            Text { text: "\u{E7BA}"; font-family: Theme.icons; font-size: 12px; color: Theme.warn; }
-                            Text { horizontal-stretch: 1; text: root.edit-error; font-size: 12px; color: Theme.warn; wrap: word-wrap; }
-                        }
-                        Rectangle { height: 6px; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            PillButton { label: "Try it"; clicked => { root.try-button(); } }
-                            Rectangle { horizontal-stretch: 1; }
-                            PillButton { label: "Cancel"; clicked => { root.editing = false; } }
-                            PillButton { label: "Save"; primary: true; clicked => { root.save-button(); } }
-                        }
-                        if root.edit-index >= 0: Rectangle { height: 1px; background: Theme.hairline; }
-                        // Deleting takes a second click, so a slip doesn't lose a button.
-                        if root.edit-index >= 0: HorizontalLayout {
-                            spacing: 8px;
-                            if root.confirm-delete: Text {
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                text: "Delete this button?";
-                                font-size: 12px;
-                                color: Theme.text;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Rectangle {
+                                    width: 26px;
+                                    height: 26px;
+                                    border-radius: 4px;
+                                    clip: true;
+                                    background: #0b0b0c;
+                                    border-width: 1px;
+                                    border-color: Theme.hairline;
+                                    if root.edit-has-picture: Image { width: parent.width; height: parent.height; source: root.edit-picture; image-fit: contain; }
+                                    if !root.edit-has-picture: Text { text: "\u{EB9F}"; font-family: Theme.icons; font-size: 12px; color: #ffffff40; }
+                                }
+                                PillButton { label: root.edit-has-picture ? "Change picture" : "Add picture"; clicked => { root.choose-picture(); } }
+                                if root.edit-has-picture: PillButton { label: "Remove"; clicked => { root.clear-picture(); } }
                             }
-                            if !root.confirm-delete: Rectangle { horizontal-stretch: 1; }
-                            if root.confirm-delete: PillButton { label: "Keep"; clicked => { root.confirm-delete = false; } }
-                            PillButton {
-                                label: root.confirm-delete ? "Delete" : "Delete button";
-                                destructive: true;
-                                clicked => {
-                                    if root.confirm-delete {
-                                        root.delete-button(root.edit-index);
-                                        root.editing = false;
-                                        root.toast = "Button deleted.";
-                                    } else {
-                                        root.confirm-delete = true;
+                            Rectangle { height: 4px; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+                                PillButton { label: "Try it"; clicked => { root.try-button(); } }
+                                PillButton { label: "Cancel"; clicked => { root.editing = false; } }
+                                PillButton { label: "Save"; primary: true; clicked => { root.save-button(); } }
+                            }
+                            // Deleting takes a second click, so a slip doesn't lose a button.
+                            if root.edit-index >= 0: HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+                                if root.confirm-delete: Text { vertical-alignment: center; text: "Delete it?"; font-size: 12px; color: Theme.text; }
+                                if root.confirm-delete: PillButton { label: "Keep"; clicked => { root.confirm-delete = false; } }
+                                PillButton {
+                                    label: root.confirm-delete ? "Delete" : "Delete button";
+                                    destructive: true;
+                                    clicked => {
+                                        if root.confirm-delete {
+                                            root.delete-button(root.edit-index);
+                                            root.editing = false;
+                                            root.toast = "Button deleted.";
+                                        } else {
+                                            root.confirm-delete = true;
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                Rectangle { vertical-stretch: 0.001; }
             }
 
             // ---- Companion settings ----
