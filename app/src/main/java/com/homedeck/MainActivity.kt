@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -352,13 +353,14 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
 @Composable
 private fun MutedLabel(modifier: Modifier, until: String?, onUnmute: () -> Unit) {
     val p = LocalPalette.current
+    // No wider than the Settings sidebar it sits under, so it never runs over a settings row.
     Column(
-        modifier.clip(RoundedCornerShape(8.dp))
+        modifier.widthIn(max = 156.dp).clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = "Unmute", onClick = onUnmute)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(if (until != null) "Muted until $until" else "Muted", color = p.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text("Alarms paused · urgent low still sounds", color = p.muted, fontSize = 12.sp)
+        Text("Alarms paused\nUrgent low still sounds", color = p.muted, fontSize = 12.sp)
     }
 }
 
