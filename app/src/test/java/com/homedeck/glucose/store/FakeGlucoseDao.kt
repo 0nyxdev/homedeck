@@ -19,6 +19,18 @@ class FakeGlucoseDao : GlucoseDao {
     override fun range(fromMillis: Long, toMillis: Long, source: String): Flow<List<GlucoseEntity>> =
         flowOf(rows.values.filter { it.source == source && it.timestamp in fromMillis..toMillis }.sortedBy { it.timestamp })
 
+    override suspend fun dropHistoryBesideLive(source: String): Int {
+        fun late(e: GlucoseEntity) = e.receivedAt != null && e.receivedAt - e.timestamp > GlucoseDao.LIVE_DELAY_MILLIS
+        fun live(e: GlucoseEntity) = e.receivedAt != null && !late(e)
+        val doomed = rows.filterValues { h ->
+            h.source == source && late(h) && rows.values.any {
+                it.source == source && it.timestamp != h.timestamp && live(it) && kotlin.math.abs(it.timestamp - h.timestamp) < GlucoseDao.BESIDE_MILLIS
+            }
+        }.keys
+        doomed.forEach { rows.remove(it) }
+        return doomed.size
+    }
+
     override suspend fun pruneOlderThan(cutoffMillis: Long): Int {
         val old = rows.filterValues { it.timestamp < cutoffMillis }.keys
         old.forEach { rows.remove(it) }

@@ -75,4 +75,14 @@ class GlucoseDaoTest {
         assertEquals(0, dao.recent(demo, 10).size)
         assertEquals(1, dao.recent(live, 10).size)
     }
+
+    @Test
+    fun historyBesideLiveIsDroppedLoneHistoryStays() = runBlocking {
+        val m = 60_000L
+        fun liveRow(ts: Long, mgdl: Double) = row(ts, mgdl).copy(receivedAt = ts + m)
+        fun histRow(ts: Long, mgdl: Double) = row(ts, mgdl).copy(receivedAt = ts + 20 * m)
+        dao.upsert(listOf(liveRow(10 * m, 100.0), histRow(10 * m + 1_000, 120.0), liveRow(11 * m, 101.0), histRow(40 * m, 130.0), liveRow(70 * m, 140.0)))
+        assertEquals(1, dao.dropHistoryBesideLive(live))
+        assertEquals(listOf(10 * m, 11 * m, 40 * m, 70 * m), dao.recent(live, 10).map { it.timestamp }.sorted())
+    }
 }

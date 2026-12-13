@@ -188,6 +188,7 @@ class GlucoseRepository(
             .map { it.copy(source = source, receivedAt = it.receivedAt ?: now) }
             .let { if (source == ReadingSource.LIBRE_LINK_UP) withMeasuredTrend(it) else it }
         dao.upsert(rows.map { it.toEntity() })
+        if (source == ReadingSource.LIBRE_LINK_UP) dao.dropHistoryBesideLive(source.name)
         dao.pruneOlderThan(now - historyRetentionDays * DAY_MILLIS)
         val merged = merge(current, rows)
         val newest = merged.latest
@@ -202,7 +203,8 @@ class GlucoseRepository(
      * 15-minute fitted rate the screen shows, in Abbott's bands. Without that much history the provider's arrow stays.
      */
     private suspend fun withMeasuredTrend(rows: List<GlucoseReading>): List<GlucoseReading> {
-        val history = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 30) + rows.map { it.toEntity() }
+        // Stored rows are already free of history duplicates; of the incoming ones only the live (newest) joins.
+        val history = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 30) + listOfNotNull(rows.maxByOrNull { it.timestampMillis }?.toEntity())
         return rows.map { r -> ratePerMinute(history, r.timestampMillis, r.mgdl)?.let { r.copy(trend = Trend.forRate(it)) } ?: r }
     }
 
