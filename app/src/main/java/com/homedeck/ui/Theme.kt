@@ -140,12 +140,12 @@ fun formatGlucose(mgdl: Double, units: GlucoseUnit): String =
 
 fun unitLabel(units: GlucoseUnit): String = if (units == GlucoseUnit.MG_DL) "mg/dL" else "mmol/L"
 
-/** Provider-supplied trend only. Null (unknown) renders as nothing, never an inferred arrow. */
+/** The five Libre directions, matching the glucose page's badge. Null (unknown) renders as nothing. */
 fun trendArrow(trend: Trend?): String = when (trend) {
-    Trend.FALLING_QUICKLY -> "↓↓"
-    Trend.FALLING -> "↓"
+    Trend.FALLING_QUICKLY -> "↓"
+    Trend.FALLING -> "↘"
     Trend.STABLE -> "→"
-    Trend.RISING -> "↑"
-    Trend.RISING_QUICKLY -> "↑↑"
+    Trend.RISING -> "↗"
+    Trend.RISING_QUICKLY -> "↑"
     null -> ""
 }
