@@ -137,7 +137,8 @@ fun GlucosePanel(
     val age = glucose.ageMinutes(now)
     val band = current?.let { bandOf(it.mgdl, settings.lowMgDl, settings.highMgDl) }
     val valueColor by animateColorAsState(band?.let { bandColor(it, p) } ?: p.muted, tween(600), label = "value")
-    val message = monitoringIssue?.title ?: when (freshness) {
+    // Polling only starts once a login is saved, so without one the state would sit at Connecting forever.
+    val message = monitoringIssue?.title ?: if (!settings.lluEmailPresent && latest == null) "LibreLinkUp isn't set up · add it in Settings" else when (freshness) {
         FreshnessState.Live -> null
         FreshnessState.Delayed -> "Latest reading is $age min old"
         FreshnessState.Stale -> "Last reading $age min ago · not current"

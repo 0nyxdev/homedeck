@@ -87,6 +87,12 @@ fun OnboardingScreen(
             when (step) {
                 OnboardingStep.FOLLOWER -> {
                     Text("Glucose follower account", style = MaterialTheme.typography.headlineSmall)
+                    // First, so it is on screen without scrolling.
+                    Text(
+                        "HomeDeck is unofficial and is not a medical device. It does not replace the Libre " +
+                            "app or any alarm from a medical device.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
                     Text(
                         "HomeDeck reads glucose through a LibreLinkUp follower account. It is a separate login " +
                             "that someone else invites, so it never touches the sensor or the phone app.",
@@ -95,11 +101,6 @@ fun OnboardingScreen(
                         "goes to the sharing or connected-people screen, and invites this email address.")
                     Text("Accept the invite in the LibreLinkUp app, and accept its terms there if asked. " +
                         "HomeDeck cannot accept terms for you.")
-                    Text(
-                        "HomeDeck is unofficial and is not a medical device. It does not replace the Libre " +
-                            "app or any alarm from a medical device.",
-                        color = MaterialTheme.colorScheme.error,
-                    )
                 }
 
                 OnboardingStep.LOGIN -> {
@@ -159,7 +160,8 @@ fun OnboardingScreen(
 
                 OnboardingStep.ALARM -> {
                     Text("Test the alarm", style = MaterialTheme.typography.headlineSmall)
-                    Text("Turn the volume up, then play the alarm. You should hear it and see it on screen.")
+                    Text("Play the alarm. You should hear it and see it on screen. Alarms use their own volume " +
+                        "(Settings, Alarm volume), not the device volume buttons.")
                     if (onTestAlarm != null) {
                         BigButton("Play test alarm", modifier = Modifier.fillMaxWidth(), onClick = onTestAlarm)
                     } else {
