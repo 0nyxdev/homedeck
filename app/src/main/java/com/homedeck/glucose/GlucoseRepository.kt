@@ -199,7 +199,7 @@ class GlucoseRepository(
 
     /**
      * LibreLinkUp's arrow can say steady through a fast rise, so the arrow comes from the readings: the same
-     * 5-15 minute rate the screen shows, in Abbott's bands. Without that much history the provider's arrow stays.
+     * 15-minute fitted rate the screen shows, in Abbott's bands. Without that much history the provider's arrow stays.
      */
     private suspend fun withMeasuredTrend(rows: List<GlucoseReading>): List<GlucoseReading> {
         val history = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 30) + rows.map { it.toEntity() }

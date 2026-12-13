@@ -64,7 +64,7 @@ class WebApi(private val deps: WebDeps, private val limiter: FailureLimiter = Fa
         val g = deps.glucose()
         val now = deps.now()
         val latest = g.latest
-        // The same 5-15 minute rate as the glucose page, so the two never disagree.
+        // The same 15-minute fitted rate as the glucose page, so the two never disagree.
         val rate = latest?.let { l -> ratePerMinute(deps.history(l.timestampMillis - 15 * 60_000L), l.timestampMillis, l.mgdl) }
         val json = buildString {
             append("{")

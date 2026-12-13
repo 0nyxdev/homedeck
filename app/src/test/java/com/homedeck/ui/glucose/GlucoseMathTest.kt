@@ -175,12 +175,16 @@ class GlucoseMathTest {
     private fun assertTrue(message: String, b: Boolean) = org.junit.Assert.assertTrue(message, b)
 
     @Test
-    fun rateSpansAtLeastFiveMinutes() {
-        // A jump one minute ago must not count; the base is the reading 5+ minutes back.
-        val pts = listOf(r(0, 100.0), r(5, 110.0), r(9, 140.0))
-        assertEquals(2.0, ratePerMinute(pts, 10 * min, 120.0)!!, 1e-9)
-        assertNull(ratePerMinute(listOf(r(9)), 10 * min, 120.0))
-        assertNull(ratePerMinute(listOf(r(-10)), 10 * min, 120.0))
+    fun rateFitsTheWholeWindow() {
+        // A steady 2 mg/dL/min rise.
+        val rise = (0..9).map { r(it.toLong(), 100.0 + 2 * it) }
+        assertEquals(2.0, ratePerMinute(rise, 10 * min, 120.0)!!, 1e-9)
+        // Today's live feed at 14:00-14:05: a swing up then down reads as a single arrow at most, not a double.
+        val zigzag = listOf(6.2, 6.3, 6.8, 7.1, 7.2, 7.3, 7.2, 7.1, 6.9, 6.7, 6.5, 6.2, 6.0, 5.9, 5.8)
+            .mapIndexed { i, mmol -> r(i.toLong(), mmol * 18) }
+        assertTrue(ratePerMinute(zigzag, 15 * min, 5.8 * 18)!! >= -2.0)
+        assertNull(ratePerMinute(listOf(r(7), r(8), r(9)), 10 * min, 120.0)) // too few
+        assertNull(ratePerMinute((6..9).map { r(it.toLong()) } + r(9), 10 * min, 120.0)) // under five minutes
     }
 
     @org.junit.Test

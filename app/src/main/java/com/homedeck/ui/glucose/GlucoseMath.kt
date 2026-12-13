@@ -194,16 +194,24 @@ class ChartMap(
     }
 }
 
-/** Calculated change over five minutes in the user's unit, signed. Null when unknown. */
 /**
- * Rate of change in mg/dL per minute, from [mgdl] at [at] back to the newest reading at least
- * 5 minutes older (up to 15). A one-minute step would multiply sensor jitter into a false swing.
+ * Rate of change in mg/dL per minute: the least-squares slope through the last 15 minutes of readings,
+ * ending at [mgdl] at [at]. Live readings jitter by a mmol/L or more minute to minute, so a slope between
+ * two of them flips the arrow to a false double arrow; fitting the whole window is how a smoothed trend
+ * reads. Null with fewer than five readings or under five minutes of history.
  */
 fun ratePerMinute(points: List<GlucoseEntity>, at: Long, mgdl: Double): Double? {
-    val base = points.filter { it.timestamp in at - 15 * 60_000L..at - 5 * 60_000L }.maxByOrNull { it.timestamp } ?: return null
-    return (mgdl - base.mgdl) / ((at - base.timestamp) / 60_000.0)
+    val window = points.filter { it.timestamp in at - 15 * 60_000L until at }
+        .map { it.timestamp to it.mgdl } + (at to mgdl)
+    if (window.size < 5 || window.minOf { it.first } > at - 5 * 60_000L) return null
+    val meanT = window.sumOf { (t, _) -> (t - at) / 60_000.0 } / window.size
+    val meanG = window.sumOf { it.second } / window.size
+    val cov = window.sumOf { (t, g) -> ((t - at) / 60_000.0 - meanT) * (g - meanG) }
+    val varT = window.sumOf { (t, _) -> ((t - at) / 60_000.0 - meanT).let { it * it } }
+    return cov / varT
 }
 
+/** Calculated change over five minutes in the user's unit, signed. Null when unknown. */
 fun formatDelta(perMinuteMgdl: Double?, units: GlucoseUnit): String? {
     if (perMinuteMgdl == null || !perMinuteMgdl.isFinite()) return null
     val per5 = perMinuteMgdl * 5
