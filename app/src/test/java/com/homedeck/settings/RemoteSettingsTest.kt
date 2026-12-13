@@ -22,6 +22,13 @@ class RemoteSettingsTest {
     }
 
     @Test
+    fun remoteSupportIsListedOnlyWhereItWorks() {
+        assertFalse(remoteFields(base, emptyMap()).any { it.key == "remoteSupport" })
+        assertEquals("true", remoteFields(base, emptyMap(), remoteSupport = true).first { it.key == "remoteSupport" }.value)
+        assertEquals(false, apply("remoteSupport" to "false").getOrThrow().remoteSupport)
+    }
+
+    @Test
     fun secretsAreNeverExposed() {
         val keys = remoteFields(base.copy(webToken = "secret-code"), emptyMap()).map { it.key }
         assertFalse(keys.any { it.contains("token", ignoreCase = true) || it.contains("password", ignoreCase = true) })

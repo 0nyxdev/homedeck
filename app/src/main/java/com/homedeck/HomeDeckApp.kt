@@ -117,6 +117,10 @@ open class HomeDeckApp : Application() {
                 page = { assets.open("web/index.html").use { it.readBytes() } },
             ),
         )
+        // Remote support follows its setting; a no-op unless HomeDeck is device owner.
+        settingsRepo.settings.map { it.remoteSupport }.distinctUntilChanged()
+            .onEach { com.homedeck.admin.RemoteSupport.apply(this, it) }
+            .launchIn(scope)
         var server: WebServer? = null
         settingsRepo.settings
             .map { s -> if (s.webEnabled && s.webToken.isNotEmpty()) s.webPort else null }

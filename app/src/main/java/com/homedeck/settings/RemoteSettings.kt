@@ -169,11 +169,16 @@ private val specs: List<Spec> = listOf(
     Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
         get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
     bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },
+    bool("remoteSupport", "Connections", "Remote support (Tailscale)", { it.remoteSupport }) { copy(remoteSupport = it) },
     bool("volumeKeysPc", "Connections", "Volume buttons control the PC while its music shows", { it.volumeKeysPc }) { copy(volumeKeysPc = it) },
 )
 
-/** Every companion-editable setting with its current value. [pairedPhones] maps Bluetooth address to name. */
-internal fun remoteFields(s: Settings, pairedPhones: Map<String, String>): List<RemoteField> = specs.map {
+/**
+ * Every companion-editable setting with its current value. [pairedPhones] maps Bluetooth address to name.
+ * Remote support is listed only where it can work ([remoteSupport]: HomeDeck is device owner, Tailscale installed).
+ */
+internal fun remoteFields(s: Settings, pairedPhones: Map<String, String>, remoteSupport: Boolean = false): List<RemoteField> =
+    specs.filter { remoteSupport || it.key != "remoteSupport" }.map {
     RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), it.options(s, pairedPhones))
 }
 

@@ -68,6 +68,25 @@ It uses `pm disable-user`, so nothing is deleted and no root is needed; `restore
 `status` lists them. Launcher3, Settings, the keyboard and telephony are kept, so the Show always has a
 fallback home screen. Set `SHOW=<ip>:5555` if the Show is not at the default address.
 
+## 5b. Remote support switch (optional)
+
+With Tailscale installed, HomeDeck can stop and start it from Settings > Connections > Remote support (and the
+companion). Off hides the app, which frees its memory and keeps its login. This needs HomeDeck as device owner,
+set once with no accounts on the device:
+
+```
+adb shell dpm set-device-owner com.homedeck/.admin.HomeDeckAdmin
+```
+
+Android refuses `pm clear` on the device owner. For a full reset, release ownership first (this also turns
+Tailscale back on), then clear, then set the owner again:
+
+```
+adb shell am broadcast -n com.homedeck/.admin.ReleaseOwnerReceiver
+adb shell pm clear com.homedeck
+adb shell dpm set-device-owner com.homedeck/.admin.HomeDeckAdmin
+```
+
 ## 6. Configure
 
 Open the Glucose settings to enter LibreLinkUp follower credentials (see `GLUCOSE_INTEGRATION.md`). Set alarm thresholds explicitly; the app does not impose clinical thresholds for you. Test the alarm before relying on it.

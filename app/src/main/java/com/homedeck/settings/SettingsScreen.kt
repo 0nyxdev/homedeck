@@ -487,6 +487,13 @@ fun SettingsScreen(
                             }
                         }
                         SettingsPage.CONNECTIONS -> {
+                            if (remember { com.homedeck.admin.RemoteSupport.available(context) }) Group(
+                                "Remote support",
+                                footer = "Lets whoever set up this Echo Show reach it over Tailscale to help. Off stops Tailscale " +
+                                    "completely and frees about 150 MB of memory; turning it on reconnects with the same login.",
+                            ) {
+                                ToggleRow("Remote support", d.remoteSupport) { d = d.copy(remoteSupport = it) }
+                            }
                             Group(
                                 "Web dashboard",
                                 footer = "Use from a browser on your home network. Plain HTTP, so never forward this port to the internet.",

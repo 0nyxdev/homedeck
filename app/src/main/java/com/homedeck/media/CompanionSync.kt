@@ -2,6 +2,7 @@ package com.homedeck.media
 
 import android.os.SystemClock
 import com.homedeck.HomeDeckApp
+import com.homedeck.admin.RemoteSupport
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.pairedDevices
@@ -43,7 +44,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
             while (true) {
                 var unreachable = false
                 val reply = try {
-                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings))
+                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings))
                     client.syncSettings(SettingsReport(fields, applied, error, showStatus()))
                 } catch (e: CancellationException) {
                     throw e
