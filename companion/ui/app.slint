@@ -51,6 +51,7 @@ component PillButton inherits Rectangle {
     in property <bool> primary;
     in property <bool> enabled: true;
     callback clicked;
+    out property <bool> down: ta.pressed;
     width: t.preferred-width + 20px;
     height: 26px;
     border-radius: 4px;
@@ -271,6 +272,7 @@ export component AppWindow inherits Window {
     in property <bool> st-muted;
     callback toggle-mute();
     callback test-alarm(string);
+    callback test-alarm-released();
     in property <bool> pairing;
     in property <string> pair-status;
     // 0 nothing yet, 1 working, 2 paired, 3 failed
@@ -845,7 +847,7 @@ export component AppWindow inherits Window {
                                         alignment: center;
                                         Text { text: "Test the sounds"; font-size: 13px; color: Theme.text; }
                                         Text {
-                                            text: root.show-connected ? "Plays 10 seconds on the Echo Show at the saved volume." : "Connect the Echo Show to test.";
+                                            text: root.show-connected ? "Hold to hear on the Echo Show at the saved volume; a click plays 10 seconds." : "Connect the Echo Show to test.";
                                             font-size: 11px;
                                             color: Theme.muted;
                                         }
@@ -854,7 +856,7 @@ export component AppWindow inherits Window {
                                         y: (parent.height - 26px) / 2;
                                         label: t.l;
                                         enabled: root.show-connected;
-                                        clicked => { root.test-alarm(t.k); }
+                                        changed down => { if self.down { root.test-alarm(t.k); } else { root.test-alarm-released(); } }
                                     }
                                 }
                             }

@@ -161,9 +161,10 @@ object AlarmController {
      * value being tried in Settings), and shows the alarm screen marked as a test. The override lives only on this
      * test's track, so a real alarm, which starts its own track, keeps the configured volume.
      * Never touches alarm state. Ignored while a real alarm is sounding; a real alarm pre-empts a test.
+     * Without [showScreen] it is sound only, for hold-to-hear buttons: the screen would take the finger.
      */
     @Synchronized
-    fun test(type: AlarmType, volumePercent: Int? = null) {
+    fun test(type: AlarmType, volumePercent: Int? = null, showScreen: Boolean = true) {
         val context = appContext ?: return
         if (playingType != null) return
         stopSound()
@@ -171,6 +172,7 @@ object AlarmController {
         volumePercent?.let { v -> track?.setVolume(v.coerceIn(0, 100) / 100f) }
         testing = true
         handler.postDelayed(endTest, TEST_MILLIS)
+        if (!showScreen) return
         _status.value = Status(state, type, lastReading, playbackFailed = !started, audioMuted = audioMuted(), display = display)
         context.startActivity(alarmIntent(context, type, test = true))
     }

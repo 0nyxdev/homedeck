@@ -67,7 +67,11 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 // The companion keeps asking until the status it gets back matches.
                 reply?.mute?.let { if (it != muteButton.value) setMute(it) }
-                reply?.testAlarm?.let { name -> AlarmType.entries.firstOrNull { it.name == name }?.let { AlarmController.test(it) } }
+                // "STOP" ends a held test early; stopTest never touches a real alarm.
+                reply?.testAlarm?.let { name ->
+                    if (name == "STOP") AlarmController.stopTest()
+                    else AlarmType.entries.firstOrNull { it.name == name }?.let { AlarmController.test(it) }
+                }
                 if (reply != null && reply.id != 0L && reply.id != applied) {
                     val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
                     result.getOrNull()?.let { settingsRepo.save(it) }

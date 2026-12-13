@@ -128,6 +128,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let settings = shared.settings.clone();
     ui.on_test_alarm(move |kind| settings.lock().unwrap().test_alarm = Some(kind.into()));
+    let settings = shared.settings.clone();
+    ui.on_test_alarm_released(move || settings.lock().unwrap().release_test());
 
     if let Some(dir) = snapshot_dir {
         return snapshots::run(&ui, &shared, std::path::Path::new(&dir));

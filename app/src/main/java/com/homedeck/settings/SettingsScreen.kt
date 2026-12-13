@@ -84,6 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.alarm.pairedDevices
 import com.homedeck.alarm.AlarmType
+import com.homedeck.alarm.AlarmController
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import com.homedeck.web.localIpv4
 import com.homedeck.web.newAccessCode
 import java.time.DayOfWeek
@@ -464,6 +467,9 @@ fun SettingsScreen(
                             }
                             Group("Sound and screen", footer = "The alarm loops until dismissed.") {
                                 IntRow("Volume", d.alarmVolumePercent, "%", 5) { d = d.copy(alarmVolumePercent = it) }
+                                if (onTestAlarm != null) HoldToHearRow { held ->
+                                    if (held) AlarmController.test(AlarmType.LOW, d.alarmVolumePercent, showScreen = false) else AlarmController.stopTest()
+                                }
                                 IntRow("Screen brightness", d.alarmBrightnessPercent, "%", 5) { d = d.copy(alarmBrightnessPercent = it) }
                                 IntRow("Snooze", d.alarmSnoozeMinutes, "min") { d = d.copy(alarmSnoozeMinutes = it) }
                             }
@@ -763,6 +769,34 @@ private fun NumberRow(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f),
             modifier = Modifier.padding(start = 10.dp).width(60.dp),
         )
+    }
+}
+
+/** Plays while held (sound only, at most 10 seconds), so the volume can be judged before saving. */
+@Composable
+private fun HoldToHearRow(onHold: (Boolean) -> Unit) {
+    var held by remember { mutableStateOf(false) }
+    RowShell {
+        Text("Hear this volume", modifier = Modifier.weight(1f).padding(end = 12.dp))
+        Box(
+            Modifier.clip(RoundedCornerShape(50))
+                .background(if (held) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = {
+                        held = true
+                        onHold(true)
+                        tryAwaitRelease()
+                        held = false
+                        onHold(false)
+                    })
+                }
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+        ) {
+            Text(
+                if (held) "Playing…" else "Hold to hear",
+                color = if (held) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 

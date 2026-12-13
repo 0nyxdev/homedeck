@@ -156,6 +156,13 @@ impl ShowSettings {
         self.outcome = None;
     }
 
+    /// Ends a held test. A click too quick for the Show to have collected the test leaves it to play its 10 seconds.
+    pub fn release_test(&mut self) {
+        if self.test_alarm.is_none() {
+            self.test_alarm = Some("STOP".into());
+        }
+    }
+
     pub fn waiting(&self) -> bool {
         self.pending.is_some()
     }
@@ -299,5 +306,11 @@ mod tests {
         assert_eq!(serde_json::to_value(&reply).unwrap()["testAlarm"], "URGENT_LOW");
         let again = s.report(report(0, None, "true"));
         assert!(serde_json::to_value(&again).unwrap().get("testAlarm").is_none());
+        // Held past a collection, release stops it; a quick click is left to play.
+        s.release_test();
+        assert_eq!(s.report(report(0, None, "true")).test_alarm.as_deref(), Some("STOP"));
+        s.test_alarm = Some("LOW".into());
+        s.release_test();
+        assert_eq!(s.report(report(0, None, "true")).test_alarm.as_deref(), Some("LOW"));
     }
 }

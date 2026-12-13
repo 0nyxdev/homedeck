@@ -104,7 +104,7 @@ internal data class SettingsEdits(
     val edits: Map<String, String> = emptyMap(),
     /** Mute mode as asked for on the PC; null when it asked for nothing. */
     val mute: Boolean? = null,
-    /** An alarm type (AlarmType name) to test once at the saved volume; null when none. */
+    /** An alarm type (AlarmType name) to test once at the saved volume, or STOP to end a held test; null when none. */
     val testAlarm: String? = null,
 )
 
