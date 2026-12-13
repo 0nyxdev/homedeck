@@ -429,29 +429,31 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    HorizontalLayout {
+                    // The dot sits on the first line; the detail lines up under the words, not the dot.
+                    status := VerticalLayout {
+                        alignment: center;
                         padding-left: 12px;
-                        spacing: 10px;
-                        Rectangle {
-                            y: (parent.height - 8px) / 2;
-                            width: 8px;
-                            height: 8px;
-                            border-radius: 4px;
-                            background: !root.serving ? Theme.danger : (root.show-connected ? Theme.ok : Theme.warn);
-                        }
-                        VerticalLayout {
-                            alignment: center;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                y: (parent.height - 8px) / 2;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: !root.serving ? Theme.danger : (root.show-connected ? Theme.ok : Theme.warn);
+                            }
                             Text {
+                                horizontal-stretch: 1;
                                 text: !root.serving ? "Not listening" : (root.show-connected ? "Connected" : "Not connected");
                                 font-size: 12px;
                                 font-weight: 600;
                                 color: Theme.text;
                             }
-                            Text {
-                                text: !root.serving ? "See Settings" : root.show-connected ? root.show-ip : root.known ? "Waiting for it to check in" : "Set up the Echo Show";
-                                font-size: 11px;
-                                color: Theme.muted;
-                            }
+                        }
+                        property <string> detail: !root.serving ? "See Settings" : root.show-connected ? root.show-ip : root.known ? "Waiting for it to check in" : "Set up the Echo Show";
+                        if self.detail != "": HorizontalLayout {
+                            padding-left: 18px;
+                            Text { text: status.detail; font-size: 11px; color: Theme.muted; }
                         }
                     }
                 }
