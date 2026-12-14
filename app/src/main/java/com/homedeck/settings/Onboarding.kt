@@ -146,6 +146,7 @@ fun OnboardingScreen(
                             onTestConnection { connResult = it }
                         }
                         connResult?.let { Text(it) }
+                        if (!loginWorks(connResult)) Text("Save the login and test it to go on.", color = MaterialTheme.colorScheme.error)
                     }
                 }
 
@@ -207,8 +208,11 @@ fun OnboardingScreen(
             ) { Text("Back") }
 
             if (step != OnboardingStep.FINISH) {
-                val canNext = step != OnboardingStep.THRESHOLDS ||
-                    (thresholdsConfirmed && thresholdError == null)
+                val canNext = when (step) {
+                    OnboardingStep.THRESHOLDS -> thresholdsConfirmed && thresholdError == null
+                    OnboardingStep.LOGIN -> onTestConnection == null || loginWorks(connResult)
+                    else -> true
+                }
                 BigButton("Next", enabled = canNext) {
                     error = null
                     stepIndex++
@@ -229,6 +233,10 @@ fun OnboardingScreen(
         }
     }
 }
+
+/** The test in [HomeDeckApp.testConnections] passed: LibreLinkUp logged in (or demo mode, which has no login). */
+internal fun loginWorks(report: String?) =
+    report != null && (report.startsWith("LibreLinkUp: connected") || report.startsWith("LibreLinkUp: demo mode"))
 
 /** True while a real (non-VPN) network with internet is up. Tailscale's VPN alone doesn't count. */
 @Composable
