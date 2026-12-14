@@ -319,7 +319,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                             Onboarding(app, settings)
                         }
                     }
-                    if (muted && !off) {
+                    if (muted && !off && settings.onboardingComplete) {
                         val scope = rememberCoroutineScope()
                         val until by app.mutedUntil.collectAsState()
                         // A red frame round the whole screen, readable from across the room, and a quiet label in the corner.

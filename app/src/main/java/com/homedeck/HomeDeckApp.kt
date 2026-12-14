@@ -244,7 +244,8 @@ open class HomeDeckApp : Application() {
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (!MainActivity.showingRecently()) return
-                scope.launch { toggleMute() }
+                // During setup the screen times out and the top button is how people turn it off; neither is a mute.
+                scope.launch { if (settingsRepo.settings.first().onboardingComplete) toggleMute() }
                 @Suppress("DEPRECATION") // still the only way for an app to turn the screen back on from the background
                 val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE
                 getSystemService(PowerManager::class.java).newWakeLock(flags, "homedeck:mute-button").acquire(1_000L)
@@ -254,7 +255,8 @@ open class HomeDeckApp : Application() {
         scope.launch {
             while (true) {
                 val until = settingsRepo.mutedUntil.first()
-                if (until in 1..System.currentTimeMillis()) settingsRepo.setMutedUntil(0L)
+                val expired = until in 1..System.currentTimeMillis()
+                if (expired || until != 0L && !settingsRepo.settings.first().onboardingComplete) settingsRepo.setMutedUntil(0L)
                 delay(30_000L)
             }
         }
