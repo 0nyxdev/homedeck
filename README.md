@@ -46,6 +46,6 @@ HomeDeck and the companion send nothing to the project or to any analytics servi
 
 ## Licence
 
-Copyright Matt Graham. All rights reserved. The source is public to read, but no permission is given to use, copy, change or share this code.
+Copyright Matt Graham. All rights reserved. The source is public to read, but it is not open source: no permission is given to use, copy, change or share it. See [LICENSE](LICENSE).
 
 The companion uses [Slint](https://slint.dev) under its royalty-free licence, credited in the companion's Settings.

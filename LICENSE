@@ -1,0 +1,29 @@
+HomeDeck Licence
+Copyright (c) 2026 Matt Graham. All rights reserved.
+
+This source code and the released apps ("HomeDeck") are published so they can
+be read. They are not open source.
+
+1. No permission is given to use, run, copy, modify, merge, publish,
+   distribute, sublicense, sell or host HomeDeck, or any part of it, or to make
+   works based on it, without written permission from the copyright holder.
+
+2. No permission is given to use HomeDeck, or any part of it, to train, test
+   or improve machine learning models, or to include it in a dataset.
+
+3. The only exceptions are the rights GitHub's Terms of Service give other
+   GitHub users to view and fork public repositories on GitHub, and any rights
+   that the law does not allow to be excluded.
+
+4. Written permission covers only the person and purpose it names, and can be
+   withdrawn at any time.
+
+5. Third-party components keep their own licences, which this licence does not
+   change.
+
+6. HomeDeck is not a medical device. Do not rely on it for medical decisions
+   or as your only glucose alarm.
+
+7. HOMEDECK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED. TO THE EXTENT THE LAW ALLOWS, THE COPYRIGHT HOLDER IS NOT LIABLE FOR
+   ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM HOMEDECK OR ITS USE.
