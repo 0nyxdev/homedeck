@@ -1,11 +1,13 @@
 package com.homedeck.glucose
 
+import com.homedeck.diagnostics.DiagLog
 import com.homedeck.ui.glucose.ratePerMinute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -82,13 +84,18 @@ class GlucoseRepository(
 
     private val mutex = Mutex()
     private var session: LibreLinkUpSession? = null
+    /** The selected person [session] was opened for; null is the account's first connection. */
+    private var sessionPreferred: String? = null
     private var hydrated = false
 
     private fun currentSource() = if (demoMode) ReadingSource.DEMO else ReadingSource.LIBRE_LINK_UP
 
     /** Stored readings for the current mode (real or demo) between the two times. */
     fun history(fromMillis: Long, toMillis: Long): Flow<List<GlucoseEntity>> =
-        dao.range(fromMillis, toMillis, currentSource().name)
+        dao.range(fromMillis, toMillis, currentSource().name).catch { e ->
+            storageFailed(e) // thrown on, it would take down the screen that shows it, alarms included
+            emit(emptyList())
+        }
 
     /**
      * Fetches the graph, stores it, and returns the newest reading received (null if none).
@@ -103,7 +110,9 @@ class GlucoseRepository(
             if (preferred != null && current.latest?.connectionId != null && current.latest.connectionId != preferred) {
                 _state.value = GlucoseState()
             }
-            if (preferred != null && session?.patientId != preferred) session = null
+            // Also when the choice is cleared: the session remembers the old person, and would keep reporting them.
+            if (preferred != sessionPreferred || (preferred != null && session?.patientId != preferred)) session = null
+            sessionPreferred = preferred
             val readings = fetch(preferred)
             if (preferred != preferredPatientId()) return null
             val newest = store(readings, ReadingSource.LIBRE_LINK_UP, clock())
@@ -137,11 +146,12 @@ class GlucoseRepository(
         }
     }
 
-    /** Deletes all stored history and the cached session. */
-    suspend fun deleteAll() = mutex.withLock {
-        dao.deleteAll()
+    /** Deletes all stored history and the cached session. False when the history couldn't be deleted. */
+    suspend fun deleteAll(): Boolean = mutex.withLock {
+        val deleted = storage { dao.deleteAll() } != null
         session = null
         _state.value = GlucoseState(demo = demoMode)
+        deleted
     }
 
     /** Drop the session and any live reading when changing the account or selected person. */
@@ -155,14 +165,14 @@ class GlucoseRepository(
         demoMode = true
         session = null
         hydrated = false
-        dao.deleteSource(ReadingSource.DEMO.name)
+        storage { dao.deleteSource(ReadingSource.DEMO.name) }
         _state.value = GlucoseState(demo = true)
     }
 
     /** Leaves demo mode, deletes demo rows and resets state so real polling starts clean. */
     suspend fun exitDemo() = mutex.withLock {
         demoMode = false
-        dao.deleteSource(ReadingSource.DEMO.name)
+        storage { dao.deleteSource(ReadingSource.DEMO.name) }
         hydrated = false
         _state.value = GlucoseState()
     }
@@ -175,7 +185,7 @@ class GlucoseRepository(
     /** Seeds the state from the newest stored real reading, so the UI is not empty after a restart. */
     private suspend fun hydrate(preferred: String?) {
         hydrated = true
-        val recent = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 2, preferred).map { it.toReading() }
+        val recent = storage { dao.recent(ReadingSource.LIBRE_LINK_UP.name, 2, preferred).map { it.toReading() } }.orEmpty()
         if (recent.isNotEmpty()) _state.value = merge(_state.value, recent)
     }
 
@@ -187,8 +197,10 @@ class GlucoseRepository(
             .associateBy { it.timestampMillis }.values
             .map { it.copy(source = source, receivedAt = it.receivedAt ?: now) }
             .let { if (source == ReadingSource.LIBRE_LINK_UP) withMeasuredTrend(it) else it }
-        dao.upsert(rows.map { it.toEntity() })
-        dao.pruneOlderThan(now - historyRetentionDays * DAY_MILLIS)
+        storage {
+            dao.upsert(rows.map { it.toEntity() })
+            dao.pruneOlderThan(now - historyRetentionDays * DAY_MILLIS)
+        }
         val merged = merge(current, rows)
         val newest = merged.latest
         _state.value = if (newest != null && (current.latest == null ||
@@ -198,12 +210,29 @@ class GlucoseRepository(
     }
 
     /**
+     * Runs a history read or write; null when it fails. A full disk or damaged database costs the chart its history,
+     * but must never keep a reading that was fetched from the screen and the alarms.
+     */
+    private suspend fun <T> storage(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        storageFailed(e)
+        null
+    }
+
+    private fun storageFailed(e: Throwable) = DiagLog.log("storage", "glucose history failed: ${e.javaClass.simpleName}")
+
+    /**
      * LibreLinkUp's arrow can say steady through a fast rise, so the arrow comes from the readings: the same
      * 15-minute fitted rate the screen shows, in Abbott's bands. Without that much history the provider's arrow stays.
      */
     private suspend fun withMeasuredTrend(rows: List<GlucoseReading>): List<GlucoseReading> {
         // Of the incoming rows only the live (newest) one joins; ratePerMinute skips stored history beside live readings.
-        val history = dao.recent(ReadingSource.LIBRE_LINK_UP.name, 30) + listOfNotNull(rows.maxByOrNull { it.timestampMillis }?.toEntity())
+        // Only this person's: after switching person, the other's readings would bend the arrow.
+        val stored = storage { dao.recent(ReadingSource.LIBRE_LINK_UP.name, 30, rows.firstOrNull()?.connectionId) }.orEmpty()
+        val history = stored + listOfNotNull(rows.maxByOrNull { it.timestampMillis }?.toEntity())
         return rows.map { r -> ratePerMinute(history, r.timestampMillis, r.mgdl)?.let { r.copy(trend = Trend.forRate(it)) } ?: r }
     }
 

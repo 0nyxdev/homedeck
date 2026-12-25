@@ -222,9 +222,9 @@ internal fun SettingsScreen(
     var page by rememberSaveable { mutableStateOf(SettingsPage.DISPLAY) }
 
     fun draft() = d.copy(
-        urgentLowMgDl = displayToMgdl(urgentLow, d.units) ?: -1,
-        lowMgDl = displayToMgdl(low, d.units) ?: -1,
-        highMgDl = displayToMgdl(high, d.units) ?: -1,
+        urgentLowMgDl = typedThreshold(urgentLow, settings.urgentLowMgDl, d.units) ?: -1,
+        lowMgDl = typedThreshold(low, settings.lowMgDl, d.units) ?: -1,
+        highMgDl = typedThreshold(high, settings.highMgDl, d.units) ?: -1,
         clockColorRgb = clockColorHex.trim().takeIf { it.isNotEmpty() }?.let { it.removePrefix("#").toIntOrNull(16) ?: -1 },
         lluPatientId = d.lluPatientId.trim(),
         haBaseUrl = d.haBaseUrl.trim(),
@@ -405,9 +405,11 @@ internal fun SettingsScreen(
                                     if (it == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
                                 }) { newUnits ->
                                     // Keep what the user has typed, converted to the new unit.
-                                    fun convert(text: String): String =
-                                        displayToMgdl(text, d.units)?.let { mgdlToDisplay(it, newUnits) } ?: text
-                                    urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
+                                    fun convert(text: String, stored: Int): String =
+                                        typedThreshold(text, stored, d.units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+                                    urgentLow = convert(urgentLow, settings.urgentLowMgDl)
+                                    low = convert(low, settings.lowMgDl)
+                                    high = convert(high, settings.highMgDl)
                                     d = d.copy(units = newUnits)
                                 }
                                 NumberRow("Urgent low", urgentLow, unitLabel, KeyboardType.Decimal) { urgentLow = it }

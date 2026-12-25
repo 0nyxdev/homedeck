@@ -44,4 +44,10 @@ class PollPolicyTest {
         assertFalse(GlucosePollService.shouldPollEarly(failures = 2, nowMs = 1_000, rateLimitedUntilMs = 2_000))
         assertTrue(GlucosePollService.shouldPollEarly(failures = 2, nowMs = 2_000, rateLimitedUntilMs = 2_000))
     }
+
+    @Test
+    fun askedPollRunsWithoutAFailureButStillWaitsOutRetryAfter() {
+        assertTrue(GlucosePollService.shouldPollEarly(failures = 0, nowMs = 1_000, rateLimitedUntilMs = 0, asked = true))
+        assertFalse(GlucosePollService.shouldPollEarly(failures = 1, nowMs = 1_000, rateLimitedUntilMs = 2_000, asked = true))
+    }
 }

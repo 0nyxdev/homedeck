@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -17,6 +18,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 // API 30 (the Echo Show) grants BLUETOOTH at install; API 31+ needs BLUETOOTH_CONNECT granted in app settings.
 private fun allowed(context: Context) = Build.VERSION.SDK_INT < 31 ||
@@ -60,15 +62,20 @@ suspend fun phoneInRange(context: Context, mac: String): Boolean {
     context.registerReceiver(receiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
     return try {
         coroutineScope {
-            val page = launch(Dispatchers.IO) {
+            val socket = AtomicReference<BluetoothSocket?>()
+            val _ = launch(Dispatchers.IO) {
                 val _ = runCatching {
                     val _ = runCatching { adapter.cancelDiscovery() }
-                    device.createInsecureRfcommSocketToServiceRecord(SPP).use { it.connect() }
+                    device.createInsecureRfcommSocketToServiceRecord(SPP).also(socket::set).use { it.connect() }
                 }
             }
-            val ok = withTimeoutOrNull(15_000L) { linked.await() } != null
-            page.cancel()
-            ok
+            try {
+                withTimeoutOrNull(15_000L) { linked.await() } != null
+            } finally {
+                // connect() ignores cancellation; closing the socket is what ends it. Left blocked, it would
+                // hold this check open for good, and with it "phone away" and the paused alarms.
+                val _ = runCatching { socket.get()?.close() }
+            }
         }
     } finally {
         val _ = runCatching { context.unregisterReceiver(receiver) }

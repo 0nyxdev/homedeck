@@ -2,13 +2,17 @@ package com.homedeck.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.homedeck.diagnostics.DiagLog
+import com.homedeck.glucose.LibreLinkUpException
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.HourWindow
@@ -25,7 +29,14 @@ import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal val Context.homeDeckStore: DataStore<Preferences> by preferencesDataStore(name = "homedeck")
+internal val Context.homeDeckStore: DataStore<Preferences> by preferencesDataStore(
+    name = "homedeck",
+    // An unreadable file is replaced: HomeDeck then starts at setup, where it would otherwise crash at every start.
+    corruptionHandler = ReplaceFileCorruptionHandler {
+        DiagLog.log("settings", "file damaged; starting afresh")
+        emptyPreferences()
+    },
+)
 
 /**
  * Turning glucose on with no login saved (it was skipped in setup) goes back to setup, so the alarm levels
@@ -180,6 +191,10 @@ fun displayToMgdl(text: String, units: GlucoseUnit): Int? {
     return if (units == GlucoseUnit.MG_DL) v.roundToInt() else (v * MGDL_PER_MMOL).roundToInt()
 }
 
+/** A threshold as typed, in mg/dL. mmol/L text is rounded, so text that still reads as [stored] keeps its exact value. */
+internal fun typedThreshold(text: String, stored: Int, units: GlucoseUnit): Int? =
+    if (text.trim() == mgdlToDisplay(stored, units)) stored else displayToMgdl(text, units)
+
 /** Null when the three thresholds are in range and ordered urgent low < low < high. */
 fun thresholdsError(urgentLowMgDl: Int, lowMgDl: Int, highMgDl: Int): String? = when {
     urgentLowMgDl !in SettingsLimits.THRESHOLD_MGDL || lowMgDl !in SettingsLimits.THRESHOLD_MGDL ||
@@ -333,11 +348,16 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    /** Null when no login is saved. One that can't be read throws, so monitoring retries instead of stopping for good. */
     suspend fun lluCredentials(): Pair<String, String>? {
         val p = store.data.first()
         val email = p[LLU_EMAIL] ?: return null
         val password = p[LLU_PASSWORD] ?: return null
-        return runCatching { SecretStore.decrypt(email) to SecretStore.decrypt(password) }.getOrNull()
+        return try {
+            SecretStore.decrypt(email) to SecretStore.decrypt(password)
+        } catch (_: Exception) {
+            throw LibreLinkUpException.LoginUnreadable()
+        }
     }
 
     internal val pcPairing: Flow<String?> = store.data

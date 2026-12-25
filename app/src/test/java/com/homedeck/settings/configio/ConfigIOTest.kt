@@ -59,6 +59,17 @@ class ConfigIOTest {
         assertFalse(out.settings.clock24h)
     }
 
+    @Test fun aFileNeverChangesThePhoneThatPausesAlarms() {
+        val json = exportJson(Settings(alarmPhoneBluetooth = "11:22:33:44:55:66"), emptyList())
+        assertFalse(json.contains("11:22:33:44:55:66"))
+        val older = json.replace("\"units\"", "\"alarmPhoneBluetooth\": \"11:22:33:44:55:66\", \"units\"")
+        val mine = Settings(alarmPhoneBluetooth = "AA:BB:CC:DD:EE:FF", alarmPhoneCheckSeconds = 300)
+        for (file in listOf(json, older)) {
+            val out = importJson(file, mine).getOrThrow().settings
+            assertEquals("AA:BB:CC:DD:EE:FF" to 300, out.alarmPhoneBluetooth to out.alarmPhoneCheckSeconds)
+        }
+    }
+
     @Test fun rejectsMissingOrUnknownVersion() {
         assertTrue(importJson("""{"settings":{}}""").isFailure)
         assertTrue(importJson("""{"version":2,"settings":{}}""").isFailure)

@@ -38,6 +38,9 @@ class SettingsRulesTest {
 
     @Test fun badNumericInputIsRejected() {
         assertNull(displayToMgdl("", GlucoseUnit.MMOL))
+        assertEquals("3.1 reads back as 56, so an untouched 55 must not be re-read", 55, typedThreshold("3.1", 55, GlucoseUnit.MMOL))
+        assertEquals(58, typedThreshold("3.2", 55, GlucoseUnit.MMOL))
+        assertNull(typedThreshold("abc", 55, GlucoseUnit.MMOL))
         assertNull(displayToMgdl("abc", GlucoseUnit.MMOL))
         assertNull(displayToMgdl("NaN", GlucoseUnit.MMOL))
         assertNull(displayToMgdl("Infinity", GlucoseUnit.MG_DL))

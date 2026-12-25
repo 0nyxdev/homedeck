@@ -21,6 +21,7 @@ import com.homedeck.alarm.phoneInRange
 import com.homedeck.deck.ActionRunner
 import com.homedeck.deck.DeckRepository
 import com.homedeck.deck.HomeAssistantClient
+import com.homedeck.deck.HomeAssistantException
 import com.homedeck.device.roomLux
 import com.homedeck.diagnostics.MonitoringAudit
 import com.homedeck.glucose.GlucosePollService
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
@@ -61,6 +63,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.time.LocalDateTime
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import com.homedeck.alarm.GlucoseReading as AlarmReading
 
@@ -75,11 +78,14 @@ open class HomeDeckApp : Application() {
     val ha by lazy { HomeAssistantClient() }
     internal val updater by lazy { com.homedeck.update.Updater(this) }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Lives as long as the app: saves started from a screen finish even when that screen closes straight after. */
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val processStartMillis = System.currentTimeMillis()
     private val monitoringAudit by lazy { MonitoringAudit(this) }
     private var offlineSince: Long? = null
     private var monitoringSince: Long? = null
+    private var monitoredPerson: String? = null
+    private val monitoringRestarted = AtomicBoolean()
     private var awaitingFirstAlarmInput = true
     private var alarmSource: Pair<Boolean, String>? = null
 
@@ -102,6 +108,10 @@ open class HomeDeckApp : Application() {
                     GlucosePollService.start(this)
                 }
             }
+            .launchIn(scope)
+        // Another person, chosen here or on the PC, needs a fresh session to resolve the new connection.
+        settingsRepo.settings.map { it.lluPatientId }.distinctUntilChanged().drop(1)
+            .onEach { restartMonitoring { glucose.forgetSession() } }
             .launchIn(scope)
         watchPhonePresence()
         watchMuteButton()
@@ -155,6 +165,19 @@ open class HomeDeckApp : Application() {
     /** The update button: installs the update that is waiting, or looks for one. */
     internal fun updateNow() {
         scope.launch { if (updater.state.value.version != null) updater.install() else updater.check() }
+    }
+
+    /**
+     * Runs [reset] (a new login, another person, cleared history), then fetches at once. The no-data alarm starts
+     * counting afresh: nothing is overdue yet, and it would otherwise sound at full volume until the next poll.
+     */
+    internal suspend fun restartMonitoring(reset: suspend () -> Unit) {
+        monitoringRestarted.set(true)
+        reset()
+        GlucosePollService.pollNow()
+        // A refused login ended the polling, and the reset cleared its alarm: one more try finds out again.
+        val settings = settingsRepo.settings.first()
+        if (settings.glucoseEnabled && settings.lluEmailPresent) GlucosePollService.start(this)
     }
 
     /** Home Assistant (base URL, token) or null when either is not configured. */
@@ -236,9 +259,12 @@ open class HomeDeckApp : Application() {
                 weather.value = null
                 if (entity.isEmpty()) return@collectLatest
                 while (true) {
-                    val (base, token) = haConfig() ?: return@collectLatest
-                    ha.weather(base, token, entity).onSuccess { weather.value = it }.onFailure { weather.value = null }
-                    delay(15 * 60_000L)
+                    // Tried again soon after a failure, and while the token is still to be entered. Not when the token
+                    // is refused: Home Assistant can ban an address that keeps trying.
+                    val now = haConfig()?.let { (base, token) -> ha.weather(base, token, entity) }
+                    weather.value = now?.getOrNull()
+                    val refused = (now?.exceptionOrNull() as? HomeAssistantException)?.refused == true
+                    delay(if (now?.isSuccess == true || refused) 15 * 60_000L else 60_000L)
                 }
             }
         }
@@ -342,6 +368,10 @@ open class HomeDeckApp : Application() {
         val offline = configured && !state.demo &&
             getSystemService(ConnectivityManager::class.java).activeNetwork == null
         offlineSince = if (offline) offlineSince ?: elapsed else null
+        // Another person's readings aren't overdue yet either, wherever the choice was made. Decided here, in step with the
+        // settings that name them: from outside, this could run first and sound the no-data alarm.
+        if (monitoringRestarted.getAndSet(false) || monitoredPerson != selected) monitoringSince = null
+        monitoredPerson = selected
         monitoringSince = if (configured) monitoringSince ?: elapsed else null
         val monitoringStarted = now - (elapsed - (monitoringSince ?: elapsed))
         val issue = if (configured) state.copy(latest = latest).monitoringIssue(

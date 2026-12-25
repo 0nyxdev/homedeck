@@ -425,13 +425,13 @@ private fun Onboarding(app: HomeDeckApp, settings: Settings) {
     val scope = rememberCoroutineScope()
     OnboardingScreen(
         settings = settings,
-        onDone = { s -> scope.launch { app.settingsRepo.save(s) } },
+        onDone = { s -> app.scope.launch { app.settingsRepo.save(s) } },
         modifier = Modifier.fillMaxSize().padding(16.dp),
         onSaveLluCredentials = { email, password ->
-            scope.launch {
+            app.scope.launch {
                 app.settingsRepo.setLluCredentials(email, password)
-                app.glucose.forgetSession()
-                GlucosePollService.start(context)
+                app.restartMonitoring { app.glucose.forgetSession() }
+                GlucosePollService.start(app)
             }
         },
         onTestConnection = { report -> scope.launch { report(app.testConnections()) } },

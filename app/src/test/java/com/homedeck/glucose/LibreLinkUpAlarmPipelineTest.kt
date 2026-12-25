@@ -9,11 +9,13 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 import com.homedeck.alarm.GlucoseReading as AlarmReading
+import kotlinx.coroutines.flow.first
 
 class LibreLinkUpAlarmPipelineTest {
     @Test
@@ -108,6 +110,55 @@ class LibreLinkUpAlarmPipelineTest {
             repo.poll()
             assertEquals(selected, repo.state.value.latest!!.connectionId)
             assertEquals(selected, repo.state.value.previous!!.connectionId)
+        }
+    }
+
+    @Test
+    fun aBrokenDatabaseStillAlarmsOnAFetchedUrgentLow() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val now = Instant.parse("2026-12-05T09:31:00Z").toEpochMilli()
+            val repo = GlucoseRepository(
+                client = LibreLinkUpClient(baseUrl = server.url("/").toString().trimEnd('/')),
+                dao = FakeGlucoseDao().apply { broken = true },
+                credentials = { LibreLinkUpCredentials("follower@example.test", "synthetic-password") },
+                clock = { now },
+            )
+            server.enqueue(fixture("login_ok.json"))
+            server.enqueue(fixture("connections.json"))
+            server.enqueue(MockResponse().setBody(fixtureText("graph.json").replace("104.0", "52.0")))
+            repo.poll()
+            assertNull(repo.state.value.failure)
+            val latest = repo.state.value.latest!!
+            val result = AlarmEvaluator.evaluate(AlarmReading(latest.timestampMillis, latest.mgdl.toInt()), now, AlarmSettings(), AlarmState())
+            assertEquals(AlarmType.URGENT_LOW, result.sound)
+            // Nor may it crash the app through the chart or Clear history.
+            assertEquals(emptyList<GlucoseEntity>(), repo.history(0, now).first())
+            assertFalse(repo.deleteAll())
+        }
+    }
+
+    @Test
+    fun clearingTheSelectedPersonGoesBackToTheFirstConnection() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val now = Instant.parse("2026-12-05T09:31:00Z").toEpochMilli()
+            var selected: String? = "fixture-patient-2"
+            val repo = GlucoseRepository(
+                client = LibreLinkUpClient(baseUrl = server.url("/").toString().trimEnd('/')),
+                dao = FakeGlucoseDao(),
+                credentials = { LibreLinkUpCredentials("follower@example.test", "synthetic-password") },
+                preferredPatientId = { selected },
+                clock = { now },
+            )
+            for (person in listOf("fixture-patient-2", null)) {
+                selected = person
+                server.enqueue(fixture("login_ok.json"))
+                server.enqueue(fixture("connections_multi.json"))
+                server.enqueue(fixture("graph.json"))
+                repo.poll()
+                assertEquals(person ?: "fixture-patient-1", repo.state.value.latest!!.connectionId)
+            }
         }
     }
 

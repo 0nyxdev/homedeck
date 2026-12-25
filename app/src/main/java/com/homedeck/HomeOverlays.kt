@@ -35,6 +35,8 @@ import com.homedeck.ui.resolveNight
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Settings over the pager, with Diagnostics one level down. */
 @Composable
@@ -57,26 +59,19 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
         } else {
             SettingsScreen(
                 settings = settings,
-                onSave = { s ->
-                    scope.launch {
-                        app.settingsRepo.save(s)
-                        // A different person needs a fresh session to resolve the new connection.
-                        if (s.lluPatientId != settings.lluPatientId) app.glucose.forgetSession()
-                    }
-                },
+                onSave = { s -> app.scope.launch { app.settingsRepo.save(s) } },
                 onSaveLluCredentials = { email, password ->
-                    scope.launch {
+                    app.scope.launch {
                         app.settingsRepo.setLluCredentials(email, password)
-                        app.glucose.forgetSession()
-                        GlucosePollService.start(context)
+                        app.restartMonitoring { app.glucose.forgetSession() }
                     }
                 },
-                onSaveHaToken = { token -> scope.launch { app.settingsRepo.setHaToken(token) } },
+                onSaveHaToken = { token -> app.scope.launch { app.settingsRepo.setHaToken(token) } },
                 onClearCredentials = {
-                    scope.launch {
+                    app.scope.launch {
                         app.settingsRepo.clearCredentials()
                         app.glucose.forgetSession()
-                        GlucosePollService.stop(context)
+                        GlucosePollService.stop(app)
                     }
                 },
                 onTestAlarm = { type, volume, sound -> AlarmController.test(type, volume, sound = sound) },
@@ -84,7 +79,15 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                 version = app.updater.current,
                 update = app.updater.state.collectAsState().value,
                 onUpdate = { app.updateNow() },
-                onClearHistory = { scope.launch { app.glucose.deleteAll() } },
+                onClearHistory = {
+                    app.scope.launch {
+                        app.restartMonitoring {
+                            if (!app.glucose.deleteAll()) withContext(Dispatchers.Main) {
+                                Toast.makeText(app, "The glucose history could not be deleted.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                },
                 roomLux = app.roomLux.collectAsState().value,
                 phoneStatus = run {
                     val away by app.phoneAway.collectAsState()
@@ -104,7 +107,7 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                         settings = settings,
                         deckButtons = deckButtons,
                         onImport = { c ->
-                            scope.launch {
+                            app.scope.launch {
                                 app.settingsRepo.save(c.settings)
                                 app.deckRepo.save(c.deckButtons)
                             }

@@ -37,8 +37,8 @@ import kotlin.random.Random
 class GlucosePollService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
-    private val wake = Channel<Unit>(Channel.CONFLATED)
     private var network: NetworkMonitor? = null
+    @Volatile private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,7 +60,8 @@ class GlucosePollService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // One loop at a time; a repeated start is a no-op.
+        lastStartId = startId
+        // One loop at a time; a repeated start only keeps it from stopping, see pollLoop.
         if (loop?.isActive != true) loop = scope.launch { pollLoop() }
         return START_STICKY
     }
@@ -77,12 +78,16 @@ class GlucosePollService : Service() {
         var failures = 0
         var rateLimitedUntil = 0L
         while (true) {
+            // Stopping names the start it answers: a login saved while the old one was being refused started this
+            // again, and must get its own try rather than be stopped along with it.
+            val startId = lastStartId
             // Boot starts this whatever the settings say.
             if (enabledProvider?.invoke() == false) {
-                stopSelf()
-                return
+                if (stopSelfResult(startId)) return
+                continue
             }
             var waitMs = 0L
+            pollNowAsked = false
             try {
                 repo.poll()
                 DiagLog.log("poll", "ok")
@@ -91,12 +96,12 @@ class GlucosePollService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LibreLinkUpException.NotConfigured) {
-                stopSelf()
-                return
+                if (stopSelfResult(startId)) return
+                continue
             } catch (e: LibreLinkUpException.InvalidCredentials) {
                 // Do not retry a rejected login; the user must reconfigure.
-                stopSelf()
-                return
+                if (stopSelfResult(startId)) return
+                continue
             } catch (e: LibreLinkUpException.RateLimited) {
                 failures++
                 waitMs = rateLimitWaitMs(e.retryAfterSeconds, failures)
@@ -114,15 +119,15 @@ class GlucosePollService : Service() {
         }
     }
 
-    /** Sleeps [waitMs], returning early only when a network wake is allowed by [shouldPollEarly]. */
+    /** Sleeps [waitMs], returning early only when a network wake or [pollNow] is allowed by [shouldPollEarly]. */
     private suspend fun waitOrWake(waitMs: Long, failures: Int, rateLimitedUntil: Long) {
         val deadline = SystemClock.elapsedRealtime() + waitMs
         while (true) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) return
-            // withTimeoutOrNull yields null on timer expiry, Unit when a network wake arrives.
+            // withTimeoutOrNull yields null on timer expiry, Unit when a wake arrives.
             withTimeoutOrNull(remaining) { wake.receive() } ?: return
-            if (shouldPollEarly(failures, SystemClock.elapsedRealtime(), rateLimitedUntil)) return
+            if (shouldPollEarly(failures, SystemClock.elapsedRealtime(), rateLimitedUntil, pollNowAsked)) return
         }
     }
 
@@ -134,6 +139,17 @@ class GlucosePollService : Service() {
         private const val BASE_BACKOFF_MS = 15_000L
         private const val CHANNEL_ID = "glucose_monitor"
         private const val NOTIFICATION_ID = 4102
+
+        private val wake = Channel<Unit>(Channel.CONFLATED)
+
+        @Volatile
+        private var pollNowAsked = false
+
+        /** Polls now instead of at the next interval, if monitoring is running. Still waits out a Retry-After. */
+        fun pollNow() {
+            pollNowAsked = true
+            wake.trySend(Unit)
+        }
 
         /** Set by the app to supply credentials; null means not configured. */
         @Volatile
@@ -209,9 +225,9 @@ class GlucosePollService : Service() {
         internal fun clampPollIntervalMs(ms: Long): Long =
             ms.coerceIn(MIN_POLL_INTERVAL_MS, MAX_POLL_INTERVAL_MS)
 
-        /** A network wake only retries a failing poll, and never before a Retry-After has elapsed. */
-        internal fun shouldPollEarly(failures: Int, nowMs: Long, rateLimitedUntilMs: Long): Boolean =
-            failures > 0 && nowMs >= rateLimitedUntilMs
+        /** A network wake only retries a failing poll; [asked] ([pollNow]) always polls. Neither before a Retry-After has elapsed. */
+        internal fun shouldPollEarly(failures: Int, nowMs: Long, rateLimitedUntilMs: Long, asked: Boolean = false): Boolean =
+            (asked || failures > 0) && nowMs >= rateLimitedUntilMs
     }
 }
 

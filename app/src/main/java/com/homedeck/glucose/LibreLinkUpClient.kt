@@ -62,6 +62,7 @@ data class LibreLinkUpConnection(
 sealed class LibreLinkUpException(message: String) : Exception(message) {
     class NotConfigured : LibreLinkUpException("LibreLinkUp is not configured")
     class InvalidCredentials : LibreLinkUpException("LibreLinkUp rejected the email or password")
+    class LoginUnreadable : LibreLinkUpException("The saved LibreLinkUp login can't be read. If this stays, enter it again")
     class SessionExpired : LibreLinkUpException("LibreLinkUp session expired")
     class NoConnections : LibreLinkUpException("No glucose sharing connections on this account")
     class RateLimited(val retryAfterSeconds: Long?) : LibreLinkUpException("LibreLinkUp rate limit reached")

@@ -65,9 +65,7 @@ private fun threshold(key: String, label: String, get: (Settings) -> Int, set: S
     Spec(key, "Glucose", label, "text", unit = { if (it.units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL" },
         get = { mgdlToDisplay(get(it), it.units) },
         set = { s, v ->
-            // mmol/L text is rounded, so an unchanged value keeps the exact stored mg/dL.
-            if (v.trim() == mgdlToDisplay(get(s), s.units)) s
-            else s.set(displayToMgdl(v, s.units) ?: throw IllegalArgumentException("$label must be a number"))
+            s.set(typedThreshold(v, get(s), s.units) ?: throw IllegalArgumentException("$label must be a number"))
         })
 
 private val hourOptions = (0..23).map { RemoteOption(it.toString(), "%02d:00".format(it)) }
@@ -208,9 +206,10 @@ internal fun remoteFields(
 /**
  * What an exported config file carries. No logins, patient ID, thresholds, alarm behaviour or
  * onboarding flag: a file shared between devices must not change who is monitored or how alarms sound.
+ * That includes the phone that pauses alarms: another home's phone would always count as away.
  */
 private val exportKeys = setOf(
-    "units", "haBaseUrl", "alarmPhoneBluetooth", "alarmPhoneCheckSeconds", "clock24h", "clockShowSeconds",
+    "units", "haBaseUrl", "clock24h", "clockShowSeconds",
     "clockLeadingZero", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
     "clockMediaControls", "showPageIndicators", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",

@@ -228,7 +228,10 @@ object AlarmController {
         } else {
             val failed = _status.value.playbackFailed
             val retry = failed && SystemClock.elapsedRealtime() - lastPlaybackAttempt >= 30_000
-            val playbackFailed = if (retry) !startSound(sound, escalate = !startFull) else failed
+            val playbackFailed = if (retry) {
+                stopSound() // a tone that failed halfway still holds its track and audio focus
+                !startSound(sound, escalate = !startFull)
+            } else failed
             playingType = sound
             _status.value = Status(state, sound, lastReading, playbackFailed, audioMuted(), display)
         }
@@ -259,7 +262,8 @@ object AlarmController {
             acquireWakeLock(context)
             // A muted system alarm stream would silence everything; loudness is governed by the track volume below.
             (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).let { am ->
-                priorAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                // Kept over a retry while the alarm is on: by then the stream is already at the maximum set below.
+                priorAlarmVolume = priorAlarmVolume ?: am.getStreamVolume(AudioManager.STREAM_ALARM)
                 am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
             }
             // Never above the configured ceiling; escalation starts quiet and climbs to it.

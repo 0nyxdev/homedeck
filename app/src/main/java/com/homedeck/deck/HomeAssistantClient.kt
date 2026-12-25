@@ -15,7 +15,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class HomeAssistantException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/** [refused]: it answered, and doesn't accept the token. */
+class HomeAssistantException(message: String, cause: Throwable? = null, val refused: Boolean = false) : Exception(message, cause)
 
 /** Home Assistant entity state as the deck cares about it. Anything not on/off/unavailable is Unknown. */
 enum class EntityState { On, Off, Unavailable, Unknown }
@@ -58,7 +59,7 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
         try {
             http.newCall(build()).execute().use { resp ->
                 if (resp.code == 401 || resp.code == 403) {
-                    return@withContext Result.failure(HomeAssistantException("Home Assistant rejected the token"))
+                    return@withContext Result.failure(HomeAssistantException("Home Assistant rejected the token", refused = true))
                 }
                 if (!resp.isSuccessful) {
                     return@withContext Result.failure(HomeAssistantException("Home Assistant returned HTTP ${resp.code}"))
