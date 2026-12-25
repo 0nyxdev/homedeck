@@ -11,11 +11,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,10 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-private enum class OnboardingStep { FOLLOWER, LOGIN, THRESHOLDS, ALARM, FINISH }
+private enum class OnboardingStep { CHOICE, FOLLOWER, LOGIN, THRESHOLDS, ALARM, FINISH }
 
 /**
- * First-run wizard. Walks through the LibreLinkUp follower account, saves its login,
+ * First-run wizard. Offers glucose, which can be skipped (Settings turns it on later), then walks through the LibreLinkUp follower account, saves its login,
  * requires explicit confirmation of alarm thresholds, offers an alarm test, then calls
  * [onDone] with settings where [Settings.onboardingComplete] is true. The caller persists them.
  *
@@ -55,6 +57,7 @@ fun OnboardingScreen(
     onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
     onTestAlarm: (() -> Unit)? = null,
 ) {
+    var confirmSkip by remember { mutableStateOf(false) }
     var stepIndex by rememberSaveable { mutableIntStateOf(0) }
     val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.size - 1)]
 
@@ -86,6 +89,21 @@ fun OnboardingScreen(
     val draftHigh = displayToMgdl(high, units) ?: -1
     val thresholdError = thresholdsError(draftLow, draftMid, draftHigh)
 
+    if (confirmSkip) {
+        AlertDialog(
+            onDismissRequest = { confirmSkip = false },
+            title = { Text("Skip glucose?") },
+            text = {
+                Text("This Echo Show won't show readings or sound any glucose alarms. " +
+                    "You can turn it on later in Settings › Glucose, here or in HomeDeck Companion.")
+            },
+            confirmButton = {
+                TextButton(onClick = { onDone(settings.copy(onboardingComplete = true, glucoseEnabled = false)) }) { Text("Skip glucose") }
+            },
+            dismissButton = { TextButton(onClick = { confirmSkip = false }) { Text("Go back") } },
+        )
+    }
+
     Column(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -101,6 +119,12 @@ fun OnboardingScreen(
             )
 
             when (step) {
+                OnboardingStep.CHOICE -> {
+                    Text("Set up glucose?", style = MaterialTheme.typography.headlineSmall)
+                    Text("HomeDeck can show readings from a FreeStyle Libre sensor and sound glucose alarms, using the LibreLinkUp app's sharing.")
+                    Text("Don't need it? Skip it and use the clock, PC controls and the rest. You can turn it on later in Settings.")
+                }
+
                 OnboardingStep.FOLLOWER -> {
                     Text("Glucose follower account", style = MaterialTheme.typography.headlineSmall)
                     // First, so it is on screen without scrolling.
@@ -207,7 +231,12 @@ fun OnboardingScreen(
                 modifier = Modifier.heightIn(min = 56.dp),
             ) { Text("Back") }
 
-            if (step != OnboardingStep.FINISH) {
+            if (step == OnboardingStep.CHOICE) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { confirmSkip = true }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Skip") }
+                    BigButton("Set up glucose") { stepIndex++ }
+                }
+            } else if (step != OnboardingStep.FINISH) {
                 val canNext = when (step) {
                     OnboardingStep.THRESHOLDS -> thresholdsConfirmed && thresholdError == null
                     OnboardingStep.LOGIN -> onTestConnection == null || loginWorks(connResult)
@@ -271,7 +300,7 @@ private fun WifiFirst(modifier: Modifier) {
         Text("Before setup", style = MaterialTheme.typography.labelLarge)
         Text("Connect to Wi-Fi first", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "This Echo Show isn't on a network. HomeDeck needs the internet to read glucose. " +
+            "This Echo Show isn't on a network. HomeDeck needs the internet for setup. " +
                 "Join your Wi-Fi, then come back with the back arrow: setup carries on by itself.",
         )
         BigButton("Open Wi-Fi settings", modifier = Modifier.fillMaxWidth()) {

@@ -127,7 +127,7 @@ fun ClockPanel(
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = p.warn, modifier = Modifier.size(26.dp))
                 Text(text = " " + monitoringIssue.title, color = p.warn, fontSize = 20.sp)
             }
-        } else if (settings.clockShowGlucose) {
+        } else if (settings.glucoseEnabled && settings.clockShowGlucose) {
             GlucoseIndicator(settings, glucose, nowMs, onGlucoseTap, modifier = Modifier.align(Alignment.BottomEnd))
         }
     }

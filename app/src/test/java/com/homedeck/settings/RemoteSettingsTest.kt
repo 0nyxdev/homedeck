@@ -44,6 +44,18 @@ class RemoteSettingsTest {
     }
 
     @Test
+    fun turningGlucoseOnWithoutALoginGoesBackToSetup() {
+        val skipped = base.copy(onboardingComplete = true, glucoseEnabled = false, lluEmailPresent = false)
+        fun on(s: Settings) = applyRemoteEdits(s, mapOf("glucoseEnabled" to "true")).getOrThrow()
+        assertEquals(false, on(skipped).onboardingComplete)
+        assertEquals(true, on(skipped.copy(lluEmailPresent = true)).onboardingComplete)
+        // Already on (login deleted, say): saving other settings must not reopen setup.
+        assertEquals(true, on(skipped.copy(glucoseEnabled = true)).onboardingComplete)
+        // Never carried between devices: an imported file can't switch someone's alarms off.
+        assertEquals(false, "glucoseEnabled" in exportSettings(skipped))
+    }
+
+    @Test
     fun secretsAreNeverExposed() {
         val keys = remoteFields(base.copy(webToken = "secret-code"), emptyMap()).map { it.key }
         assertFalse(keys.any { it.contains("token", ignoreCase = true) || it.contains("password", ignoreCase = true) })

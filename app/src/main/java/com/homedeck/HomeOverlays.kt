@@ -128,6 +128,7 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
     // Settings are read fresh before each save so a toggle never writes back a stale copy.
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
     QuickPanel(
+        glucoseOn = settings.glucoseEnabled,
         alarmsOn = settings.alarmEnabled,
         pausedUntil = pausedUntil,
         nowMillis = now,

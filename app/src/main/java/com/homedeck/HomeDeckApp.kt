@@ -88,9 +88,17 @@ open class HomeDeckApp : Application() {
         GlucosePollService.preferredPatientIdProvider = {
             settingsRepo.settings.first().lluPatientId.ifBlank { null }
         }
-        scope.launch {
-            if (settingsRepo.settings.first().lluEmailPresent) GlucosePollService.start(this@HomeDeckApp)
-        }
+        GlucosePollService.enabledProvider = { settingsRepo.settings.first().glucoseEnabled }
+        settingsRepo.settings.map { it.glucoseEnabled }.distinctUntilChanged()
+            .onEach { on ->
+                if (!on) {
+                    GlucosePollService.stop(this)
+                    glucose.forgetSession() // nothing left to show or alarm on
+                } else if (settingsRepo.settings.first().lluEmailPresent) {
+                    GlucosePollService.start(this)
+                }
+            }
+            .launchIn(scope)
         watchPhonePresence()
         watchMuteButton()
         watchWeather()
@@ -271,7 +279,7 @@ open class HomeDeckApp : Application() {
     private fun watchPhonePresence() {
         scope.launch {
             // Restarts at once when another phone is chosen, so the new phone gets the full grace period.
-            settingsRepo.settings.map { it.alarmPhoneBluetooth.trim() }.distinctUntilChanged().collectLatest { phone ->
+            settingsRepo.settings.map { if (it.glucoseEnabled) it.alarmPhoneBluetooth.trim() else "" }.distinctUntilChanged().collectLatest { phone ->
                 phoneLastSeen.value = SystemClock.elapsedRealtime()
                 phoneAway.value = false
                 phoneAnswered.value = false
@@ -297,9 +305,9 @@ open class HomeDeckApp : Application() {
         val now = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtime()
         val selected = settings.lluPatientId
-        val latest = state.latest?.takeIf { state.demo || selected.isBlank() || it.connectionId == selected }
+        val latest = state.latest?.takeIf { settings.glucoseEnabled && (state.demo || selected.isBlank() || it.connectionId == selected) }
         val reading = latest?.let { AlarmReading(it.timestampMillis, it.mgdl.roundToInt()) }
-        val configured = settings.onboardingComplete && (state.demo || settings.lluEmailPresent)
+        val configured = settings.glucoseEnabled && settings.onboardingComplete && (state.demo || settings.lluEmailPresent)
         val offline = configured && !state.demo &&
             getSystemService(ConnectivityManager::class.java).activeNetwork == null
         offlineSince = if (offline) offlineSince ?: elapsed else null

@@ -4,6 +4,10 @@ HomeDeck is a **supplementary** display and alarm device. It is not a certified 
 
 Source of truth: `app/src/main/java/com/homedeck/alarm/AlarmEvaluator.kt`. Pure Kotlin, no Android dependency, unit-tested in `AlarmEvaluatorTest`.
 
+## Glucose turned off
+
+Glucose is optional: setup offers to skip it, and Settings > Glucose (or the companion) turns it off or on. While it is off nothing is polled and **no alarm sounds, urgent low included**. It is on by default, never travels in an exported config, and turning it on with no login saved reopens setup so the alarm levels are confirmed first.
+
 ## Defaults (`AlarmSettings`)
 
 | Setting | Default |

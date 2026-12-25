@@ -124,6 +124,25 @@ class GlucoseAlarmFlowTest {
         awaitQuiet()
     }
 
+    @Test
+    fun glucoseOffSilencesEverythingUntilTurnedBackOn() {
+        record(50)
+        expectAlarm(AlarmType.URGENT_LOW, "URGENT LOW glucose")
+        val on = runBlocking { app.settingsRepo.settings.first() }
+        runBlocking { app.settingsRepo.save(on.copy(glucoseEnabled = false)) }
+        awaitQuiet()
+        record(48)
+        Thread.sleep(2_000)
+        assertEquals(null, AlarmController.status.value.sounding)
+        assertEquals(null, AlarmController.status.value.reading)
+
+        runBlocking { app.settingsRepo.save(on) }
+        record(47)
+        expectAlarm(AlarmType.URGENT_LOW, "URGENT LOW glucose")
+        record(110)
+        awaitQuiet()
+    }
+
     private fun record(value: Int, trend: Trend = Trend.STABLE) = runBlocking {
         app.glucose.ingestDemo(listOf(GlucoseReading(System.currentTimeMillis(), value.toDouble(), trend)))
     }

@@ -77,6 +77,11 @@ class GlucosePollService : Service() {
         var failures = 0
         var rateLimitedUntil = 0L
         while (true) {
+            // Boot starts this whatever the settings say.
+            if (enabledProvider?.invoke() == false) {
+                stopSelf()
+                return
+            }
             var waitMs = 0L
             try {
                 repo.poll()
@@ -133,6 +138,10 @@ class GlucosePollService : Service() {
         /** Set by the app to supply credentials; null means not configured. */
         @Volatile
         var credentialsProvider: (suspend () -> LibreLinkUpCredentials?)? = null
+
+        /** Set by the app: false while glucose is turned off. */
+        @Volatile
+        var enabledProvider: (suspend () -> Boolean)? = null
 
         /** Success-path interval. Clamped to [MIN_POLL_INTERVAL_MS]..[MAX_POLL_INTERVAL_MS]. */
         @Volatile

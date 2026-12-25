@@ -127,6 +127,7 @@ private val specs: List<Spec> = listOf(
     bool("showPageIndicators", "Display", "Page dots", { it.showPageIndicators }) { copy(showPageIndicators = it) },
     bool("animationsEnabled", "Display", "Animations", { it.animationsEnabled }) { copy(animationsEnabled = it) },
 
+    bool("glucoseEnabled", "Glucose", "Glucose readings and alarms (off = no alarms at all, not even urgent low)", { it.glucoseEnabled }) { copy(glucoseEnabled = it) },
     choice<GlucoseUnit>("units", "Glucose", "Units", { if (it == GlucoseUnit.MMOL) "mmol/L" else "mg/dL" }, { it.units }) { copy(units = it) },
     threshold("urgentLowMgDl", "Urgent low", { it.urgentLowMgDl }) { copy(urgentLowMgDl = it) },
     threshold("lowMgDl", "Low", { it.lowMgDl }) { copy(lowMgDl = it) },
@@ -254,5 +255,5 @@ internal fun applyRemoteEdits(current: Settings, edits: Map<String, String>): Re
     for (spec in specs) edits[spec.key]?.let { s = spec.set(s, it) }
     if (s.webEnabled && s.webToken.isEmpty()) s = s.copy(webToken = newAccessCode())
     s.validationError()?.let { throw IllegalArgumentException(it) }
-    s
+    s.glucoseSetupAfter(current)
 }

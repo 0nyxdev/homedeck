@@ -233,7 +233,7 @@ fun SettingsScreen(
     fun save(): Boolean {
         val d = draft()
         error = d.validationError()
-        if (error == null) onSave(d)
+        if (error == null) onSave(d.glucoseSetupAfter(settings))
         return error == null
     }
     // Leaving with unsaved edits asks first, from the Back button or the system back gesture.
@@ -381,6 +381,20 @@ fun SettingsScreen(
                             }
                         }
                         SettingsPage.GLUCOSE -> {
+                            Group(
+                                null,
+                                footer = when {
+                                    d.glucoseEnabled && settings.glucoseEnabled -> null
+                                    !d.glucoseEnabled -> "Off: no readings, and no glucose alarms at all."
+                                    settings.lluEmailPresent -> "Save to turn it back on with the same login and alarm levels."
+                                    else -> "Save to start setup: it asks for the LibreLinkUp login and your alarm levels."
+                                },
+                            ) {
+                                ToggleRow("Glucose readings and alarms", d.glucoseEnabled) { on ->
+                                    if (on || !settings.glucoseEnabled) d = d.copy(glucoseEnabled = on) else confirm = Confirm.DISABLE_GLUCOSE
+                                }
+                            }
+                            if (d.glucoseEnabled && settings.glucoseEnabled) {
                             Group("Targets") {
                                 ChoiceRow("Units", d.units, GlucoseUnit.entries, {
                                     if (it == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
@@ -420,6 +434,7 @@ fun SettingsScreen(
                                 IntRow("Check every", d.pollIntervalSeconds, "sec", 15) { d = d.copy(pollIntervalSeconds = it) }
                                 IntRow("Keep history", d.historyRetentionDays, "days") { d = d.copy(historyRetentionDays = it) }
                             }
+                            }
                             Group(null) {
                                 if (onClearHistory != null) {
                                     ActionRow("Clear glucose history", destructive = true) { confirm = Confirm.CLEAR_HISTORY }
@@ -428,7 +443,7 @@ fun SettingsScreen(
                             }
                         }
                         SettingsPage.ALARMS -> {
-                            Group("Alarms") {
+                            Group("Alarms", footer = if (settings.glucoseEnabled) null else "Glucose is off, so no alarms sound. Turn it on under Glucose.") {
                                 ToggleRow("Glucose alarms", d.alarmEnabled) { on ->
                                     if (on) d = d.copy(alarmEnabled = true) else confirm = Confirm.DISABLE_ALARMS
                                 }
@@ -592,6 +607,7 @@ fun SettingsScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         when (c) {
+                            Confirm.DISABLE_GLUCOSE -> d = d.copy(glucoseEnabled = false)
                             Confirm.DISABLE_ALARMS -> d = d.copy(alarmEnabled = false)
                             Confirm.DELETE_CREDENTIALS -> onClearCredentials()
                             Confirm.CLEAR_HISTORY -> onClearHistory?.invoke()
@@ -605,6 +621,11 @@ fun SettingsScreen(
 }
 
 private enum class Confirm(val title: String, val body: String) {
+    DISABLE_GLUCOSE(
+        "Turn off glucose?",
+        "This Echo Show stops reading glucose. No glucose alarms will sound, not even urgent low, until you turn it back on. " +
+            "Your login and alarm levels are kept.",
+    ),
     DISABLE_ALARMS(
         "Turn off glucose alarms?",
         "No low, high or stale-data alarms will sound until you turn them back on.",

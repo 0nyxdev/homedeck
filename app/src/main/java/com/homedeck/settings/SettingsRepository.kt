@@ -27,6 +27,13 @@ import kotlin.math.roundToInt
 
 internal val Context.homeDeckStore: DataStore<Preferences> by preferencesDataStore(name = "homedeck")
 
+/**
+ * Turning glucose on with no login saved (it was skipped in setup) goes back to setup, so the alarm levels
+ * are confirmed before anything relies on them. With a login it just carries on as it was.
+ */
+internal fun Settings.glucoseSetupAfter(before: Settings): Settings =
+    if (glucoseEnabled && !before.glucoseEnabled && !before.lluEmailPresent) copy(onboardingComplete = false) else this
+
 enum class GlucoseUnit { MG_DL, MMOL }
 enum class Panel { CLOCK, GLUCOSE }
 enum class ThemeMode { AUTO, DAY, NIGHT }
@@ -66,6 +73,8 @@ object SettingsLimits {
  */
 data class Settings(
     val onboardingComplete: Boolean = false,
+    /** Off: no polling, no readings and no alarms at all, urgent low included. */
+    val glucoseEnabled: Boolean = true,
     val units: GlucoseUnit = GlucoseUnit.MMOL,
     val lluEmailPresent: Boolean = false,
     val lluPatientId: String = "",
@@ -245,6 +254,7 @@ class SettingsRepository(context: Context) {
     suspend fun save(s: Settings) {
         store.edit {
             it[ONBOARDING] = s.onboardingComplete
+            it[GLUCOSE_ENABLED] = s.glucoseEnabled
             it[UNITS] = s.units.name
             it[LLU_PATIENT] = s.lluPatientId.trim()
             it[HA_BASE_URL] = s.haBaseUrl.trim()
@@ -365,6 +375,7 @@ class SettingsRepository(context: Context) {
         val L = SettingsLimits
         return Settings(
             onboardingComplete = this[ONBOARDING] ?: d.onboardingComplete,
+            glucoseEnabled = this[GLUCOSE_ENABLED] ?: d.glucoseEnabled,
             units = enumOr(this[UNITS], d.units),
             lluEmailPresent = this[LLU_EMAIL] != null,
             lluPatientId = this[LLU_PATIENT] ?: d.lluPatientId,
@@ -451,6 +462,7 @@ class SettingsRepository(context: Context) {
         val MUTE_HOURS = intPreferencesKey("mute_hours")
         val MUTED_BRIGHTNESS = intPreferencesKey("muted_brightness")
         val HA_WEATHER = stringPreferencesKey("ha_weather_entity")
+        val GLUCOSE_ENABLED = booleanPreferencesKey("glucose_enabled")
         val VOLUME_KEYS_PC = booleanPreferencesKey("volume_keys_pc")
         val GAMES_PAGE = booleanPreferencesKey("games_page")
         val ALARM_WEEKEND = booleanPreferencesKey("alarm_weekend_separate")

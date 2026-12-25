@@ -123,7 +123,8 @@ private const val PAGE_QUICK = 3
 private const val PAGE_GAMES = 4
 
 /** Page numbers in the order they are swiped through. */
-private fun pagesShown(games: Boolean) = listOfNotNull(PAGE_GAMES.takeIf { games }, PAGE_PC, PAGE_CLOCK, PAGE_GLUCOSE, PAGE_QUICK)
+private fun pagesShown(games: Boolean, glucose: Boolean) =
+    listOfNotNull(PAGE_GAMES.takeIf { games }, PAGE_PC, PAGE_CLOCK, PAGE_GLUCOSE.takeIf { glucose }, PAGE_QUICK)
 
 /** Easter egg: seven quick taps on the clock, or the page dots last, first, last, first. */
 private const val CLOCK_TAP = -1
@@ -346,7 +347,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                         val until by app.mutedUntil.collectAsState()
                         // A red frame round the whole screen, readable from across the room, and a quiet label in the corner.
                         Box(Modifier.fillMaxSize().border(3.dp, palette.alarm.copy(alpha = 0.8f)))
-                        MutedLabel(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 8.dp), mutedUntilText(until)) {
+                        MutedLabel(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 8.dp), mutedUntilText(until), settings.glucoseEnabled) {
                             scope.launch { app.setMute(false) }
                         }
                     }
@@ -373,7 +374,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
 
 /** Says why the screen has a red frame: alarms are paused. Tapping it unmutes. */
 @Composable
-private fun MutedLabel(modifier: Modifier, until: String?, onUnmute: () -> Unit) {
+private fun MutedLabel(modifier: Modifier, until: String?, alarms: Boolean, onUnmute: () -> Unit) {
     val p = LocalPalette.current
     // No wider than the Settings sidebar it sits under, so it never runs over a settings row.
     Column(
@@ -382,7 +383,7 @@ private fun MutedLabel(modifier: Modifier, until: String?, onUnmute: () -> Unit)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(if (until != null) "Muted until $until" else "Muted", color = p.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text("Alarms paused\nUrgent low still sounds", color = p.muted, fontSize = 12.sp)
+        if (alarms) Text("Alarms paused\nUrgent low still sounds", color = p.muted, fontSize = 12.sp)
     }
 }
 
@@ -455,9 +456,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
-    val pages by rememberUpdatedState(remember(settings.gamesPage) { pagesShown(settings.gamesPage) })
+    val pages by rememberUpdatedState(remember(settings.gamesPage, settings.glucoseEnabled) {
+        pagesShown(settings.gamesPage, settings.glucoseEnabled)
+    })
     val pagerState = rememberPagerState(
-        initialPage = pages.indexOf(if (lastPage in pages) lastPage else pageOf(settings.defaultPanel)),
+        initialPage = pages.indexOf(listOf(lastPage, pageOf(settings.defaultPanel), PAGE_CLOCK).first { it in pages }),
         pageCount = { pages.size },
     )
     /** The page number on screen; the pager itself counts positions. */
@@ -533,7 +536,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     Box(modifier = Modifier.fillMaxSize()) {
         // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
         // a visible stutter, and there are only a few pages.
-        // Keyed, so turning the games page on or off leaves the page on screen where it is.
+        // Keyed, so turning the games or glucose page on or off leaves the page on screen where it is.
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it] }) { position ->
             val page = pages[position]
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
@@ -571,7 +574,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
         // Muting has its own label in the same corner; with alarms off the phone makes no difference.
         val muted by app.muteButton.collectAsState()
-        if (settings.alarmPhoneBluetooth.isNotBlank() && settings.alarmEnabled && !muted) {
+        if (settings.glucoseEnabled && settings.alarmPhoneBluetooth.isNotBlank() && settings.alarmEnabled && !muted) {
             PhoneIndicator(app, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 3.dp))
         }
 

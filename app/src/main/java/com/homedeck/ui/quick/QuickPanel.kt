@@ -61,6 +61,8 @@ private val Power = glyph("Power", "M13,3h-2v10h2L13,3zM17.83,5.17l-1.42,1.42C17
  */
 @Composable
 fun QuickPanel(
+    /** False hides everything about alarms: there are none. */
+    glucoseOn: Boolean,
     alarmsOn: Boolean,
     pausedUntil: Long,
     nowMillis: Long,
@@ -90,7 +92,7 @@ fun QuickPanel(
     val off = !alarmsOn
     Column(modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Alarm card: state on the left, pause/resume on the right.
-        Row(
+        if (glucoseOn) Row(
             Modifier.fillMaxWidth().weight(1.25f).clip(Corner)
                 .background(if (off) p.warn.copy(alpha = 0.16f) else p.text.copy(alpha = 0.07f))
                 .then(if (off) Modifier.border(1.dp, p.warn.copy(alpha = 0.6f), Corner) else Modifier)
@@ -140,7 +142,7 @@ fun QuickPanel(
         }
 
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("Alarms", if (alarmsOn) "On" else "Off", active = alarmsOn, icon = Icons.Filled.Notifications) { onAlarmsOn(!alarmsOn) }
+            if (glucoseOn) Tile("Alarms", if (alarmsOn) "On" else "Off", active = alarmsOn, icon = Icons.Filled.Notifications) { onAlarmsOn(!alarmsOn) }
             Tile("Night mode", if (nightOn) "On" else "Auto", active = nightOn, icon = Moon) { onNight(!nightOn) }
             Tile("Screen off", "Tap to wake", active = false, icon = Power, onClick = onScreenOff)
             Tile("Settings", "Hold clock too", active = false, icon = Icons.Filled.Settings, onClick = onSettings)
