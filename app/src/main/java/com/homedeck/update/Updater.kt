@@ -35,6 +35,8 @@ private const val LATEST = "https://api.github.com/repos/0nyxdev/homedeck/releas
 private const val CHECK_EVERY_MS = 6 * 60 * 60_000L
 /** An update restarts the clock, so by itself it waits until nobody has touched the screen for this long. */
 private const val IDLE_MS = 10 * 60_000L
+/** After a download that failed or was put off. */
+private const val RETRY_MS = 60 * 60_000L
 private const val MAX_APK_BYTES = 100_000_000L
 
 @Serializable
@@ -82,6 +84,7 @@ internal class Updater(private val app: HomeDeckApp) {
         if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
         scope.launch {
             var lastCheck: Long? = null
+            var retryAt = 0L
             while (true) {
                 delay(60_000L)
                 if (!app.settingsRepo.settings.first().autoUpdate) continue
@@ -92,8 +95,8 @@ internal class Updater(private val app: HomeDeckApp) {
                 }
                 val version = state.value.version ?: continue
                 // Once per version, so one that won't install can't restart the clock over and over.
-                if (prefs.getString("tried", null) != version && quiet()) {
-                    prefs.edit(commit = true) { putString("tried", version) }
+                if (prefs.getString("tried", null) != version && now >= retryAt && quiet()) {
+                    retryAt = now + RETRY_MS
                     install(byItself = true)
                 }
             }
@@ -144,9 +147,9 @@ internal class Updater(private val app: HomeDeckApp) {
                     }
                 }
                 if (hash.digest().joinToString("") { "%02x".format(it) } != want.lowercase()) throw IOException("The download was damaged")
-                if (byItself && !quiet()) {
-                    prefs.edit { remove("tried") } // an alarm or a touch since: leave it for later
-                    throw IOException("waiting for a quiet moment")
+                if (byItself) {
+                    if (!quiet()) throw IOException("waiting for a quiet moment") // an alarm or a touch since
+                    prefs.edit(commit = true) { putString("tried", apk.version) }
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 session.commit(PendingIntent.getBroadcast(app, id, Intent(app, InstallResultReceiver::class.java), flags).intentSender)
