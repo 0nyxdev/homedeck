@@ -200,8 +200,14 @@ open class HomeDeckApp : Application() {
     /** True while the paired phone has been out of Bluetooth range for [PHONE_AWAY_AFTER_MILLIS]. */
     val phoneAway = MutableStateFlow(false)
 
-    /** Wall-clock time the phone was last in range (or monitoring start); shown in Settings. */
-    val phoneLastSeen = MutableStateFlow(System.currentTimeMillis())
+    /** Whether the phone answered the latest check; false until the first one finishes. */
+    val phoneAnswered = MutableStateFlow(false)
+
+    /**
+     * When the phone was last in range (or monitoring start), in [SystemClock.elapsedRealtime] time. Not wall-clock:
+     * the Show boots with a clock weeks behind, and the jump once it syncs would count as weeks away and pause alarms.
+     */
+    val phoneLastSeen = MutableStateFlow(SystemClock.elapsedRealtime())
 
     /** "12° Cloudy" from the Home Assistant weather entity for the clock; null when off or unavailable. */
     val weather = MutableStateFlow<String?>(null)
@@ -264,20 +270,25 @@ open class HomeDeckApp : Application() {
 
     private fun watchPhonePresence() {
         scope.launch {
-            var lastPhone = ""
-            var lastCheck = 0L
-            while (true) {
-                val settings = settingsRepo.settings.first()
-                val phone = settings.alarmPhoneBluetooth.trim()
-                val now = System.currentTimeMillis()
-                if (phone != lastPhone) { phoneLastSeen.value = now; lastPhone = phone; lastCheck = 0L }
-                // Wake every minute so setting changes apply quickly, but only page the phone on its interval.
-                if (phone.isNotEmpty() && now - lastCheck >= settings.alarmPhoneCheckMinutes * 60_000L - 5_000L) {
-                    lastCheck = now
-                    if (phoneInRange(this@HomeDeckApp, phone)) phoneLastSeen.value = now
+            // Restarts at once when another phone is chosen, so the new phone gets the full grace period.
+            settingsRepo.settings.map { it.alarmPhoneBluetooth.trim() }.distinctUntilChanged().collectLatest { phone ->
+                phoneLastSeen.value = SystemClock.elapsedRealtime()
+                phoneAway.value = false
+                phoneAnswered.value = false
+                if (phone.isEmpty()) return@collectLatest
+                var lastCheck: Long? = null
+                while (true) {
+                    // Wake every minute so a new interval applies quickly, but only page the phone on its interval.
+                    val interval = settingsRepo.settings.first().alarmPhoneCheckMinutes * 60_000L - 5_000L
+                    val now = SystemClock.elapsedRealtime()
+                    if (lastCheck == null || now - lastCheck >= interval) {
+                        lastCheck = now
+                        phoneAnswered.value = phoneInRange(this@HomeDeckApp, phone)
+                        if (phoneAnswered.value) phoneLastSeen.value = SystemClock.elapsedRealtime()
+                    }
+                    phoneAway.value = phoneAway(true, phoneLastSeen.value, SystemClock.elapsedRealtime())
+                    delay(60_000L)
                 }
-                phoneAway.value = phoneAway(phone.isNotEmpty(), phoneLastSeen.value, now)
-                delay(60_000L)
             }
         }
     }
@@ -347,6 +358,7 @@ open class HomeDeckApp : Application() {
             nowMillis = now,
             display = display,
             resetEpisode = sourceChanged,
+            sounds = settings.alarmSounds,
         )
     }
 

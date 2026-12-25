@@ -1,5 +1,9 @@
 package com.homedeck.settings
 
+import com.homedeck.alarm.AlarmType
+import com.homedeck.alarm.BUILT_IN_SOUND
+import com.homedeck.alarm.soundChoices
+import com.homedeck.alarm.soundLabel
 import com.homedeck.web.newAccessCode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
@@ -34,7 +38,7 @@ private class Spec(
     val label: String,
     val type: String,
     val unit: (Settings) -> String = { "" },
-    val options: (Settings, Map<String, String>) -> List<RemoteOption> = { _, _ -> emptyList() },
+    val options: (Settings, Map<String, String>, List<String>) -> List<RemoteOption> = { _, _, _ -> emptyList() },
     val get: (Settings) -> String,
     val set: (Settings, String) -> Settings,
 )
@@ -53,7 +57,7 @@ private inline fun <reified E : Enum<E>> choice(
     key: String, section: String, label: String, crossinline text: (E) -> String,
     noinline get: (Settings) -> E, noinline set: Settings.(E) -> Settings,
 ) = Spec(key, section, label, "choice",
-    options = { _, _ -> enumValues<E>().map { RemoteOption(it.name, text(it)) } },
+    options = { _, _, _ -> enumValues<E>().map { RemoteOption(it.name, text(it)) } },
     get = { get(it).name },
     set = { s, v -> s.set(enumValues<E>().firstOrNull { it.name == v } ?: throw IllegalArgumentException("Unknown $label")) })
 
@@ -69,9 +73,14 @@ private fun threshold(key: String, label: String, get: (Settings) -> Int, set: S
 private val hourOptions = (0..23).map { RemoteOption(it.toString(), "%02d:00".format(it)) }
 
 private fun hour(key: String, section: String, label: String, get: (Settings) -> Int, set: Settings.(Int) -> Settings) =
-    Spec(key, section, label, "choice", options = { _, _ -> hourOptions }, get = { get(it).toString() }, set = { s, v ->
+    Spec(key, section, label, "choice", options = { _, _, _ -> hourOptions }, get = { get(it).toString() }, set = { s, v ->
         s.set(v.trim().toIntOrNull() ?: throw IllegalArgumentException("$label must be an hour, 0-23"))
     })
+
+private fun sound(type: AlarmType, label: String) =
+    Spec("alarmSound" + type.name, "Alarms", label, "choice",
+        options = { s, _, files -> soundChoices(s.alarmSounds[type] ?: BUILT_IN_SOUND, files).map { RemoteOption(it, soundLabel(it, files)) } },
+        get = { it.alarmSounds[type] ?: BUILT_IN_SOUND }, set = { s, v -> s.withAlarmSound(type, v) })
 
 private val specs: List<Spec> = listOf(
     choice<ThemeMode>("themeMode", "Display", "Theme", ::themeLabel, { it.themeMode }) { copy(themeMode = it) },
@@ -131,7 +140,7 @@ private val specs: List<Spec> = listOf(
 
     bool("alarmEnabled", "Alarms", "Glucose alarms", { it.alarmEnabled }) { copy(alarmEnabled = it) },
     Spec("alarmHoursMode", "Alarms", "Alarms sound (urgent low always sounds)", "choice",
-        options = { _, _ -> AlarmHoursMode.entries.map { RemoteOption(it.name, it.label) } },
+        options = { _, _, _ -> AlarmHoursMode.entries.map { RemoteOption(it.name, it.label) } },
         get = { it.alarmHoursMode.name },
         set = { s, v -> s.withAlarmHoursMode(AlarmHoursMode.entries.firstOrNull { it.name == v } ?: throw IllegalArgumentException("Unknown alarm hours")) }),
     hour("alarmFromHour", "Alarms", "Alarms from", { it.alarmFromHour }) { copy(alarmFromHour = it) },
@@ -140,12 +149,12 @@ private val specs: List<Spec> = listOf(
     hour("alarmWeekendFromHour", "Alarms", "Weekend alarms from", { it.alarmWeekendFromHour }) { copy(alarmWeekendFromHour = it) },
     hour("alarmWeekendToHour", "Alarms", "Weekend alarms until", { it.alarmWeekendToHour }) { copy(alarmWeekendToHour = it) },
     Spec("muteHours", "Alarms", "Mute button lasts", "choice",
-        options = { _, _ -> MUTE_HOUR_CHOICES.map { RemoteOption(it.toString(), muteLengthLabel(it)) } },
+        options = { _, _, _ -> MUTE_HOUR_CHOICES.map { RemoteOption(it.toString(), muteLengthLabel(it)) } },
         get = { it.muteHours.toString() },
         set = { s, v -> s.copy(muteHours = v.toIntOrNull()?.takeIf { it in MUTE_HOUR_CHOICES } ?: throw IllegalArgumentException("Unknown mute length")) }),
     number("mutedBrightnessPercent", "Alarms", "Screen brightness while muted (100 = unchanged)", "%", { it.mutedBrightnessPercent }) { copy(mutedBrightnessPercent = it) },
     Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
-        options = { s, paired ->
+        options = { s, paired, _ ->
             listOf(RemoteOption("", "Off (always alarm)")) +
                 (paired.keys + listOfNotNull(s.alarmPhoneBluetooth.takeIf { it.isNotEmpty() }))
                     .distinct().map { RemoteOption(it, paired[it] ?: it) }
@@ -153,11 +162,15 @@ private val specs: List<Spec> = listOf(
         get = { it.alarmPhoneBluetooth }, set = { s, v -> s.copy(alarmPhoneBluetooth = v.trim()) }),
     number("alarmPhoneCheckMinutes", "Alarms", "Check phone every", "min", { it.alarmPhoneCheckMinutes }) { copy(alarmPhoneCheckMinutes = it) },
     number("alarmVolumePercent", "Alarms", "Alarm volume", "%", { it.alarmVolumePercent }) { copy(alarmVolumePercent = it) },
+    sound(AlarmType.URGENT_LOW, "Urgent low sound"),
+    sound(AlarmType.LOW, "Low sound"),
+    sound(AlarmType.HIGH, "High sound"),
+    sound(AlarmType.STALE, "No data sound"),
     number("alarmBrightnessPercent", "Alarms", "Alarm screen brightness", "%", { it.alarmBrightnessPercent }) { copy(alarmBrightnessPercent = it) },
     number("alarmSnoozeMinutes", "Alarms", "Snooze", "min", { it.alarmSnoozeMinutes }) { copy(alarmSnoozeMinutes = it) },
 
     Spec("defaultPanel", "Screens", "Start on", "choice",
-        options = { _, _ -> Panel.entries.map { RemoteOption(it.name, panelLabel(it)) } },
+        options = { _, _, _ -> Panel.entries.map { RemoteOption(it.name, panelLabel(it)) } },
         get = { it.defaultPanel.name },
         set = { s, v -> s.copy(defaultPanel = Panel.entries.firstOrNull { it.name == v }
             ?: throw IllegalArgumentException("Unknown start screen")) }),
@@ -175,11 +188,17 @@ private val specs: List<Spec> = listOf(
 
 /**
  * Every companion-editable setting with its current value. [pairedPhones] maps Bluetooth address to name.
+ * [soundFiles] are the alarm sounds on the device.
  * Remote support is listed only where it can work ([remoteSupport]: HomeDeck is device owner, Tailscale installed).
  */
-internal fun remoteFields(s: Settings, pairedPhones: Map<String, String>, remoteSupport: Boolean = false): List<RemoteField> =
+internal fun remoteFields(
+    s: Settings,
+    pairedPhones: Map<String, String>,
+    remoteSupport: Boolean = false,
+    soundFiles: List<String> = emptyList(),
+): List<RemoteField> =
     specs.filter { remoteSupport || it.key != "remoteSupport" }.map {
-    RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), it.options(s, pairedPhones))
+    RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), it.options(s, pairedPhones, soundFiles))
 }
 
 /**

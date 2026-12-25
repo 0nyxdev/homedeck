@@ -141,6 +141,9 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         t();
     });
 
+    let (drafts2, store) = (drafts.clone(), shared.settings.clone());
+    ui.on_test_alarm(move |kind| store.lock().unwrap().start_test(&kind, &drafts2.borrow()));
+
     let (weak, drafts2, store) = (ui.as_weak(), drafts.clone(), shared.settings.clone());
     ui.on_apply_show_settings(move || {
         let Some(ui) = weak.upgrade() else { return };

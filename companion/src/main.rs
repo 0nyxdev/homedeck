@@ -127,8 +127,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.mute = Some(!muted);
     });
     let settings = shared.settings.clone();
-    ui.on_test_alarm(move |kind| settings.lock().unwrap().test_alarm = Some(kind.into()));
-    let settings = shared.settings.clone();
     ui.on_test_alarm_released(move || settings.lock().unwrap().release_test());
 
     if let Some(dir) = snapshot_dir {

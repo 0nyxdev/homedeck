@@ -835,7 +835,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            // Alarm sounds can be heard from here: each plays 10 seconds on the Show at its saved volume.
+                            // Alarm sounds can be heard from here: each plays 10 seconds on the Show with the choices above.
                             if root.search == "" && root.show-sections[root.section].name == "Alarms": Rectangle {
                                 min-height: 42px;
                                 HorizontalLayout {
@@ -847,7 +847,7 @@ export component AppWindow inherits Window {
                                         alignment: center;
                                         Text { text: "Test the sounds"; font-size: 13px; color: Theme.text; }
                                         Text {
-                                            text: root.show-connected ? "Hold to hear on the Echo Show at the saved volume; a click plays 10 seconds." : "Connect the Echo Show to test.";
+                                            text: root.show-connected ? "Hold to hear the choices above on the Echo Show." : "Connect the Echo Show to test.";
                                             font-size: 11px;
                                             color: Theme.muted;
                                         }

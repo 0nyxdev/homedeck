@@ -1,5 +1,6 @@
 package com.homedeck.settings
 
+import com.homedeck.alarm.AlarmType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,6 +27,20 @@ class RemoteSettingsTest {
         assertFalse(remoteFields(base, emptyMap()).any { it.key == "remoteSupport" })
         assertEquals("true", remoteFields(base, emptyMap(), remoteSupport = true).first { it.key == "remoteSupport" }.value)
         assertEquals(false, apply("remoteSupport" to "false").getOrThrow().remoteSupport)
+    }
+
+    @Test
+    fun alarmSoundsAreChosenFromTheDevicesFiles() {
+        val files = listOf("Libre low.mp3")
+        val field = remoteFields(base, emptyMap(), soundFiles = files).first { it.key == "alarmSoundLOW" }
+        assertEquals(listOf("" to "HomeDeck beep", "Libre low.mp3" to "Libre low"), field.options.map { it.value to it.label })
+        val chosen = apply("alarmSoundLOW" to "Libre low.mp3").getOrThrow()
+        assertEquals(mapOf(AlarmType.LOW to "Libre low.mp3"), chosen.alarmSounds)
+        // A file that has gone stays selected, and says so.
+        val gone = remoteFields(chosen, emptyMap()).first { it.key == "alarmSoundLOW" }
+        assertEquals("Libre low (missing, beeps)", gone.options.first { it.value == gone.value }.label)
+        assertEquals(base, applyRemoteEdits(chosen, mapOf("alarmSoundLOW" to "")).getOrThrow())
+        for (bad in listOf("../secret.mp3", "a/b.mp3", "a\\b.mp3", ".hidden")) assertTrue(bad, apply("alarmSoundLOW" to bad).isFailure)
     }
 
     @Test

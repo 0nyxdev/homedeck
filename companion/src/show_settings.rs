@@ -128,6 +128,11 @@ pub struct Edits {
     /// An alarm type to test once on the Show; sent in one reply only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_alarm: Option<String>,
+    /// Unsaved volume and sound to test with; left out, the Show uses its saved ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test_volume: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test_sound: Option<String>,
 }
 
 #[derive(Default)]
@@ -144,15 +149,25 @@ pub struct ShowSettings {
     pub mute: Option<bool>,
     /// Alarm test asked for here; handed to the Show with the next reply, once.
     pub test_alarm: Option<String>,
+    /// Unsaved volume and sound to go with [`Self::test_alarm`].
+    pub test_volume: Option<i64>,
+    pub test_sound: Option<String>,
 }
 
 impl ShowSettings {
+    /// Asks for a test of one alarm, with the volume and sound in `drafts` where they have unsaved edits.
+    pub fn start_test(&mut self, kind: &str, drafts: &BTreeMap<String, String>) {
+        self.test_volume = drafts.get("alarmVolumePercent").and_then(|v| v.trim().parse().ok()).filter(|v| (0..=100).contains(v));
+        self.test_sound = drafts.get(&format!("alarmSound{kind}")).cloned();
+        self.test_alarm = Some(kind.into());
+    }
+
     /// Queues edits for the Show, replacing any it has not collected yet.
     pub fn submit(&mut self, edits: BTreeMap<String, String>) {
         // Time-based, so ids never repeat across restarts; the Show skips ids it has already applied.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         self.next_id = now.max(self.next_id + 1);
-        self.pending = Some(Edits { id: self.next_id, edits, mute: None, test_alarm: None });
+        self.pending = Some(Edits { id: self.next_id, edits, mute: None, test_alarm: None, test_volume: None, test_sound: None });
         self.outcome = None;
     }
 
@@ -189,7 +204,7 @@ impl ShowSettings {
             Some(p) => (p.id, p.edits.clone()),
             None => (0, BTreeMap::new()),
         };
-        Edits { id, edits, mute: self.mute, test_alarm: self.test_alarm.take() }
+        Edits { id, edits, mute: self.mute, test_alarm: self.test_alarm.take(), test_volume: self.test_volume.take(), test_sound: self.test_sound.take() }
     }
 }
 
@@ -297,6 +312,19 @@ mod tests {
         r.status = status(true);
         assert_eq!(s.report(r).mute, None);
         assert_eq!(s.status.as_ref().map(|s| s.glucose.as_str()), Some("5.2"));
+    }
+
+    #[test]
+    fn alarm_tests_use_unsaved_sound_and_volume() {
+        let mut s = ShowSettings::default();
+        let drafts = BTreeMap::from([("alarmVolumePercent".into(), "40".into()), ("alarmSoundLOW".into(), String::new())]);
+        s.start_test("LOW", &drafts);
+        let sent = serde_json::to_value(s.report(report(0, None, "true"))).unwrap();
+        assert_eq!((&sent["testAlarm"], &sent["testVolume"], &sent["testSound"]), (&"LOW".into(), &40.into(), &"".into()));
+        // Another alarm's edit, or a half-typed volume, is not sent.
+        s.start_test("HIGH", &BTreeMap::from([("alarmVolumePercent".into(), "4x".into()), ("alarmSoundLOW".into(), "a.mp3".into())]));
+        let sent = serde_json::to_value(s.report(report(0, None, "true"))).unwrap();
+        assert!(sent["testAlarm"] == "HIGH" && sent.get("testVolume").is_none() && sent.get("testSound").is_none());
     }
 
     #[test]

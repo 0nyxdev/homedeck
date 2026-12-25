@@ -1,5 +1,6 @@
 package com.homedeck
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -78,14 +79,14 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                         GlucosePollService.stop(context)
                     }
                 },
-                onTestAlarm = { type, volume -> AlarmController.test(type, volume) },
+                onTestAlarm = { type, volume, sound -> AlarmController.test(type, volume, sound = sound) },
                 onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
                 onClearHistory = { scope.launch { app.glucose.deleteAll() } },
                 roomLux = app.roomLux.collectAsState().value,
                 phoneStatus = run {
                     val away by app.phoneAway.collectAsState()
                     val seen by app.phoneLastSeen.collectAsState()
-                    val mins = ((System.currentTimeMillis() - seen) / 60_000).coerceAtLeast(0)
+                    val mins = ((SystemClock.elapsedRealtime() - seen) / 60_000).coerceAtLeast(0)
                     when {
                         away -> "Away · alarms paused except urgent low"
                         mins == 0L -> "Seen just now"

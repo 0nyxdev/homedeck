@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -83,12 +86,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.alarm.pairedDevices
+import com.homedeck.alarm.soundChoices
+import com.homedeck.alarm.soundLabel
 import com.homedeck.alarm.AlarmType
+import com.homedeck.alarm.BUILT_IN_SOUND
+import com.homedeck.alarm.addAlarmSound
+import com.homedeck.alarm.alarmSoundFiles
 import com.homedeck.alarm.AlarmController
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import com.homedeck.web.localIpv4
 import com.homedeck.web.newAccessCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import android.provider.Settings as AndroidSettings
@@ -177,7 +188,7 @@ fun SettingsScreen(
     /** PC companion pairing controls, shown under Connections. */
     pcSettings: @Composable () -> Unit = {},
     /** Plays a 10-second test of an alarm sound at the given volume percent. */
-    onTestAlarm: ((AlarmType, Int) -> Unit)? = null,
+    onTestAlarm: ((AlarmType, Int, String) -> Unit)? = null,
     /** Reports a connection-test result message. The caller performs the fetch. */
     onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
     onClearHistory: (() -> Unit)? = null,
@@ -468,15 +479,41 @@ fun SettingsScreen(
                             Group("Sound and screen", footer = "The alarm loops until dismissed.") {
                                 IntRow("Volume", d.alarmVolumePercent, "%", 5) { d = d.copy(alarmVolumePercent = it) }
                                 if (onTestAlarm != null) HoldToHearRow { held ->
-                                    if (held) AlarmController.test(AlarmType.LOW, d.alarmVolumePercent, showScreen = false) else AlarmController.stopTest()
+                                    if (held) AlarmController.test(AlarmType.LOW, d.alarmVolumePercent, showScreen = false, sound = d.alarmSounds[AlarmType.LOW] ?: BUILT_IN_SOUND) else AlarmController.stopTest()
                                 }
                                 IntRow("Screen brightness", d.alarmBrightnessPercent, "%", 5) { d = d.copy(alarmBrightnessPercent = it) }
                                 IntRow("Snooze", d.alarmSnoozeMinutes, "min") { d = d.copy(alarmSnoozeMinutes = it) }
                             }
-                            if (onTestAlarm != null) {
-                                Group("Test the sounds", footer = "Each plays for 10 seconds at the volume above, saved or not.") {
-                                    listOf(AlarmType.URGENT_LOW to "urgent low", AlarmType.LOW to "low", AlarmType.HIGH to "high", AlarmType.STALE to "no data")
-                                        .forEach { (type, name) -> ActionRow("Test $name alarm") { onTestAlarm(type, d.alarmVolumePercent) } }
+                            var soundFiles by remember { mutableStateOf(alarmSoundFiles(context)) }
+                            val soundScope = rememberCoroutineScope()
+                            val addSounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                                soundScope.launch {
+                                    val results = withContext(Dispatchers.IO) { uris.map { addAlarmSound(context, it) } }
+                                    soundFiles = alarmSoundFiles(context)
+                                    val problem = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+                                    val added = results.count { it.isSuccess }
+                                    if (uris.isNotEmpty()) Toast.makeText(
+                                        context,
+                                        problem?.let { it.message ?: "Couldn't add that sound" } ?: if (added == 1) "1 sound added" else "$added sounds added",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                            Group("Alarm sounds", footer = "Test plays 10 seconds with the sound and volume chosen here, saved or not. " +
+                                "If a sound can't play, the HomeDeck beep sounds instead.") {
+                                listOf(AlarmType.URGENT_LOW to "Urgent low", AlarmType.LOW to "Low", AlarmType.HIGH to "High", AlarmType.STALE to "No data")
+                                    .forEach { (type, name) ->
+                                        val sound = d.alarmSounds[type] ?: BUILT_IN_SOUND
+                                        ChoiceRow(name, sound, soundChoices(sound, soundFiles), { soundLabel(it, soundFiles) },
+                                            trailing = onTestAlarm?.let { test -> { TestPill(name) { test(type, d.alarmVolumePercent, sound) } } },
+                                        ) { d = d.withAlarmSound(type, it) }
+                                    }
+                                ActionRow("Add sounds…") {
+                                    try {
+                                        addSounds.launch(arrayOf("audio/*"))
+                                    } catch (_: ActivityNotFoundException) {
+                                        Toast.makeText(context, "No file picker on this device.", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         }
@@ -731,7 +768,14 @@ private fun ActionRow(
 }
 
 @Composable
-private fun <T> ChoiceRow(label: String, value: T, options: List<T>, text: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> ChoiceRow(
+    label: String,
+    value: T,
+    options: List<T>,
+    text: (T) -> String,
+    trailing: (@Composable () -> Unit)? = null,
+    onSelect: (T) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f)
     RowShell(onClick = { open = true }, role = Role.DropdownList) {
@@ -751,6 +795,7 @@ private fun <T> ChoiceRow(label: String, value: T, options: List<T>, text: (T) -
                 }
             }
         }
+        trailing?.invoke()
     }
 }
 
@@ -777,6 +822,19 @@ private fun NumberRow(
             modifier = Modifier.padding(start = 10.dp).width(60.dp),
         )
     }
+}
+
+/** Plays an alarm test, beside the row's own choice. */
+@Composable
+private fun TestPill(name: String, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(start = 12.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Test $name alarm" }
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text("Test") }
 }
 
 /** Plays while held (sound only, at most 10 seconds), so the volume can be judged before saving. */

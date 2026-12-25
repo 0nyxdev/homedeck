@@ -5,6 +5,7 @@ import com.homedeck.HomeDeckApp
 import com.homedeck.admin.RemoteSupport
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
+import com.homedeck.alarm.alarmSoundFiles
 import com.homedeck.alarm.pairedDevices
 import com.homedeck.mutedUntilText
 import com.homedeck.settings.alarmsQuietUntil
@@ -44,7 +45,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
             while (true) {
                 var unreachable = false
                 val reply = try {
-                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings))
+                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings), alarmSoundFiles(this@syncCompanionSettings))
                     client.syncSettings(SettingsReport(fields, applied, error, showStatus()))
                 } catch (e: CancellationException) {
                     throw e
@@ -71,7 +72,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 // "STOP" ends a held test early; stopTest never touches a real alarm.
                 reply?.testAlarm?.let { name ->
                     if (name == "STOP") AlarmController.stopTest()
-                    else AlarmType.entries.firstOrNull { it.name == name }?.let { AlarmController.test(it) }
+                    else AlarmType.entries.firstOrNull { it.name == name }?.let { AlarmController.test(it, reply.testVolume, sound = reply.testSound) }
                 }
                 if (reply != null && reply.id != 0L && reply.id != applied) {
                     val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)

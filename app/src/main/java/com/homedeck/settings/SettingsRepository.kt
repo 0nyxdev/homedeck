@@ -9,8 +9,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.homedeck.alarm.AlarmType
+import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.HourWindow
 import com.homedeck.alarm.MGDL_PER_MMOL
+import com.homedeck.alarm.validSoundName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -148,6 +151,8 @@ data class Settings(
     val alarmEnabled: Boolean = true,
     val alarmSnoozeMinutes: Int = 15,
     val alarmVolumePercent: Int = 100,
+    /** Chosen sound file per alarm type; a type not listed uses the built-in tone. */
+    val alarmSounds: Map<AlarmType, String> = emptyMap(),
 )
 
 /** Reads a glucose value in mg/dL as text in the chosen unit. */
@@ -168,6 +173,10 @@ fun thresholdsError(urgentLowMgDl: Int, lowMgDl: Int, highMgDl: Int): String? = 
     !(urgentLowMgDl < lowMgDl && lowMgDl < highMgDl) -> "Need urgent low < low < high"
     else -> null
 }
+
+/** This with [sound] for [type]; the built-in tone is stored as no entry. */
+fun Settings.withAlarmSound(type: AlarmType, sound: String): Settings =
+    copy(alarmSounds = if (sound == BUILT_IN_SOUND) alarmSounds - type else alarmSounds + (type to sound))
 
 /** First problem with these settings, or null when they can be saved. */
 fun Settings.validationError(): String? = when {
@@ -190,6 +199,7 @@ fun Settings.validationError(): String? = when {
     dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ||
         mutedBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
         "Brightness must be 1-100"
+    !alarmSounds.values.all(::validSoundName) -> "Choose an alarm sound from the list"
     alarmVolumePercent !in SettingsLimits.PERCENT -> "Alarm volume must be 0-100"
     alarmSnoozeMinutes !in SettingsLimits.SNOOZE_MINUTES -> "Snooze must be 1-120 minutes"
     alarmPhoneCheckMinutes !in SettingsLimits.PHONE_CHECK_MINUTES -> "Phone check must be every 1-10 minutes"
@@ -294,6 +304,7 @@ class SettingsRepository(context: Context) {
             it[ALARM_ENABLED] = s.alarmEnabled
             it[SNOOZE] = s.alarmSnoozeMinutes
             it[ALARM_VOLUME] = s.alarmVolumePercent
+            for (type in AlarmType.entries) it[alarmSoundKey(type)] = s.alarmSounds[type] ?: BUILT_IN_SOUND
         }
     }
 
@@ -411,6 +422,9 @@ class SettingsRepository(context: Context) {
             historyRetentionDays = this[HISTORY_DAYS]?.coerceIn(L.HISTORY_DAYS) ?: d.historyRetentionDays,
             alarmEnabled = this[ALARM_ENABLED] ?: d.alarmEnabled,
             alarmSnoozeMinutes = this[SNOOZE]?.coerceIn(L.SNOOZE_MINUTES) ?: d.alarmSnoozeMinutes,
+            alarmSounds = AlarmType.entries.mapNotNull { type ->
+                this[alarmSoundKey(type)]?.takeIf { it != BUILT_IN_SOUND && validSoundName(it) }?.let { type to it }
+            }.toMap(),
             alarmVolumePercent = this[ALARM_VOLUME]?.coerceIn(L.PERCENT) ?: d.alarmVolumePercent,
         )
     }
@@ -486,6 +500,7 @@ class SettingsRepository(context: Context) {
         val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
         val SNOOZE = intPreferencesKey("alarm_snooze_minutes")
         val ALARM_VOLUME = intPreferencesKey("alarm_volume_percent")
+        fun alarmSoundKey(type: AlarmType) = stringPreferencesKey("alarm_sound_${type.name.lowercase()}")
     }
 }
 

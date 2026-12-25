@@ -24,6 +24,10 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +58,7 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -364,6 +369,27 @@ private fun MutedLabel(modifier: Modifier, until: String?, onUnmute: () -> Unit)
     }
 }
 
+/**
+ * The paired phone on every page, in the strip beside the page dots: a tick when it answered the last check, no mark
+ * while checking or after a missed check, and a cross with the reason once it counts as away and alarms pause.
+ */
+@Composable
+private fun PhoneIndicator(app: HomeDeckApp, modifier: Modifier) {
+    val p = LocalPalette.current
+    val away by app.phoneAway.collectAsState()
+    val answered by app.phoneAnswered.collectAsState()
+    val label = if (away) "Phone away, alarms paused" else if (answered) "Phone in range" else "Checking for phone"
+    Row(modifier.clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_phone), null, Modifier.size(16.dp), tint = if (away) p.warn else p.muted)
+        if (away) {
+            Icon(Icons.Filled.Close, null, Modifier.size(14.dp), tint = p.warn)
+            Text("Phone away · alarms paused", Modifier.padding(start = 4.dp), color = p.warn, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+        } else if (answered) {
+            Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = p.ok)
+        }
+    }
+}
+
 internal fun localTime(millis: Long): LocalDateTime = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime()
 
 /** "07:00" for a timed mute, null for one that lasts until the button is pressed again. */
@@ -504,6 +530,12 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
         // Page indicators, tap to navigate.
         if (settings.showPageIndicators) PageDots(pagerState, Modifier.align(Alignment.BottomCenter), ::goTo)
+
+        // Muting has its own label in the same corner; with alarms off the phone makes no difference.
+        val muted by app.muteButton.collectAsState()
+        if (settings.alarmPhoneBluetooth.isNotBlank() && settings.alarmEnabled && !muted) {
+            PhoneIndicator(app, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 3.dp))
+        }
 
         if (settingsOpen) {
             SettingsOverlay(app, settings, glucose, pcPairing, onClose = { settingsOpen = false })

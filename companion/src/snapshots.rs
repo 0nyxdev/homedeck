@@ -19,7 +19,11 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
         {"key":"clockColorRgb","section":"Display","label":"Clock colour (hex RRGGBB, blank = theme)","type":"text","value":""},
         {"key":"clockShowGlucose","section":"Display","label":"Glucose on clock","type":"bool","value":"true"},
         {"key":"lowMgDl","section":"Glucose","label":"Low","type":"text","value":"3.9","unit":"mmol/L"},
-        {"key":"alarmEnabled","section":"Alarms","label":"Glucose alarms","type":"bool","value":"true"}]}"#;
+        {"key":"alarmEnabled","section":"Alarms","label":"Glucose alarms","type":"bool","value":"true"},
+        {"key":"alarmVolumePercent","section":"Alarms","label":"Alarm volume","type":"number","value":"100","unit":"%"},        {"key":"alarmSoundURGENT_LOW","section":"Alarms","label":"Urgent low sound","type":"choice","value":"","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]},
+        {"key":"alarmSoundLOW","section":"Alarms","label":"Low sound","type":"choice","value":"Libre low.mp3","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]},
+        {"key":"alarmSoundHIGH","section":"Alarms","label":"High sound","type":"choice","value":"Libre high.mp3","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]},
+        {"key":"alarmSoundSTALE","section":"Alarms","label":"No data sound","type":"choice","value":"Libre signal loss.mp3","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]}]}"#;
     shared.settings.lock().unwrap().report(serde_json::from_str(sample)?);
 
     std::fs::create_dir_all(dir)?;

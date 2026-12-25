@@ -10,6 +10,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -68,7 +69,10 @@ object AlarmController {
     private var display = Display()
     private var lastReading: GlucoseReading? = null
     private var state = AlarmState()
+    private var sounds: Map<AlarmType, String> = emptyMap()
+    /** What is playing: a generated tone on [track] or a sound file on [player], never both. */
     private var track: AudioTrack? = null
+    private var player: MediaPlayer? = null
     private var playingType: AlarmType? = null
     private var lastPlaybackAttempt = 0L
     private var restoredDeadlinesPending = true
@@ -84,8 +88,8 @@ object AlarmController {
 
     private val ramp = object : Runnable {
         override fun run() {
-            if (track == null) return
-            track?.setVolume(AlarmTones.escalatedVolume(SystemClock.elapsedRealtime() - soundStartedAt, ceiling()))
+            if (track == null && player == null) return
+            setSoundVolume(AlarmTones.escalatedVolume(SystemClock.elapsedRealtime() - soundStartedAt, ceiling()))
             handler.postDelayed(this, RAMP_STEP_MILLIS)
         }
     }
@@ -123,11 +127,13 @@ object AlarmController {
         nowMillis: Long = System.currentTimeMillis(),
         display: Display = this.display,
         resetEpisode: Boolean = false,
+        sounds: Map<AlarmType, String> = this.sounds,
     ) {
         if (resetEpisode) state = AlarmState()
         this.settings = settings
         this.volumePercent = volumePercent.coerceIn(0, 100)
         this.display = display
+        this.sounds = sounds
         lastReading = reading
         val snoozeTime = snoozeNow()
         if (restoredDeadlinesPending) {
@@ -157,19 +163,19 @@ object AlarmController {
     }
 
     /**
-     * Plays [type]'s tone for [TEST_MILLIS] at the configured volume, or [volumePercent] when given (an unsaved
-     * value being tried in Settings), and shows the alarm screen marked as a test. The override lives only on this
-     * test's track, so a real alarm, which starts its own track, keeps the configured volume.
+     * Plays [type]'s sound for [TEST_MILLIS] with the configured volume and sound, or [volumePercent] and [sound]
+     * when given (unsaved values being tried in Settings), and shows the alarm screen marked as a test. The overrides
+     * last only for this test, so a real alarm, which starts its own playback, keeps the configured ones.
      * Never touches alarm state. Ignored while a real alarm is sounding; a real alarm pre-empts a test.
      * Without [showScreen] it is sound only, for hold-to-hear buttons: the screen would take the finger.
      */
     @Synchronized
-    fun test(type: AlarmType, volumePercent: Int? = null, showScreen: Boolean = true) {
+    fun test(type: AlarmType, volumePercent: Int? = null, showScreen: Boolean = true, sound: String? = null) {
         val context = appContext ?: return
         if (playingType != null) return
         stopSound()
-        val started = startSound(type, escalate = false)
-        volumePercent?.let { v -> track?.setVolume(v.coerceIn(0, 100) / 100f) }
+        val volume = (volumePercent ?: this.volumePercent).coerceIn(0, 100) / 100f
+        val started = startSound(type, escalate = false, sound ?: soundFor(type), volume)
         testing = true
         handler.postDelayed(endTest, TEST_MILLIS)
         if (!showScreen) return
@@ -229,7 +235,19 @@ object AlarmController {
     private fun audioMuted(): Boolean = volumePercent == 0 ||
         appContext?.getSystemService(AudioManager::class.java)?.isStreamMute(AudioManager.STREAM_ALARM) == true
 
-    private fun startSound(type: AlarmType, escalate: Boolean): Boolean {
+    private fun soundFor(type: AlarmType): String = sounds[type] ?: BUILT_IN_SOUND
+
+    private fun setSoundVolume(volume: Float) {
+        track?.setVolume(volume)
+        player?.setVolume(volume, volume)
+    }
+
+    private fun startSound(
+        type: AlarmType,
+        escalate: Boolean,
+        sound: String = soundFor(type),
+        ceiling: Float = ceiling(),
+    ): Boolean {
         val context = appContext ?: return false
         lastPlaybackAttempt = SystemClock.elapsedRealtime()
         return try {
@@ -240,31 +258,76 @@ object AlarmController {
                 priorAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
                 am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
             }
-            val samples = AlarmTones.samples(type)
-            val t = AudioTrack.Builder()
-                .setAudioAttributes(alarmAttributes())
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(AlarmTones.RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build(),
-                )
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(samples.size * 2)
-                .build()
-            track = t
-            check(t.write(samples, 0, samples.size) == samples.size)
-            check(t.setLoopPoints(0, samples.size, -1) == AudioTrack.SUCCESS)
             // Never above the configured ceiling; escalation starts quiet and climbs to it.
-            t.setVolume(if (escalate) AlarmTones.escalatedVolume(0, ceiling()) else ceiling())
-            t.play()
+            val volume = if (escalate) AlarmTones.escalatedVolume(0, ceiling) else ceiling
+            if (!startFile(context, type, sound, volume)) startTone(type, volume)
             soundStartedAt = SystemClock.elapsedRealtime()
             if (escalate) handler.postDelayed(ramp, RAMP_STEP_MILLIS)
             true
         } catch (e: Exception) {
             stopSound()
             false
+        }
+    }
+
+    private fun startTone(type: AlarmType, volume: Float) {
+        val samples = AlarmTones.samples(type)
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(alarmAttributes())
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(AlarmTones.RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build(),
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(samples.size * 2)
+            .build()
+        track = t
+        check(t.write(samples, 0, samples.size) == samples.size)
+        check(t.setLoopPoints(0, samples.size, -1) == AudioTrack.SUCCESS)
+        t.setVolume(volume)
+        t.play()
+    }
+
+    /** Loops the chosen sound file. False when there is none or it won't play, so the caller uses the built-in tone. */
+    private fun startFile(context: Context, type: AlarmType, sound: String, volume: Float): Boolean {
+        val file = alarmSoundFile(context, sound) ?: return false
+        val p = MediaPlayer()
+        return try {
+            p.setAudioAttributes(alarmAttributes())
+            p.setDataSource(file.path)
+            p.isLooping = true
+            p.setOnErrorListener { failed, what, extra ->
+                Log.w("AlarmController", "Alarm sound failed while playing ($what, $extra); using the built-in tone")
+                replaceFailedPlayer(failed, type, volume)
+                true
+            }
+            p.prepare()
+            check(p.duration > 0) { "No audio in ${file.name}" }
+            p.setVolume(volume, volume)
+            p.start()
+            player = p
+            true
+        } catch (e: Exception) {
+            Log.w("AlarmController", "Can't play alarm sound ${file.name}; using the built-in tone", e)
+            p.release()
+            false
+        }
+    }
+
+    /** A file that breaks mid-alarm must not leave silence. A still-running ramp carries on with the tone. */
+    @Synchronized
+    private fun replaceFailedPlayer(failed: MediaPlayer, type: AlarmType, volume: Float) {
+        if (player !== failed) return
+        player = null
+        failed.release()
+        try {
+            startTone(type, volume)
+        } catch (e: Exception) {
+            // Reported as failed, so the next update retries.
+            _status.value = _status.value.copy(playbackFailed = true)
         }
     }
 
@@ -276,6 +339,8 @@ object AlarmController {
             it.release()
         }
         track = null
+        player?.release()
+        player = null
         playingType = null
         testing = false
         focusRequest?.let { request ->
@@ -371,7 +436,8 @@ object AlarmController {
 }
 
 /**
- * Looping 2-second PCM per alarm type, generated in code so no audio binaries ship.
+ * Looping 2-second PCM per alarm type, generated in code so no audio binaries ship. The default sounds, and what
+ * plays when a chosen file can't.
  * Each type has its own rhythm and pitch: urgent low = fast alternating pulses,
  * low = three steady beeps, high = rising siren, stale = one soft beep.
  */
