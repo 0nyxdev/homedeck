@@ -189,7 +189,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tray::wire(&ui, &menu);
     status::follow(&ui, &menu, icon, &shared);
 
-    if !std::env::args().any(|a| a == "--minimized") && !ui.get_start_in_tray() {
+    // After "Restart to update" the window comes back, even when it normally starts in the tray.
+    let started_with = |flag: &str| std::env::args().any(|a| a == flag);
+    if !started_with("--minimized") && (started_with("--updated") || !ui.get_start_in_tray()) {
         ui.show()?;
     }
     slint::run_event_loop_until_quit()?;

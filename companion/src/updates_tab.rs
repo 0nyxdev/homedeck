@@ -88,7 +88,12 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                 });
                 format!("Updated to {}. Restarting…", r.version)
             }
-            Err(e) => format!("Companion update failed: {e}"),
+            Err(e) => {
+                let message = format!("Companion update failed: {e}");
+                let toast = message.clone();
+                on_ui(&weak, move |ui| ui.set_toast(toast.into())); // the button is on every tab, the status only on Settings
+                message
+            }
         }));
     });
     let i = install.clone();

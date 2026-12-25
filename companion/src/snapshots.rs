@@ -39,11 +39,14 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_pair_request("Echo Show at 192.168.30.136".into());
         })),
         ("buttons", Box::new(|ui: &AppWindow| {
+            ui.set_latest_version("2026.12.99".into());
+            ui.set_companion_update(true);
             ui.set_pair_request("".into());
             ui.set_pair_open(false);
             ui.set_tab(1);
         })),
         ("button-editor", Box::new(|ui: &AppWindow| {
+            ui.set_companion_update(false);
             ui.invoke_edit_button(0);
         })),
         ("button-new", Box::new(|ui: &AppWindow| {

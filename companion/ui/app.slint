@@ -439,6 +439,20 @@ export component AppWindow inherits Window {
                 NavItem { glyph: "\u{E9E9}"; label: "Configuration"; selected: root.tab == 0; badge: root.show-update || root.draft-count > 0; clicked => { root.tab = 0; } }
                 NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
                 Rectangle { vertical-stretch: 1; }
+                if root.companion-update: VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-bottom: 8px;
+                    spacing: 6px;
+                    Text { text: "Version " + root.latest-version + " is ready"; font-size: 11px; color: Theme.muted; }
+                    PillButton {
+                        width: 100%;
+                        primary: true;
+                        enabled: !root.updating;
+                        label: root.updating ? "Working…" : "Restart to update";
+                        clicked => { root.update-companion(); }
+                    }
+                }
                 // Status, which leads to setup when the Show isn't connected.
                 Rectangle {
                     height: 48px;
@@ -1352,7 +1366,7 @@ export component AppWindow inherits Window {
                         SettingRow {
                             title: "HomeDeck Companion " + root.companion-version;
                             description: root.companion-update ? "Version " + root.latest-version + " is ready to install." : "Latest release: " + root.latest-version;
-                            if root.companion-update: PillButton { label: "Update"; primary: true; enabled: !root.updating; clicked => { root.update-companion(); } }
+                            if root.companion-update: PillButton { label: "Restart to update"; primary: true; enabled: !root.updating; clicked => { root.update-companion(); } }
                             PillButton { label: root.updating ? "Working…" : "Check now"; enabled: !root.updating; clicked => { root.check-updates(); } }
                         }
                         SettingRow {
