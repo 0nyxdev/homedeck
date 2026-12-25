@@ -16,12 +16,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Only publish writes, so nothing a pull request builds or tests can touch the repo or its releases.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       app: ${{ steps.p.outputs.app }}
       companion: ${{ steps.p.outputs.companion }}
@@ -37,11 +39,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          # Compared with the last release, not the last push: that is what a release ships. A failed or skipped run
+          # in between must not hide a change, or it would be released without its tests.
+          released=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          [ "$EVENT" != push ] || BASE=${released:-$BASE}
           # Everything runs when there is nothing to compare against (new branch, manual run).
           if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=$'app/\ncompanion/'
           else
-            files=$(git diff --name-only "$BASE" "$GITHUB_SHA")
+            files=$(git diff --name-only --no-renames "$BASE" "$GITHUB_SHA") # a file moved away counts for both places
           fi
           has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
           app_paths='^(app/|gradle/|gradlew|[^/]*\.gradle\.kts$|gradle\.properties$)'
@@ -54,11 +60,11 @@ jobs:
           if [ "$GITHUB_REF" = refs/heads/main ] && { [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = push ] && [ "$app_src$companion_src" != falsefalse ]; }; }; then
             release=true
           fi
+          # Re-running an old commit's checks must not ship it again as the newest version.
+          # Asked from the server: checkout points its own origin/main at the commit being checked.
+          if [ "$release" = true ] && [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then release=false; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
-          # Compared with the last release, not the last push: a failed run in between must not hide an app change.
-          released=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-          if [ "$release" = true ] && [ "$EVENT" = push ] && [ -n "$released" ] &&
-            ! git diff --name-only "$released" "$GITHUB_SHA" | grep -qE "$app_paths"; then
+          if [ "$release" = true ] && [ "$EVENT" = push ] && [ -n "$released" ] && [ "$app_src" = false ]; then
             echo "reuse_apk=$released" >> "$GITHUB_OUTPUT"
           fi
           month="$(date -u +%Y).$(date -u +%-m)"
@@ -69,6 +75,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.app == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -84,6 +91,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.app == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,6 +107,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.companion == 'true'
     runs-on: windows-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: companion
@@ -114,6 +123,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       # The app hasn't changed since the last release: ship that APK again, under its own version, so the
       # Show isn't offered an update that changes nothing. If it can't be fetched, build as usual.
@@ -164,6 +174,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.release == 'true'
     runs-on: windows-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: companion
@@ -198,9 +209,12 @@ jobs:
 
   publish:
     needs: [plan, android-test, android-lint, companion-test, android-release, companion-release]
-    # Checks that didn't need to run are skipped, not failed; any failure stops the release.
-    if: needs.plan.outputs.release == 'true' && !cancelled() && !contains(needs.*.result, 'failure')
+    # Checks that didn't need to run are skipped, not failed; any failure or timeout stops the release.
+    if: needs.plan.outputs.release == 'true' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     env:
       V: ${{ needs.plan.outputs.version }}
     steps:
