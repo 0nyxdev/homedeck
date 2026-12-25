@@ -1334,7 +1334,7 @@ export component AppWindow inherits Window {
                 Card {
                     SettingRow {
                         title: "Play PC sound on the Echo Show";
-                        description: "Still being tested: expect a short delay and the odd dropout. Glucose alarms always stop it. To pick the Show as a speaker in Windows, install a virtual cable such as VB-CABLE; without one, it copies what your speakers play.";
+                        description: "Still being tested: expect a short delay and the odd dropout. Glucose alarms always stop it. It copies what your speakers play, unless Windows has an output named Echo Show: then it plays only what you send there.";
                         Switch {
                             checked <=> root.play-on-show;
                             toggled => { root.pref-toggled("PlayOnShow", self.checked); }

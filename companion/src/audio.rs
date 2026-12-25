@@ -16,6 +16,8 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFre
 
 const RATE: u32 = 48_000;
 const FRAME: u16 = 4;
+/// From endpointvolume.h.
+const ENDPOINT_HARDWARE_SUPPORT_VOLUME: u32 = 1;
 /// Windows keeps this much while the network is busy, then drops the oldest: late sound is worse than a gap.
 const BUFFER_100NS: i64 = 200 * 10_000;
 /// Sent while the PC is silent, so both ends notice when the other has gone.
@@ -63,10 +65,10 @@ struct Source {
     cable: bool,
 }
 
-/// A virtual cable by its usual names, or any output the user renamed to "Echo Show".
+/// The virtual audio driver by name, or any output the user renamed to "Echo Show".
 fn is_cable(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    ["echo show", "vb-audio virtual cable", "virtual audio driver"].iter().any(|n| name.contains(n))
+    ["echo show", "virtual audio driver"].iter().any(|n| name.contains(n))
 }
 
 fn source() -> windows::core::Result<Source> {
@@ -95,9 +97,9 @@ struct Capture {
     id: String,
     client: IAudioClient,
     packets: IAudioCaptureClient,
-    /// Windows' volume isn't part of what is captured. For the cable it is the Show's volume, so it is
-    /// applied here; for ordinary speakers it is left out, so they can be turned down while the Show plays.
-    volume: Option<IAudioEndpointVolume>,
+    /// For the cable, Windows' volume is the Show's. The flag says the device does its own volume, which the
+    /// capture then lacks; otherwise Windows has already applied it. Mute is never in the capture.
+    volume: Option<(IAudioEndpointVolume, bool)>,
 }
 
 impl Capture {
@@ -118,7 +120,11 @@ impl Capture {
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_100NS, 0, &format, None)?;
             let packets = client.GetService()?;
             client.Start()?;
-            let volume = if cable { device.Activate(CLSCTX_ALL, None).ok() } else { None };
+            let volume = if cable { device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok() } else { None };
+            let volume = volume.map(|v| {
+                let own = v.QueryHardwareSupport().unwrap_or(0) & ENDPOINT_HARDWARE_SUPPORT_VOLUME != 0;
+                (v, own)
+            });
             Ok(Capture { id, client, packets, volume })
         }
     }
@@ -138,10 +144,12 @@ impl Capture {
                 }
                 self.packets.ReleaseBuffer(frames)?;
             }
-            if let (Some(v), true) = (&self.volume, pcm.len() > start) {
+            if let (Some((v, own)), true) = (&self.volume, pcm.len() > start) {
                 let muted = v.GetMute().is_ok_and(|m| m.as_bool());
-                let db = v.GetMasterVolumeLevel().unwrap_or(0.0);
-                scale(&mut pcm[start..], if muted { 0.0 } else { 10f32.powf(db / 20.0).min(1.0) });
+                let db = if *own { v.GetMasterVolumeLevel().unwrap_or(0.0) } else { 0.0 };
+                if muted || db < 0.0 {
+                    scale(&mut pcm[start..], if muted { 0.0 } else { 10f32.powf(db / 20.0) });
+                }
             }
         }
         Ok(())
@@ -169,7 +177,7 @@ mod tests {
 
     #[test]
     fn picks_virtual_cables_by_name() {
-        assert!(is_cable("CABLE Input (VB-Audio Virtual Cable)"));
+        assert!(is_cable("Speakers (Virtual Audio Driver by MTT)"));
         assert!(is_cable("Echo Show (Something)"));
         assert!(!is_cable("Speakers (Realtek(R) Audio)"));
     }
