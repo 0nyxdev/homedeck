@@ -15,7 +15,7 @@ const DEVICE: PCWSTR = w!("ROOT\\HOMEDECKSPEAKER\\0000");
 const STEAMS: PCWSTR = w!("ROOT\\STEAMSTREAMINGSPEAKERS\\0000");
 const HARDWARE_ID: &str = "ROOT\\SteamStreamingSpeakers";
 const NAME: &str = "Echo Show";
-/// Under HKLM: remembers the driver package we added, to take it away again.
+/// Under HKLM: what we added besides our device, see [`note`].
 const KEY: &str = "SOFTWARE\\HomeDeck Companion";
 const MEDIA_CLASS: GUID = GUID::from_u128(0x4d36e96c_e325_11ce_bfc1_08002be10318);
 
@@ -94,12 +94,18 @@ fn add() -> Result<()> {
         CM_Disable_DevNode(device.DevInst, 0);
         CM_Enable_DevNode(device.DevInst, 0);
     }
-    // The driver's setup file also creates Steam's speaker when there is none. Nobody asked for that one, and
-    // Steam makes it itself when it needs it.
+    // The driver's setup file also creates Steam's speaker when there is none. It has to stay while ours is here:
+    // with the driver already in Windows, Steam's own installer no longer creates it, and streaming would have none.
     if !steams && find(STEAMS).is_some() {
-        uninstall(STEAMS)?;
+        note("SteamsSpeaker", "1");
     }
     Ok(())
+}
+
+/// Remembers something we added, so [`remove`] takes away that and nothing else.
+fn note(name: &str, value: &str) {
+    let machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    let _ = machine.create_subkey(KEY).and_then(|(k, _)| k.set_value(name, &value));
 }
 
 fn uninstall(id: PCWSTR) -> Result<()> {
@@ -117,10 +123,17 @@ fn remove() -> Result<()> {
         uninstall(DEVICE)?;
     }
     let machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
-    if let Ok(inf) = machine.open_subkey(KEY).and_then(|k| k.get_value::<String, _>("SpeakerDriver")) {
-        let _ = unsafe { SetupUninstallOEMInfW(&HSTRING::from(inf), 0, None) };
-        let _ = machine.delete_subkey(KEY);
+    let Ok(ours) = machine.open_subkey(KEY) else { return Ok(()) };
+    // Back to how it was before: Steam's installer works again and makes its own speaker when it needs one.
+    if ours.get_value::<String, _>("SteamsSpeaker").is_ok() && find(STEAMS).is_some() {
+        uninstall(STEAMS)?;
     }
+    if let Ok(inf) = ours.get_value::<String, _>("SpeakerDriver") {
+        if unsafe { SetupUninstallOEMInfW(&HSTRING::from(inf), 0, None) }.as_bool() {
+            let _ = std::process::Command::new("sc.exe").args(["delete", "SteamStreamingSpeakers"]).output();
+        }
+    }
+    let _ = machine.delete_subkey(KEY);
     Ok(())
 }
 
@@ -134,8 +147,7 @@ fn stage(inf: &HSTRING) -> Result<()> {
         Ok(()) => {
             let path = String::from_utf16_lossy(&path);
             let name = path.trim_end_matches('\0').rsplit('\\').next().unwrap_or_default().to_string();
-            let machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
-            let _ = machine.create_subkey(KEY).and_then(|(k, _)| k.set_value("SpeakerDriver", &name));
+            note("SpeakerDriver", &name);
             Ok(())
         }
     }
