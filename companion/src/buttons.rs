@@ -260,9 +260,12 @@ pub fn run(action: &Action) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     let open = |target: &str, args: &str| -> Result<(), String> {
+        // A program starts in its own folder, as from Explorer: some games look for their files there.
+        let folder = std::path::Path::new(target).parent().filter(|p| p.is_absolute()).map(HSTRING::from);
+        let folder = folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr()));
         let (target, args) = (HSTRING::from(target), HSTRING::from(args));
         // ShellExecute returns a value > 32 on success.
-        let r = unsafe { ShellExecuteW(None, &HSTRING::from("open"), &target, if args.is_empty() { PCWSTR::null() } else { PCWSTR(args.as_ptr()) }, PCWSTR::null(), SW_SHOWNORMAL) };
+        let r = unsafe { ShellExecuteW(None, &HSTRING::from("open"), &target, if args.is_empty() { PCWSTR::null() } else { PCWSTR(args.as_ptr()) }, folder, SW_SHOWNORMAL) };
         if r.0 as isize > 32 { Ok(()) } else { Err(format!("Windows could not open it (code {})", r.0 as isize)) }
     };
     match action {

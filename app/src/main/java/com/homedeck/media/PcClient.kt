@@ -73,6 +73,14 @@ internal data class PcButton(
     val half: Boolean = false,
 )
 
+/** A game installed on the PC. */
+@Serializable
+internal data class PcGame(val id: String, val name: String, val store: String = "", val cover: Boolean = false)
+
+/** [ready] is false while the PC is still looking. */
+@Serializable
+internal data class PcGames(val ready: Boolean = false, val games: List<PcGame> = emptyList())
+
 /** What the Show is doing, for the companion's status card and tray icon. */
 @Serializable
 internal data class ShowStatus(
@@ -137,12 +145,23 @@ internal class PcClient(private val pairing: PcPairing) {
 
     suspend fun buttons(): List<PcButton> = getJson(authorized(pairing.url.resolve("v1/buttons")!!).get().build())
 
-    suspend fun press(id: String) = withContext(Dispatchers.IO) {
-        val url = pairing.url.newBuilder().addPathSegments("v1/buttons").addPathSegment(id).build()
+    /** A big library is a long list, so this one may be larger than other replies. */
+    suspend fun games(): PcGames = getJson(authorized(pairing.url.resolve("v1/games")!!).get().build(), limit = 1_000_000)
+
+    /** A game's cover, already the size it is shown at, or null when it has none. */
+    suspend fun gameCover(id: String): ByteArray? =
+        image(authorized(pairing.url.newBuilder().addPathSegments("v1/games").addPathSegment(id).addPathSegment("cover").build()).get().build())
+
+    suspend fun startGame(id: String) = run("v1/games", id, "The PC could not start it.")
+
+    suspend fun press(id: String) = run("v1/buttons", id, "The PC could not run that button.")
+
+    private suspend fun run(path: String, id: String, failed: String) = withContext(Dispatchers.IO) {
+        val url = pairing.url.newBuilder().addPathSegments(path).addPathSegment(id).build()
         http.newCall(authorized(url).post(ByteArray(0).toRequestBody()).build()).execute().use {
             if (it.isSuccessful) return@use
             val reason = runCatching { json.decodeFromString<PcError>(it.peekBody(1_024).string()).error }.getOrNull()
-            throw PcRefused(reason?.take(120)?.ifBlank { null } ?: "The PC could not run that button.")
+            throw PcRefused(reason?.take(120)?.ifBlank { null } ?: failed)
         }
     }
 
@@ -152,10 +171,10 @@ internal class PcClient(private val pairing: PcPairing) {
             .build(),
     )
 
-    private suspend inline fun <reified T> getJson(request: Request): T = withContext(Dispatchers.IO) {
+    private suspend inline fun <reified T> getJson(request: Request, limit: Long = 65_536): T = withContext(Dispatchers.IO) {
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw PcRefused("PC did not accept the request")
-            json.decodeFromString<T>(response.body.readCapped(65_536, "PC response").decodeToString())
+            json.decodeFromString<T>(response.body.readCapped(limit, "PC response").decodeToString())
         }
     }
 

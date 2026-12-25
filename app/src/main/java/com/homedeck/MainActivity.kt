@@ -84,6 +84,7 @@ import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.media.ClockPcMedia
 import com.homedeck.media.PcMediaAction
+import com.homedeck.media.GamesPage
 import com.homedeck.media.PcPage
 import com.homedeck.media.rememberPcMedia
 import com.homedeck.settings.NightStyle
@@ -118,7 +119,11 @@ private const val PAGE_PC = 0
 private const val PAGE_CLOCK = 1
 private const val PAGE_GLUCOSE = 2
 private const val PAGE_QUICK = 3
-private const val PAGE_COUNT = 4
+/** Only with the games page turned on. Left of the PC page, so its number is out of order: see [pagesShown]. */
+private const val PAGE_GAMES = 4
+
+/** Page numbers in the order they are swiped through. */
+private fun pagesShown(games: Boolean) = listOfNotNull(PAGE_GAMES.takeIf { games }, PAGE_PC, PAGE_CLOCK, PAGE_GLUCOSE, PAGE_QUICK)
 
 /** Easter egg: seven quick taps on the clock, or the page dots last, first, last, first. */
 private const val CLOCK_TAP = -1
@@ -429,17 +434,17 @@ private fun Onboarding(app: HomeDeckApp, settings: Settings) {
 }
 
 @Composable
-private fun PageDots(pagerState: PagerState, modifier: Modifier, onTap: (Int) -> Unit) {
+private fun PageDots(pagerState: PagerState, pages: List<Int>, modifier: Modifier, onTap: (Int) -> Unit) {
     val p = LocalPalette.current
     Row(modifier.padding(bottom = 4.dp)) {
-        for (i in 0 until PAGE_COUNT) {
+        pages.forEachIndexed { i, page ->
             Box(
                 modifier = Modifier
                     .padding(horizontal = 6.dp)
                     .size(10.dp)
                     .clip(CircleShape)
                     .background(if (pagerState.currentPage == i) p.text else p.muted)
-                    .clickable { onTap(i) },
+                    .clickable { onTap(page) },
             )
         }
     }
@@ -450,10 +455,13 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
+    val pages by rememberUpdatedState(remember(settings.gamesPage) { pagesShown(settings.gamesPage) })
     val pagerState = rememberPagerState(
-        initialPage = if (lastPage >= 0) lastPage else pageOf(settings.defaultPanel),
-        pageCount = { PAGE_COUNT },
+        initialPage = pages.indexOf(if (lastPage in pages) lastPage else pageOf(settings.defaultPanel)),
+        pageCount = { pages.size },
     )
+    /** The page number on screen; the pager itself counts positions. */
+    fun currentPage() = pages.getOrElse(pagerState.currentPage) { PAGE_CLOCK }
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var pongus by remember { mutableStateOf(false) }
@@ -463,7 +471,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // recomposes every page, which costs a dropped frame mid-swipe on the Show.
     val clockMedia by rememberUpdatedState(settings.clockMediaControls)
     val settingsShown by rememberUpdatedState(settingsOpen)
-    val pcShown = { !settingsShown && pagerState.currentPage.let { it == PAGE_PC || (clockMedia && it == PAGE_CLOCK) } }
+    val pcShown = { !settingsShown && currentPage().let { it == PAGE_PC || (clockMedia && it == PAGE_CLOCK) } }
     val pcMedia = rememberPcMedia(pcPairing, pcShown)
     // While PC music is on screen, the Show's volume buttons change the PC's volume instead of the Show's.
     val volumeKeys by rememberUpdatedState(settings.volumeKeysPc)
@@ -489,26 +497,26 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     }
 
     fun goTo(page: Int) {
-        scope.launch { pagerState.animateScrollToPage(page) }
+        scope.launch { pagerState.animateScrollToPage(pages.indexOf(page)) }
     }
 
-    LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { lastPage = it } }
+    LaunchedEffect(pagerState) { snapshotFlow { currentPage() }.collect { lastPage = it } }
 
     // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.
     LaunchedEffect(Unit) {
         MainActivity.homeEvents.collect {
             settingsOpen = false
             pongus = false
-            pagerState.animateScrollToPage(PAGE_CLOCK)
+            pagerState.animateScrollToPage(pages.indexOf(PAGE_CLOCK))
         }
     }
 
     // Idle return to the clock; any touch restarts the countdown. 0 disables it.
     LaunchedEffect(settings.autoReturnMinutes) {
-        snapshotFlow { touches.intValue to pagerState.currentPage }.collectLatest { (_, page) ->
+        snapshotFlow { touches.intValue to currentPage() }.collectLatest { (_, page) ->
             if (settings.autoReturnMinutes > 0 && page != PAGE_CLOCK) {
                 delay(settings.autoReturnMinutes * MINUTE_MS)
-                pagerState.animateScrollToPage(PAGE_CLOCK)
+                pagerState.animateScrollToPage(pages.indexOf(PAGE_CLOCK))
             }
         }
     }
@@ -518,18 +526,21 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         when {
             pongus -> pongus = false
             settingsOpen -> settingsOpen = false
-            pagerState.currentPage != PAGE_CLOCK -> goTo(PAGE_CLOCK)
+            currentPage() != PAGE_CLOCK -> goTo(PAGE_CLOCK)
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
-        // a visible stutter, and there are only four pages.
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = PAGE_COUNT - 1) { page ->
+        // a visible stutter, and there are only a few pages.
+        // Keyed, so turning the games page on or off leaves the page on screen where it is.
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it] }) { position ->
+            val page = pages[position]
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
             Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(pageTag(page))) {
                 when (page) {
-                    PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && pagerState.currentPage == PAGE_PC })
+                    PAGE_GAMES -> GamesPage(pcPairing, onPage = { !settingsShown && currentPage() == PAGE_GAMES })
+                    PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == PAGE_PC })
                     PAGE_CLOCK -> ClockPanel(
                         settings = settings,
                         glucose = glucose,
@@ -556,7 +567,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
 
         // Page indicators, tap to navigate.
-        if (settings.showPageIndicators) PageDots(pagerState, Modifier.align(Alignment.BottomCenter)) { goTo(it); secretTap(it) }
+        if (settings.showPageIndicators) PageDots(pagerState, pages, Modifier.align(Alignment.BottomCenter)) { goTo(it); secretTap(it) }
 
         // Muting has its own label in the same corner; with alarms off the phone makes no difference.
         val muted by app.muteButton.collectAsState()
@@ -618,6 +629,7 @@ private fun Pongus(onClose: () -> Unit) {
 
 /** Test tag per pager page; the instrumented pager test finds pages by these. */
 internal fun pageTag(page: Int): String = when (page) {
+    PAGE_GAMES -> "panel-games"
     PAGE_PC -> "panel-pc"
     PAGE_CLOCK -> "panel-clock"
     PAGE_GLUCOSE -> "panel-glucose"

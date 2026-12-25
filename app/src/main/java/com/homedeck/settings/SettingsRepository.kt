@@ -74,6 +74,8 @@ data class Settings(
     val haWeatherEntity: String = "",
     /** The Show's volume buttons change the PC's volume while PC music is on screen. */
     val volumeKeysPc: Boolean = true,
+    /** Adds a page left of the PC page with the games installed on the PC. */
+    val gamesPage: Boolean = false,
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
     val alarmPhoneBluetooth: String = "",
     /** How often to page the phone; longer saves phone battery. */
@@ -248,6 +250,7 @@ class SettingsRepository(context: Context) {
             it[HA_BASE_URL] = s.haBaseUrl.trim()
             it[HA_WEATHER] = s.haWeatherEntity.trim()
             it[VOLUME_KEYS_PC] = s.volumeKeysPc
+            it[GAMES_PAGE] = s.gamesPage
             it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
             it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckMinutes
             it[CLOCK_24H] = s.clock24h
@@ -368,6 +371,7 @@ class SettingsRepository(context: Context) {
             haBaseUrl = this[HA_BASE_URL] ?: d.haBaseUrl,
             haWeatherEntity = this[HA_WEATHER] ?: d.haWeatherEntity,
             volumeKeysPc = this[VOLUME_KEYS_PC] ?: d.volumeKeysPc,
+            gamesPage = this[GAMES_PAGE] ?: d.gamesPage,
             alarmPhoneBluetooth = this[ALARM_PHONE_BLUETOOTH] ?: d.alarmPhoneBluetooth,
             alarmPhoneCheckMinutes = this[ALARM_PHONE_CHECK]?.coerceIn(L.PHONE_CHECK_MINUTES) ?: d.alarmPhoneCheckMinutes,
             clock24h = this[CLOCK_24H] ?: d.clock24h,
@@ -448,6 +452,7 @@ class SettingsRepository(context: Context) {
         val MUTED_BRIGHTNESS = intPreferencesKey("muted_brightness")
         val HA_WEATHER = stringPreferencesKey("ha_weather_entity")
         val VOLUME_KEYS_PC = booleanPreferencesKey("volume_keys_pc")
+        val GAMES_PAGE = booleanPreferencesKey("games_page")
         val ALARM_WEEKEND = booleanPreferencesKey("alarm_weekend_separate")
         val ALARM_WEEKEND_FROM = intPreferencesKey("alarm_weekend_from_hour")
         val ALARM_WEEKEND_TO = intPreferencesKey("alarm_weekend_to_hour")

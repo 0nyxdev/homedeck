@@ -6,6 +6,7 @@
 // The background parts: what the Show talks to, and what it can do on this PC.
 mod audio;
 mod buttons;
+mod games;
 mod keys;
 mod media;
 mod pairing;

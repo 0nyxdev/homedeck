@@ -7,6 +7,9 @@
 //! GET  /v1/buttons/{id}/image    -> the button's picture as PNG (404 if none)
 //! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 {error})
 //! POST /v1/settings              -> Show reports its settings; replies with edits to apply
+//! GET  /v1/games                 -> {ready, games: [{id, name, store, cover}]}
+//! GET  /v1/games/{id}/cover      -> its cover as a small JPEG (404 if none)
+//! POST /v1/games/{id}            -> starts that game (204, 404 unknown, 500 {error})
 //! GET  /v1/audio                 -> what the PC is playing, as endless PCM (404 while turned off)
 //!
 //! Without a token, only for finding and pairing:
@@ -15,6 +18,7 @@
 //! GET  /v1/pair/{id}             -> 202 waiting, 200 {token} allowed, 403 denied, 404 expired
 
 use crate::buttons::{self, Action, Button};
+use crate::games;
 use crate::media::{Media, Playback};
 use crate::pairing::{Pairing, PORT};
 use std::net::{IpAddr, SocketAddr};
@@ -234,6 +238,18 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[
                 Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
             }
         }
+        (Method::Get, "/v1/games") => Reply::json(&games::list()),
+        (Method::Get, p) if p.starts_with("/v1/games/") && p.ends_with("/cover") => {
+            match games::cover(&p["/v1/games/".len()..p.len() - "/cover".len()]) {
+                Some(body) => Reply { status: 200, body, content_type: "image/jpeg".into() },
+                None => Reply::empty(404),
+            }
+        }
+        (Method::Post, p) if p.starts_with("/v1/games/") => match games::find(&p["/v1/games/".len()..]).map(|g| pc.run(&g.launch)) {
+            None => Reply::empty(404),
+            Some(Ok(())) => Reply::empty(204),
+            Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
+        },
         _ => Reply::empty(404),
     }
 }
@@ -436,6 +452,14 @@ mod tests {
         let r = route(&failing, &s, &Method::Post, "/v1/buttons/b1", b"");
         assert_eq!(r.status, 500);
         assert_eq!(r.body, br#"{"error":"no"}"#);
+    }
+
+    #[test]
+    fn unknown_games_are_not_started() {
+        let (pc, s) = (Fake::default(), shared());
+        assert_eq!(route(&pc, &s, &Method::Get, "/v1/games/steam-1/cover", b"").status, 404);
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/games/steam-1", b"").status, 404);
+        assert!(pc.ran.borrow().is_empty());
     }
 
     #[test]
