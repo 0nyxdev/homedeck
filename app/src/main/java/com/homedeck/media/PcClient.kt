@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -111,6 +112,8 @@ internal data class SettingsEdits(
     /** Unsaved volume and sound to test with; null uses the saved ones. */
     val testVolume: Int? = null,
     val testSound: String? = null,
+    /** Play the PC's sound here; see [PcAudio]. */
+    val audio: Boolean = false,
 )
 
 @Serializable
@@ -179,6 +182,10 @@ internal class PcClient(private val pairing: PcPairing) {
         if (source.buffer.size > limit) throw IOException("$what is too large")
         return source.buffer.readByteArray()
     }
+
+    /** The PC's sound as endless PCM. It sends something at least twice a second, so a longer gap means it has gone. */
+    fun audio(): Call = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS).build()
+        .newCall(authorized(pairing.url.resolve("v1/audio")!!).get().build())
 
     suspend fun send(action: PcMediaAction) = withContext(Dispatchers.IO) {
         http.newCall(request(action).post(ByteArray(0).toRequestBody()).build()).execute().use {

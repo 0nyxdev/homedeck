@@ -7,6 +7,7 @@
 //! GET  /v1/buttons/{id}/image    -> the button's picture as PNG (404 if none)
 //! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 {error})
 //! POST /v1/settings              -> Show reports its settings; replies with edits to apply
+//! GET  /v1/audio                 -> what the PC is playing, as endless PCM (404 while turned off)
 //!
 //! Without a token, only for finding and pairing:
 //! GET  /v1/hello                 -> {app, name}: lets the Show find this PC on the network
@@ -34,6 +35,8 @@ pub struct Shared {
     pub pair: Arc<Mutex<Option<PairRequest>>>,
     /// The Buttons tab's "Music card" switch, off.
     pub hide_card: Arc<std::sync::atomic::AtomicBool>,
+    /// The "Play PC sound on the Echo Show" switch.
+    pub audio: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -188,7 +191,10 @@ impl Reply {
 pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[u8]) -> Reply {
     match (method, path) {
         (Method::Post, "/v1/settings") => match serde_json::from_slice(body) {
-            Ok(report) => Reply::json(&shared.settings.lock().unwrap().report(report)),
+            Ok(report) => {
+                let audio = shared.audio.load(std::sync::atomic::Ordering::Relaxed);
+                Reply::json(&crate::show_settings::Edits { audio, ..shared.settings.lock().unwrap().report(report) })
+            }
             Err(_) => Reply::empty(400),
         },
         (Method::Get, "/v1/media") => {
@@ -272,6 +278,14 @@ pub fn spawn(pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
                     *shared.show_ip.lock().unwrap() = Some(addr.ip());
                 }
                 *shared.last_seen.lock().unwrap() = Some(std::time::Instant::now());
+                // Runs as long as the Show listens, so it gets a thread of its own.
+                if request.url() == "/v1/audio" && shared.audio.load(std::sync::atomic::Ordering::Relaxed) {
+                    let (on, token) = (shared.audio.clone(), shared.token.clone());
+                    // Also ends when the token is replaced, or a Show that was unpaired could keep listening.
+                    let on = move || on.load(std::sync::atomic::Ordering::Relaxed) && authorized(header.as_deref(), &token.read().unwrap());
+                    std::thread::spawn(move || crate::audio::stream(request.into_writer(), on));
+                    continue;
+                }
                 let mut body = Vec::new();
                 let _ = std::io::Read::read_to_end(&mut std::io::Read::take(request.as_reader(), 256 * 1024), &mut body);
                 // One request going wrong must not take down the only thread serving the Show.
@@ -333,6 +347,7 @@ mod tests {
             settings: Default::default(),
             pair: Default::default(),
             hide_card: Default::default(),
+            audio: Default::default(),
         }
     }
 
@@ -387,6 +402,10 @@ mod tests {
         assert_eq!(r.status, 200);
         let body = String::from_utf8(r.body).unwrap();
         assert!(body.contains("\"title\":\"Song\"") && !body.contains("hideCard"));
+        let sync = |s: &Shared| String::from_utf8(route(&pc, s, &Method::Post, "/v1/settings", br#"{"fields":[]}"#).body).unwrap();
+        assert!(!sync(&s).contains("audio"), "off unless asked for");
+        s.audio.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(sync(&s).contains("\"audio\":true"));
         s.hide_card.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(String::from_utf8(route(&pc, &s, &Method::Get, "/v1/media", b"").body).unwrap().contains("\"hideCard\":true"));
         assert_eq!(route(&pc, &s, &Method::Get, "/v1/media/art", b"").status, 404);

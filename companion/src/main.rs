@@ -4,6 +4,7 @@
 //! Show's settings. The server runs on its own thread; everything here sets up the window and the tray.
 
 // The background parts: what the Show talks to, and what it can do on this PC.
+mod audio;
 mod buttons;
 mod keys;
 mod media;
@@ -64,6 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings: Default::default(),
         pair: Default::default(),
         hide_card: Arc::new((!prefs::pref("ShowMusicCard", true)).into()),
+        audio: Arc::new(prefs::pref("PlayOnShow", false).into()),
     };
 
     let ui = AppWindow::new()?;
@@ -81,10 +83,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_auto_update_check(prefs::pref("AutoUpdateCheck", true));
     ui.set_tray_glucose(prefs::pref("TrayGlucose", true));
     ui.set_show_music_card(prefs::pref("ShowMusicCard", true));
-    let (weak, hide_card) = (ui.as_weak(), shared.hide_card.clone());
+    ui.set_play_on_show(prefs::pref("PlayOnShow", false));
+    let (weak, hide_card, audio) = (ui.as_weak(), shared.hide_card.clone(), shared.audio.clone());
     ui.on_pref_toggled(move |name, on| {
         if name == "ShowMusicCard" {
             hide_card.store(!on, std::sync::atomic::Ordering::Relaxed);
+        }
+        if name == "PlayOnShow" {
+            audio.store(on, std::sync::atomic::Ordering::Relaxed);
         }
         if prefs::set_pref(&name, on).is_err() {
             if let Some(ui) = weak.upgrade() {

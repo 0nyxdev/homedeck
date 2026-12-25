@@ -17,10 +17,12 @@ import com.homedeck.ui.unitLabel
 import com.homedeck.web.localIpv4
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
@@ -42,6 +44,8 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
             var failures = 0
             var searchGap = PC_SEARCH_MIN_MS
             var nextSearch = 0L
+            val audio = PcAudio(scope, client)
+            currentCoroutineContext().job.invokeOnCompletion { audio.stop() } // unpaired, or paired with another PC
             while (true) {
                 var unreachable = false
                 val reply = try {
@@ -69,6 +73,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 // The companion keeps asking until the status it gets back matches.
                 reply?.mute?.let { if (it != muteButton.value) setMute(it) }
+                reply?.audio?.let { if (it) audio.start() else audio.stop() }
                 // "STOP" ends a held test early; stopTest never touches a real alarm.
                 reply?.testAlarm?.let { name ->
                     if (name == "STOP") AlarmController.stopTest()

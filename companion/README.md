@@ -6,6 +6,7 @@ It also:
 
 - **Echo Show**: pairing, and every HomeDeck setting, editable from the PC. The Show shares its settings every 2 seconds and applies your changes with the same checks as its own settings screen. Logins and tokens are never sent; enter those on the Show.
 - **Buttons**: custom buttons for the Show's PC page (open an app, file or website, run a command, send a shortcut, change the volume, lock or sleep), each with a colour (presets or a colour wheel) and an optional picture, full width or half width. Drag tiles to reorder them. The Show only sees each button's label, colour, picture and a short caption; what it does stays on the PC.
+- **PC sound (experimental, off by default)**: Settings → *Play PC sound on the Echo Show* sends what this PC plays to the Show, over the same pinned, token-protected connection. Expect a short delay and the odd dropout. A glucose alarm stops it at once, and it stays off until the alarm ends. Without a virtual cable it copies the default output. To choose the Show as a speaker in Windows, install a virtual cable yourself, such as [VB-CABLE](https://vb-audio.com/Cable/) (not included), and send sound to it; an output renamed to "Echo Show" works too.
 - **Settings**: start with Windows, and updates. It checks for releases at start and every 6 hours (see Releases; no GitHub login needed), updates itself, and installs the matching HomeDeck on the Show over wireless adb (it refuses while an alarm is showing).
 
 ## Install
@@ -73,7 +74,8 @@ All requests need `Authorization: Bearer <token>`, except the three pairing rout
 | GET | `/v1/hello` | No token: `{app, name}`, how the Show finds the PC |
 | POST | `/v1/pair` | No token: body `{device}`; `{id}`, and the PC shows an Allow prompt (409 while another Show is asking) |
 | GET | `/v1/pair/{id}` | No token: 202 waiting, 200 `{token}` once allowed (handed over once), 403 denied, 404 expired after 2 minutes |
-| POST | `/v1/settings` | Body `{fields, applied, error, status?}` from the Show; replies `{id, edits, mute?}` (id 0: nothing to apply; `mute` until the Show's status matches) |
+| POST | `/v1/settings` | Body `{fields, applied, error, status?}` from the Show; replies `{id, edits, mute?, audio?}` (id 0: nothing to apply; `mute` until the Show's status matches; `audio` while PC sound is turned on) |
+| GET | `/v1/audio` | What the PC is playing, as endless 48 kHz stereo 16-bit little-endian PCM; 404 while turned off |
 
 ## Releases
 

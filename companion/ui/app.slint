@@ -351,6 +351,7 @@ export component AppWindow inherits Window {
     in-out property <bool> auto-update-check: true;
     in-out property <bool> show-music-card: true;
     in-out property <bool> tray-glucose: true;
+    in-out property <bool> play-on-show: false;
     callback pref-toggled(string, bool);
     in property <string> companion-version;
     in property <string> show-version;
@@ -1325,6 +1326,18 @@ export component AppWindow inherits Window {
                                 checked <=> root.tray-glucose;
                                 toggled => { root.pref-toggled("TrayGlucose", self.checked); }
                             }
+                        }
+                    }
+                }
+                Rectangle { height: 14px; }
+                Caption { text: "Experimental"; }
+                Card {
+                    SettingRow {
+                        title: "Play PC sound on the Echo Show";
+                        description: "Still being tested: expect a short delay and the odd dropout. Glucose alarms always stop it. To pick the Show as a speaker in Windows, install a virtual cable such as VB-CABLE; without one, it copies what your speakers play.";
+                        Switch {
+                            checked <=> root.play-on-show;
+                            toggled => { root.pref-toggled("PlayOnShow", self.checked); }
                         }
                     }
                 }

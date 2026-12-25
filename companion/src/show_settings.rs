@@ -133,6 +133,9 @@ pub struct Edits {
     pub test_volume: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_sound: Option<String>,
+    /// The Show should play this PC's sound.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub audio: bool,
 }
 
 #[derive(Default)]
@@ -167,7 +170,7 @@ impl ShowSettings {
         // Time-based, so ids never repeat across restarts; the Show skips ids it has already applied.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         self.next_id = now.max(self.next_id + 1);
-        self.pending = Some(Edits { id: self.next_id, edits, mute: None, test_alarm: None, test_volume: None, test_sound: None });
+        self.pending = Some(Edits { id: self.next_id, edits, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false });
         self.outcome = None;
     }
 
@@ -204,7 +207,7 @@ impl ShowSettings {
             Some(p) => (p.id, p.edits.clone()),
             None => (0, BTreeMap::new()),
         };
-        Edits { id, edits, mute: self.mute, test_alarm: self.test_alarm.take(), test_volume: self.test_volume.take(), test_sound: self.test_sound.take() }
+        Edits { id, edits, mute: self.mute, test_alarm: self.test_alarm.take(), test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false }
     }
 }
 
