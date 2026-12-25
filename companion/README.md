@@ -61,7 +61,7 @@ If the Echo Show is on a separate IoT network, the router must also allow it to 
 
 ## API
 
-All requests need `Authorization: Bearer <token>`, except the three pairing routes marked "No token".
+All requests need `Authorization: Bearer <token>`, except the three pairing routes marked "No token". A 503 means Windows was busy for 3 seconds (a permission prompt on the PC, say) and the request was given up.
 
 | Method | Path | Result |
 |---|---|---|

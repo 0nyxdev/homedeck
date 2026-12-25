@@ -13,7 +13,8 @@ windows = { version = "0.101", features = ["Media_Control", "Foundation", "Stora
 # Windows Update, and no C library that takes CI minutes to build.
 ureq = { version = "3.6", default-features = false, features = ["json", "gzip", "native-tls"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
-tiny_http = { version = "0.12", features = ["ssl-rustls"] }
+# The Show's server (src/http.rs). ring, as rcgen uses, rather than the default aws-lc and its C build.
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 rcgen = "0.14"
 sha2 = "0.11"
 hex = "0.4"

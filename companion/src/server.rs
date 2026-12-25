@@ -19,11 +19,12 @@
 
 use crate::buttons::{self, Action, Button};
 use crate::games;
+use crate::http::{self, Answer, Method, Reply, Request};
 use crate::media::{Media, Playback};
 use crate::pairing::{Pairing, PORT};
-use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex, RwLock};
-use tiny_http::{Header, Method, Response, Server, SslConfig};
+use std::net::{IpAddr, Ipv4Addr, TcpListener};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 /// State the server shares with the window.
 #[derive(Clone)]
@@ -177,12 +178,6 @@ fn shrink_art(bytes: &[u8]) -> Option<Vec<u8>> {
     (jpeg.len() < bytes.len()).then_some(jpeg)
 }
 
-pub struct Reply {
-    pub status: u16,
-    pub body: Vec<u8>,
-    pub content_type: String,
-}
-
 impl Reply {
     fn empty(status: u16) -> Self {
         Reply { status, body: Vec::new(), content_type: "text/plain".into() }
@@ -260,65 +255,73 @@ pub fn authorized(header: Option<&str>, token: &str) -> bool {
     header.is_some_and(|h| constant_time_eq(h.as_bytes(), expected.as_bytes()))
 }
 
+/// How long a request waits for the PC, which can be held up by a Windows permission prompt. Less than the Show's own
+/// 4 s, so it hears that the PC is busy, and nothing still queued runs after the Show called it failed.
+const PC_TIME: Duration = Duration::from_secs(3);
+
+/// An authorised request on its way to the thread that acts on this PC.
+struct Job {
+    request: Request,
+    asked: Instant,
+    reply: mpsc::Sender<Reply>,
+}
+
 /// Listens on every interface, so a new DHCP address doesn't need a restart. Paired routes need the token.
 pub fn spawn(pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
-    let ssl = || SslConfig { certificate: pairing.cert_pem.clone().into_bytes(), private_key: pairing.key_pem.clone().into_bytes() };
     // After a self-update the old process may still hold the port for a moment.
     let mut attempt = 0;
-    let server = loop {
-        match Server::https(SocketAddr::new(std::net::Ipv4Addr::UNSPECIFIED.into(), PORT), ssl()) {
-            Ok(s) => break s,
+    let listener = loop {
+        match TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)) {
+            Ok(l) => break l,
             Err(_) if attempt < 20 => {
                 attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(500));
+                std::thread::sleep(Duration::from_millis(500));
             }
-            Err(e) => return Err(std::io::Error::other(e.to_string())),
+            Err(e) => return Err(e),
         }
     };
+    let (jobs, queue) = mpsc::channel::<Job>();
+    let state = shared.clone();
     std::thread::spawn(move || {
-        // WinRT media objects live on this thread, so the UI thread never blocks on them.
+        // WinRT media objects live on this thread, and what the Show asks for happens in order.
         let pc = Windows::default();
-        for mut request in server.incoming_requests() {
-            let header = request.headers().iter().find(|h| h.field.equiv("Authorization")).map(|h| h.value.as_str().to_string());
-            let from = request.remote_addr().map(|a| a.ip());
-            let pairing = if request.url().starts_with("/v1/hello") || request.url().starts_with("/v1/pair") {
-                let mut body = Vec::new();
-                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(request.as_reader(), 4 * 1024), &mut body);
-                pairing_route(&shared, request.method(), request.url(), &body, from)
-            } else {
-                None
-            };
-            let reply = if let Some(reply) = pairing {
-                reply
-            } else if authorized(header.as_deref(), &shared.token.read().unwrap()) {
-                if let Some(addr) = request.remote_addr() {
-                    *shared.show_ip.lock().unwrap() = Some(addr.ip());
-                }
-                *shared.last_seen.lock().unwrap() = Some(std::time::Instant::now());
-                // Runs as long as the Show listens, so it gets a thread of its own.
-                if request.url() == "/v1/audio" && shared.audio.load(std::sync::atomic::Ordering::Relaxed) {
-                    let (on, token) = (shared.audio.clone(), shared.token.clone());
-                    // Also ends when the token is replaced, or a Show that was unpaired could keep listening.
-                    let on = move || on.load(std::sync::atomic::Ordering::Relaxed) && authorized(header.as_deref(), &token.read().unwrap());
-                    std::thread::spawn(move || crate::audio::stream(request.into_writer(), on));
-                    continue;
-                }
-                let mut body = Vec::new();
-                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(request.as_reader(), 256 * 1024), &mut body);
-                // One request going wrong must not take down the only thread serving the Show.
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| route(&pc, &shared, request.method(), request.url(), &body)))
-                    .unwrap_or_else(|_| Reply::empty(500))
-            } else {
-                Reply::empty(401)
-            };
-            let response = Response::from_data(reply.body)
-                .with_status_code(reply.status)
-                .with_header(Header::from_bytes("Content-Type", reply.content_type.as_bytes()).unwrap())
-                .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap());
-            let _ = request.respond(response);
+        for job in queue {
+            // Nobody waits for it any more: a button pressed back then must not run now.
+            if job.asked.elapsed() > PC_TIME {
+                continue;
+            }
+            let Request { method, path, body, .. } = &job.request;
+            // One request going wrong must not take down the only thread serving the Show.
+            let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| route(&pc, &state, method, path, body)))
+                .unwrap_or_else(|_| Reply::empty(500));
+            let _ = job.reply.send(reply);
         }
     });
-    Ok(())
+    http::serve(listener, &pairing.cert_pem, &pairing.key_pem, Arc::new(move |request| answer(&shared, &jobs, request)))
+}
+
+/// Pairing for anyone; everything else for the paired Show only.
+fn answer(shared: &Shared, jobs: &mpsc::Sender<Job>, request: Request) -> Answer {
+    if let Some(reply) = pairing_route(shared, &request.method, &request.path, &request.body, Some(request.from)) {
+        return Answer::Last(reply);
+    }
+    if !authorized(request.authorization.as_deref(), &shared.token.read().unwrap()) {
+        return Answer::Last(Reply::empty(401));
+    }
+    *shared.show_ip.lock().unwrap() = Some(request.from);
+    *shared.last_seen.lock().unwrap() = Some(Instant::now());
+    // Runs as long as the Show listens, on its connection's own thread.
+    if request.path == "/v1/audio" && shared.audio.load(std::sync::atomic::Ordering::Relaxed) {
+        let (on, token) = (shared.audio.clone(), shared.token.clone());
+        // Also ends when the token is replaced, or a Show that was unpaired could keep listening.
+        let on = move || on.load(std::sync::atomic::Ordering::Relaxed) && authorized(request.authorization.as_deref(), &token.read().unwrap());
+        return Answer::Stream(Box::new(move |out| {
+            let _ = crate::audio::stream(out, on);
+        }));
+    }
+    let (reply, answered) = mpsc::channel();
+    let _ = jobs.send(Job { request, asked: Instant::now(), reply });
+    Answer::Reply(answered.recv_timeout(PC_TIME).unwrap_or_else(|_| Reply::empty(503)))
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -403,6 +406,25 @@ mod tests {
         assert!(s.pair.lock().unwrap().is_some(), "only the right id cancels");
         pairing_route(&s, &Method::Delete, &format!("/v1/pair/{id}"), b"", show).unwrap();
         assert!(s.pair.lock().unwrap().is_none(), "cancelling takes the prompt down");
+    }
+
+    #[test]
+    fn only_the_paired_show_reaches_the_pc() {
+        let (s, (jobs, queue)) = (shared(), mpsc::channel());
+        let from: IpAddr = "192.168.1.5".parse().unwrap();
+        let ask = |path: &str, token: Option<&str>| {
+            answer(&s, &jobs, Request { method: Method::Get, path: path.into(), authorization: token.map(Into::into), body: vec![], from })
+        };
+        assert!(matches!(ask("/v1/media", None), Answer::Last(r) if r.status == 401));
+        assert!(matches!(ask("/v1/audio", Some("Bearer x")), Answer::Last(r) if r.status == 401));
+        assert!(matches!(ask("/v1/hello", None), Answer::Last(r) if r.status == 200));
+        assert!(queue.try_recv().is_err() && s.show_ip.lock().unwrap().is_none(), "nobody else counts as the Show");
+
+        s.audio.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(matches!(ask("/v1/audio", Some("Bearer t")), Answer::Stream(_)));
+        std::thread::spawn(move || queue.recv().map(|job| job.reply.send(Reply::empty(204))));
+        assert!(matches!(ask("/v1/media", Some("Bearer t")), Answer::Reply(r) if r.status == 204));
+        assert_eq!(*s.show_ip.lock().unwrap(), Some(from));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 mod audio;
 mod buttons;
 mod games;
+mod http;
 mod keys;
 mod media;
 mod pairing;
