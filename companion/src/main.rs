@@ -11,6 +11,7 @@ mod media;
 mod pairing;
 mod server;
 mod show_settings;
+mod speaker;
 mod updater;
 
 // The window, one module per tab, and the tray.
@@ -53,6 +54,9 @@ fn color_hex(c: slint::Color) -> String {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(code) = speaker::run_elevated() {
+        std::process::exit(code);
+    }
     updater::cleanup_old();
     // Started at sign-in, the network may not be up yet: carry on, the status timer shows the address once it is.
     let ip = local_ip_address::local_ip().unwrap_or(std::net::Ipv4Addr::LOCALHOST.into());
@@ -111,6 +115,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     buttons_tab::button_editor(&ui, &shared);
     updates_tab::update_controls(&ui, &shared);
     show_tab::show_settings_controls(&ui, &shared);
+
+    let speaker = |busy| if busy { "busy" } else if speaker::added() { "added" } else if speaker::available() { "available" } else { "" };
+    ui.set_speaker(speaker(false).into());
+    let weak = ui.as_weak();
+    ui.on_change_speaker(move |add| {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_speaker(speaker(true).into());
+        }
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            let done = speaker::change(add);
+            on_ui(&weak, move |ui| {
+                ui.set_speaker(speaker(false).into());
+                if let Err(e) = done {
+                    ui.set_toast(e.into());
+                }
+            });
+        });
+    });
 
     let weak = ui.as_weak();
     ui.on_autostart_toggled(move |on| {

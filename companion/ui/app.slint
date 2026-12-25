@@ -352,6 +352,9 @@ export component AppWindow inherits Window {
     in-out property <bool> show-music-card: true;
     in-out property <bool> tray-glucose: true;
     in-out property <bool> play-on-show: false;
+    /// "added", "available", "busy", or "" when this PC doesn't have Steam's speaker driver.
+    in property <string> speaker;
+    callback change-speaker(bool);
     callback pref-toggled(string, bool);
     in property <string> companion-version;
     in property <string> show-version;
@@ -1332,12 +1335,24 @@ export component AppWindow inherits Window {
                 Rectangle { height: 14px; }
                 Caption { text: "Experimental"; }
                 Card {
-                    SettingRow {
-                        title: "Play PC sound on the Echo Show";
-                        description: "Still being tested: expect a short delay and the odd dropout. Glucose alarms always stop it. It copies what your speakers play, unless Windows has an output named Echo Show: then it plays only what you send there.";
-                        Switch {
-                            checked <=> root.play-on-show;
-                            toggled => { root.pref-toggled("PlayOnShow", self.checked); }
+                    VerticalLayout {
+                        SettingRow {
+                            title: "Play PC sound on the Echo Show";
+                            description: "Still being tested: expect a short delay and the odd dropout. Glucose alarms always stop it. " + (root.speaker == "added" ? "Plays only what you send to the Echo Show speaker in Windows." : "Copies what your speakers play.");
+                            Switch {
+                                checked <=> root.play-on-show;
+                                toggled => { root.pref-toggled("PlayOnShow", self.checked); }
+                            }
+                        }
+                        SettingRow {
+                            divider: true;
+                            title: "Echo Show speaker in Windows";
+                            description: root.speaker == "" ? "Needs Steam on this PC: it uses the speaker driver that comes with it." : "Lets you pick the Echo Show in Windows' sound menu, for everything or for one app. Uses the driver that comes with Steam, and leaves Steam's own speaker alone. Windows asks for permission.";
+                            if root.speaker != "": PillButton {
+                                label: root.speaker == "busy" ? "Working…" : root.speaker == "added" ? "Remove" : "Add";
+                                enabled: root.speaker != "busy";
+                                clicked => { root.change-speaker(root.speaker != "added"); }
+                            }
                         }
                     }
                 }
