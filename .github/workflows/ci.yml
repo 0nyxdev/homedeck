@@ -180,7 +180,6 @@ jobs:
     if: needs.plan.outputs.release == 'true' && !cancelled() && !contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     env:
-      RELEASES_TOKEN: ${{ secrets.HOMEDECK_RELEASES_TOKEN }}
       V: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/download-artifact@v8
@@ -194,13 +193,3 @@ jobs:
           gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HomeDeck $V" --generate-notes
-      # The source stays private; the binaries go to a public repo that the companion's updater reads
-      # without a login. Skipped while the HOMEDECK_RELEASES_TOKEN secret (contents: write there) is unset.
-      - name: Mirror to the public releases repo
-        if: env.RELEASES_TOKEN != ''
-        run: |
-          export GH_TOKEN="$RELEASES_TOKEN"
-          gh release view "v$V" --repo MattSG/homedeck-releases > /dev/null 2>&1 ||
-            gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
-              --repo MattSG/homedeck-releases --title "HomeDeck $V" \
-              --notes "Install on a PC: download HomeDeckCompanionSetup-$V.exe and run it. The companion installs HomeDeck on the Echo Show and keeps both up to date."

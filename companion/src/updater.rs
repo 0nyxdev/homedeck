@@ -12,9 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-pub const REPO: &str = "MattSG/homedeck";
-/// Public mirror of REPO's releases: the APK, the companion and its installer, no source.
-pub const RELEASES_REPO: &str = "MattSG/homedeck-releases";
+pub const REPO: &str = "0nyxdev/homedeck";
 pub const VERSION: &str = match option_env!("HOMEDECK_VERSION") {
     Some(v) => v,
     None => "dev",
@@ -115,13 +113,10 @@ pub fn parse_release(json: &serde_json::Value) -> Option<Release> {
 }
 
 pub fn latest() -> Result<Release, String> {
-    let fetch = |repo: &str| -> Result<Release, String> {
-        let json: serde_json::Value = get(&format!("https://api.github.com/repos/{repo}/releases/latest"), "application/vnd.github+json")?
-            .read_json()
-            .map_err(|e| e.to_string())?;
-        parse_release(&json).ok_or_else(|| "The latest release has no version tag.".into())
-    };
-    fetch(RELEASES_REPO).or_else(|_| fetch(REPO))
+    let json: serde_json::Value = get(&format!("https://api.github.com/repos/{REPO}/releases/latest"), "application/vnd.github+json")?
+        .read_json()
+        .map_err(|e| e.to_string())?;
+    parse_release(&json).ok_or_else(|| "The latest release has no version tag.".into())
 }
 
 /// Downloads an asset to `dest`, checking GitHub's SHA-256 when it has one.
