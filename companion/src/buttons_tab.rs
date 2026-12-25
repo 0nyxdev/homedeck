@@ -1,15 +1,48 @@
 //! The Buttons tab: the custom buttons the Show displays, edited and tried here.
 
 use crate::buttons::{self, Action, Button, COLORS};
-use crate::{hex_color, keys, server, AppWindow, ButtonRow};
+use crate::{color_hex, hex_color, keys, on_ui, server, AppWindow, ButtonRow, TileRect};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// A stored button picture for the UI (decoded here: slint is built without image decoders).
 fn picture(hash: Option<&str>) -> Option<slint::Image> {
     let rgba = image::open(buttons::image_path(hash?)?).ok()?.to_rgba8();
     Some(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())))
+}
+
+/// Hue around, saturation outwards; antialiased at the rim.
+fn color_wheel(size: u32) -> slint::Image {
+    let mut pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(size, size);
+    let r = size as f32 / 2.0;
+    for (i, px) in pixels.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = ((i as u32 % size) as f32 + 0.5 - r, (i as u32 / size) as f32 + 0.5 - r);
+        let d = x.hypot(y);
+        let c = slint::Color::from_hsva(y.atan2(x).to_degrees().rem_euclid(360.0), (d / r).min(1.0), 1.0, 1.0);
+        *px = slint::Rgba8Pixel { r: c.red(), g: c.green(), b: c.blue(), a: ((r - d).clamp(0.0, 1.0) * 255.0) as u8 };
+    }
+    slint::Image::from_rgba8(pixels)
+}
+
+/// Asks for a file, then runs `then` with it. Both off the UI thread: Windows can take seconds to open the
+/// picker (network drives, shell extensions) and the window froze meanwhile. The window owns the picker, so
+/// it opens in front and the editor can't change underneath it.
+fn pick_file(ui: &AppWindow, dialog: rfd::FileDialog, then: impl FnOnce(PathBuf) + Send + 'static) {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Ordering::Relaxed) {
+        return; // a second click while the first picker is still opening
+    }
+    let dialog = dialog.set_parent(&ui.window().window_handle());
+    std::thread::spawn(move || {
+        let path = dialog.pick_file();
+        OPEN.store(false, Ordering::Relaxed);
+        if let Some(path) = path {
+            then(path);
+        }
+    });
 }
 
 /// The Buttons tab: list, reorder, add, edit, delete and try. Every change is saved at once
@@ -27,14 +60,43 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     let weak = ui.as_weak();
     ui.on_browse_target(move || {
         let Some(ui) = weak.upgrade() else { return };
-        if let Some(path) = rfd::FileDialog::new().set_title("Choose what the button opens").pick_file() {
-            ui.set_edit_value(path.display().to_string().into());
+        let weak = weak.clone();
+        pick_file(&ui, rfd::FileDialog::new().set_title("Choose what the button opens"), move |path| {
+            on_ui(&weak, move |ui| ui.set_edit_value(path.display().to_string().into()));
+        });
+    });
+
+    ui.set_wheel(color_wheel(320));
+
+    // Tile positions in the preview. `editing` is the tile whose width is `half` for now: -1 the new one, -2 none.
+    let store = shared.buttons.clone();
+    let tiles = Rc::new(move |cols: i32, editing: i32, half: bool| {
+        let mut halves: Vec<bool> = store.read().unwrap().iter().map(|b| b.half).collect();
+        halves.push(false);
+        let at = if editing == -1 { halves.len() - 1 } else { editing as usize };
+        if let Some(h) = halves.get_mut(at) {
+            *h = half;
         }
+        buttons::layout(&halves, cols as usize, if cols == 2 { 580.0 } else { 896.0 })
+    });
+    let t = tiles.clone();
+    ui.on_place(move |i, cols, editing, half, _| {
+        let (x, y, w, h) = t(cols, editing, half).get(i as usize).copied().unwrap_or_default();
+        TileRect { x, y, w, h }
+    });
+    ui.on_slot_at(move |x, y, cols, editing, half| {
+        let tiles = tiles(cols, editing, half);
+        let far = |t: &(f32, f32, f32, f32)| (x - x.clamp(t.0, t.0 + t.2)).hypot(y - y.clamp(t.1, t.1 + t.3));
+        // The last tile is "Add button", not a slot.
+        (0..tiles.len() - 1).min_by(|a, b| far(&tiles[*a]).total_cmp(&far(&tiles[*b]))).unwrap_or(0) as i32
     });
 
     let refresh = {
-        let (rows, store) = (rows.clone(), shared.buttons.clone());
+        let (rows, store, weak) = (rows.clone(), shared.buttons.clone(), ui.as_weak());
         move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_layout_rev(ui.get_layout_rev() + 1);
+            }
             let list = store.read().unwrap();
             rows.set_vec(
                 list.iter()
@@ -46,6 +108,7 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
                         value: b.action.value().into(),
                         picture: picture(b.image.as_deref()).unwrap_or_default(),
                         has_picture: b.image.is_some(),
+                        half: b.half,
                     })
                     .collect::<Vec<_>>(),
             );
@@ -71,7 +134,7 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     };
 
     // The picture being edited, as a stored hash; it only reaches the button on Save.
-    let editing_picture: Rc<RefCell<Option<String>>> = Rc::default();
+    let editing_picture: Arc<Mutex<Option<String>>> = Arc::default();
     let show_picture = |ui: &AppWindow, hash: Option<&str>| {
         ui.set_edit_has_picture(hash.is_some());
         ui.set_edit_picture(picture(hash).unwrap_or_default());
@@ -80,32 +143,42 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     let (weak, pic) = (ui.as_weak(), editing_picture.clone());
     ui.on_choose_picture(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg", "bmp", "ico"]).pick_file() else { return };
-        match buttons::store_image(&path) {
-            Ok(hash) => {
-                show_picture(&ui, Some(&hash));
-                *pic.borrow_mut() = Some(hash);
-            }
-            Err(e) => ui.set_edit_error(e.into()),
-        }
+        let (weak, pic, index) = (weak.clone(), pic.clone(), ui.get_edit_index());
+        let dialog = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg", "bmp", "ico"]);
+        pick_file(&ui, dialog, move |path| {
+            let stored = buttons::store_image(&path);
+            on_ui(&weak, move |ui| {
+                if !ui.get_editing() || ui.get_edit_index() != index {
+                    return; // a big picture takes a moment; the editor has moved on
+                }
+                match stored {
+                    Ok(hash) => {
+                        show_picture(&ui, Some(&hash));
+                        *pic.lock().unwrap() = Some(hash);
+                    }
+                    Err(e) => ui.set_edit_error(e.into()),
+                }
+            });
+        });
     });
     let (weak, pic) = (ui.as_weak(), editing_picture.clone());
     ui.on_clear_picture(move || {
         let Some(ui) = weak.upgrade() else { return };
         show_picture(&ui, None);
-        *pic.borrow_mut() = None;
+        *pic.lock().unwrap() = None;
     });
 
     let (weak, pic) = (ui.as_weak(), editing_picture.clone());
     ui.on_add_button(move || {
         let Some(ui) = weak.upgrade() else { return };
-        *pic.borrow_mut() = None;
+        *pic.lock().unwrap() = None;
         show_picture(&ui, None);
         ui.set_edit_index(-1);
         ui.set_edit_label("".into());
         ui.set_edit_kind(0);
         ui.set_edit_value("".into());
-        ui.set_edit_color(0);
+        ui.set_edit_color(hex_color(COLORS[0]));
+        ui.set_edit_half(false);
         ui.set_edit_error("".into());
         ui.set_confirm_delete(false);
         ui.set_editing(true);
@@ -115,12 +188,13 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     ui.on_edit_button(move |i| {
         let (Some(ui), Some(b)) = (weak.upgrade(), store.read().unwrap().get(i as usize).cloned()) else { return };
         show_picture(&ui, b.image.as_deref());
-        *pic.borrow_mut() = b.image.clone();
+        *pic.lock().unwrap() = b.image.clone();
         ui.set_edit_index(i);
         ui.set_edit_label(b.label.into());
         ui.set_edit_kind(Action::KINDS.iter().position(|(k, _)| *k == b.action.kind()).unwrap_or(0) as i32);
         ui.set_edit_value(b.action.value().into());
-        ui.set_edit_color(COLORS.iter().position(|c| *c == b.color).unwrap_or(0) as i32);
+        ui.set_edit_color(hex_color(&b.color));
+        ui.set_edit_half(b.half);
         ui.set_edit_error("".into());
         ui.set_confirm_delete(false);
         ui.set_editing(true);
@@ -151,7 +225,7 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
         }
         let kind = Action::KINDS.get(ui.get_edit_kind() as usize).map(|(k, _)| *k).unwrap_or("");
         let action = Action::from_editor(kind, &ui.get_edit_value())?;
-        Ok((label, action, COLORS.get(ui.get_edit_color() as usize).unwrap_or(&COLORS[0]).to_string()))
+        Ok((label, action, color_hex(ui.get_edit_color())))
     }
 
     let (weak, c, store, pic) = (ui.as_weak(), change.clone(), shared.buttons.clone(), editing_picture.clone());
@@ -167,7 +241,7 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
                     None
                 }
                 .unwrap_or_else(|| buttons::new_id(&store.read().unwrap()));
-                let button = Button { id, label, color, action, image: pic.borrow().clone() };
+                let button = Button { id, label, color, action, image: pic.lock().unwrap().clone(), half: ui.get_edit_half() };
                 c(&|list| match list.get_mut(index.max(0) as usize) {
                     Some(slot) if index >= 0 => *slot = button.clone(),
                     _ => list.push(button.clone()),

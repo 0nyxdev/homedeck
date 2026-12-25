@@ -51,8 +51,10 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_edit_label("Mute mic".into());
             ui.set_edit_kind(3);
             ui.set_edit_value("ctrl+shift+m".into());
-            ui.set_edit_color(4);
+            ui.set_edit_color(slint::Color::from_rgb_u8(0x40, 0xc8, 0xb0));
+            ui.set_edit_half(true);
         })),
+        ("button-colour", Box::new(|ui: &AppWindow| ui.invoke_show_wheel())),
         ("show-settings", Box::new(|ui: &AppWindow| {
             ui.set_editing(false);
             ui.set_tab(0);

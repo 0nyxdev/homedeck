@@ -123,6 +123,9 @@ pub struct Button {
     /// Content hash of the button's picture in the images folder, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Half as wide on the Show.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half: bool,
 }
 
 /// What the Show receives for each button.
@@ -138,13 +141,40 @@ pub struct PublicButton<'a> {
     /// For toggles such as the microphone: true while it is muted, so the Show can colour the tile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active: Option<bool>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub half: bool,
+}
+
+/// Where each tile sits on the Show, as (x, y, width, height) in its dp: in order, starting a new row when one
+/// doesn't fit. Must match packRows and PcButtonGrid in the Show app.
+pub fn layout(half: &[bool], cols: usize, width: f32) -> Vec<(f32, f32, f32, f32)> {
+    const GAP: f32 = 10.0;
+    const HEIGHT: f32 = 84.0;
+    let units = cols * 2;
+    let narrow = (width - GAP * (units - 1) as f32) / units as f32;
+    let (mut out, mut y, mut i) = (Vec::with_capacity(half.len()), 0.0, 0);
+    while i < half.len() {
+        let (start, mut used) = (i, 0);
+        while i < half.len() && used + if half[i] { 1 } else { 2 } <= units {
+            used += if half[i] { 1 } else { 2 };
+            i += 1;
+        }
+        let mut x = 0.0;
+        for h in &half[start..i] {
+            let w = if *h { narrow } else { narrow * 2.0 + GAP };
+            out.push((x, y, w, HEIGHT));
+            x += w + GAP;
+        }
+        y += HEIGHT + GAP;
+    }
+    out
 }
 
 pub const COLORS: [&str; 6] = ["#3a3a3c", "#0a84ff", "#30d158", "#ff9f0a", "#ff453a", "#bf5af2"];
 
 pub fn defaults() -> Vec<Button> {
     // Volume is built into the Show's PC page, so it isn't a default button. Nothing here needs setting up.
-    let b = |id: &str, label: &str, color: usize, action: Action| Button { id: id.into(), label: label.into(), color: COLORS[color].into(), action, image: None };
+    let b = |id: &str, label: &str, color: usize, action: Action| Button { id: id.into(), label: label.into(), color: COLORS[color].into(), action, image: None, half: false };
     let keys = |k: &str| Action::Hotkey { keys: k.into() };
     vec![
         b("lock", "Lock PC", 1, Action::Lock),
@@ -167,6 +197,7 @@ pub fn public(buttons: &[Button]) -> Vec<PublicButton<'_>> {
             caption: b.action.caption(),
             image: b.image.as_deref(),
             active: if b.action == Action::MicMute { mic } else { None },
+            half: b.half,
         })
         .collect()
 }
@@ -313,6 +344,19 @@ mod tests {
     }
 
     #[test]
+    fn half_width_tiles_share_rows_and_wrap() {
+        // Beside the music card: 580 wide, four half-width tiles across.
+        let t = layout(&[true, true, false, false, true, false], 2, 580.0);
+        assert_eq!(t[0], (0.0, 0.0, 137.5, 84.0));
+        assert_eq!(t[1].0, 147.5);
+        assert_eq!(t[2], (295.0, 0.0, 285.0, 84.0));
+        assert_eq!(t[3], (0.0, 94.0, 285.0, 84.0));
+        assert_eq!(t[4].0, 295.0);
+        assert_eq!(t[5], (0.0, 188.0, 285.0, 84.0)); // one unit was left: next row
+        assert_eq!(layout(&[true; 7], 3, 896.0)[6].0, 0.0);
+    }
+
+    #[test]
     fn editor_round_trips_every_kind() {
         for (kind, _) in Action::KINDS {
             let value = match kind {
@@ -339,7 +383,7 @@ mod tests {
 
     #[test]
     fn show_never_sees_the_action() {
-        let buttons = vec![Button { id: "b1".into(), label: "Secret".into(), color: COLORS[0].into(), action: Action::Command { command: "del important".into() }, image: None }];
+        let buttons = vec![Button { id: "b1".into(), label: "Secret".into(), color: COLORS[0].into(), action: Action::Command { command: "del important".into() }, image: None, half: false }];
         let json = serde_json::to_string(&public(&buttons)).unwrap();
         assert_eq!(json, r##"[{"id":"b1","label":"Secret","color":"#3a3a3c","caption":"Command"}]"##);
         assert!(!json.contains("del important"));

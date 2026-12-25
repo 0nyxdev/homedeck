@@ -28,6 +28,15 @@ export struct ButtonRow {
     value: string,
     picture: image,
     has-picture: bool,
+    half: bool,
+}
+
+// A tile on the Show's screen, in the Show's units.
+export struct TileRect {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
 }
 
 // One raised surface. Used once per row or block, never inside another.
@@ -293,7 +302,14 @@ export component AppWindow inherits Window {
     in-out property <string> edit-label;
     in-out property <int> edit-kind;
     in-out property <string> edit-value;
-    in-out property <int> edit-color;
+    in-out property <color> edit-color;
+    in-out property <bool> edit-half;
+    in property <image> wheel;
+    public function show-wheel() { root.wheel-open = true; }
+    property <bool> wheel-open;
+    in-out property <int> layout-rev;
+    pure callback place(/* index */ int, /* columns */ int, /* edited tile */ int, /* its half width */ bool, /* layout-rev */ int) -> TileRect;
+    pure callback slot-at(/* x */ float, /* y */ float, /* columns */ int, /* edited tile */ int, /* its half width */ bool) -> int;
     in-out property <string> edit-error;
     in property <image> edit-picture;
     in property <bool> edit-has-picture;
@@ -399,6 +415,7 @@ export component AppWindow inherits Window {
     }
     key-pressed(e) => {
         if e.text == Key.Escape {
+            if root.tab == 1 && root.editing && root.wheel-open { root.wheel-open = false; return accept; }
             if root.tab == 1 && root.editing { root.editing = false; return accept; }
             if root.setup && root.known { root.pair-open = false; return accept; }
             if root.search != "" { root.search = ""; root.search-changed(""); return accept; }
@@ -977,25 +994,32 @@ export component AppWindow inherits Window {
                             Text { x: 16px * screen.k; y: 136px * screen.k; text: "What's playing"; font-size: 20px * screen.k; font-weight: 600; color: Theme.text; }
                             Text { x: 16px * screen.k; y: 166px * screen.k; text: "on this PC"; font-size: 15px * screen.k; color: Theme.muted; }
                         }
+                        // Scrolls with the wheel, as the Show does by touch; dragging moves tiles instead.
+                        Flickable {
+                        x: (screen.card ? 348px : 32px) * screen.k;
+                        y: 82px * screen.k;
+                        width: 960px * screen.k - 32px * screen.k - self.x;
+                        height: 364px * screen.k;
+                        interactive: false;
+                        content-width: self.width;
+                        content-height: max(self.height, addtile.y + addtile.height);
                         grid := Rectangle {
-                            x: (screen.card ? 348px : 32px) * screen.k;
-                            y: 82px * screen.k;
-                            width: 960px * screen.k - 32px * screen.k - self.x;
-                            height: 364px * screen.k;
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.content-height;
                             property <int> cols: screen.card ? 2 : 3;
-                            property <length> gap: 10px * screen.k;
-                            property <length> tile-w: (self.width - self.gap * (self.cols - 1)) / self.cols;
-                            property <length> tile-h: 84px * screen.k;
+                            property <int> edited: root.editing ? root.edit-index : -2;
+                            property <length> unit: 1px * screen.k;
                             property <length> r: 16px * screen.k;
                             // The slot a dragged tile would land in.
-                            property <int> drop-to: min(root.buttons.length - 1,
-                                max(0, floor(root.drag-y / (self.tile-h + self.gap))) * self.cols
-                                    + clamp(floor(root.drag-x / (self.tile-w + self.gap)), 0, self.cols - 1));
+                            property <int> drop-to: root.slot-at(root.drag-x / self.unit, root.drag-y / self.unit, self.cols, self.edited, root.edit-half);
+                            property <TileRect> drop: root.place(self.drop-to, self.cols, self.edited, root.edit-half, root.layout-rev);
                             if root.drag-from >= 0: Rectangle {
-                                x: mod(grid.drop-to, grid.cols) * (grid.tile-w + grid.gap);
-                                y: floor(grid.drop-to / grid.cols) * (grid.tile-h + grid.gap);
-                                width: grid.tile-w;
-                                height: grid.tile-h;
+                                x: grid.drop.x * grid.unit;
+                                y: grid.drop.y * grid.unit;
+                                width: grid.drop.w * grid.unit;
+                                height: grid.drop.h * grid.unit;
                                 border-radius: grid.r;
                                 border-width: 2px;
                                 border-color: #ffffff60;
@@ -1003,14 +1027,16 @@ export component AppWindow inherits Window {
                             for b[i] in root.buttons: Rectangle {
                                 // The tile being edited shows the editor's values as you type.
                                 property <bool> live: root.editing && root.edit-index == i;
-                                property <color> tint: self.live ? root.colors[root.edit-color] : b.color;
-                                x: root.drag-from == i ? root.drag-x - tile.pressed-x : mod(i, grid.cols) * (grid.tile-w + grid.gap);
-                                y: root.drag-from == i ? root.drag-y - tile.pressed-y : floor(i / grid.cols) * (grid.tile-h + grid.gap);
+                                property <color> tint: self.live ? root.edit-color : b.color;
+                                property <bool> narrow: self.live ? root.edit-half : b.half;
+                                property <TileRect> at: root.place(i, grid.cols, grid.edited, root.edit-half, root.layout-rev);
+                                x: root.drag-from == i ? root.drag-x - tile.pressed-x : self.at.x * grid.unit;
+                                y: root.drag-from == i ? root.drag-y - tile.pressed-y : self.at.y * grid.unit;
                                 opacity: root.drag-from == i ? 0.85 : 1;
                                 drop-shadow-blur: root.drag-from == i ? 16px : 0;
                                 drop-shadow-color: #000000a0;
-                                width: grid.tile-w;
-                                height: grid.tile-h;
+                                width: self.at.w * grid.unit;
+                                height: self.at.h * grid.unit;
                                 border-radius: grid.r;
                                 background: self.tint.with-alpha(tile.has-hover ? 0.4 : 0.28);
                                 border-width: self.live ? 2px : 1px;
@@ -1041,7 +1067,19 @@ export component AppWindow inherits Window {
                                         if root.dragged { root.dragged = false; } else { root.edit-button(i); }
                                     }
                                 }
-                                HorizontalLayout {
+                                if narrow: VerticalLayout {
+                                    alignment: center;
+                                    padding: 6px * screen.k;
+                                    spacing: 2px * screen.k;
+                                    if live ? root.edit-has-picture : b.has-picture: Image {
+                                        height: 28px * screen.k;
+                                        source: live ? root.edit-picture : b.picture;
+                                        image-fit: contain;
+                                    }
+                                    Text { horizontal-alignment: center; text: !live ? b.label : root.edit-label != "" ? root.edit-label : "Untitled"; font-size: 16px * screen.k; font-weight: 600; color: Theme.text; overflow: elide; }
+                                    Text { horizontal-alignment: center; text: live ? root.captions[root.edit-kind] : b.caption; font-size: 13px * screen.k; color: Theme.muted; overflow: elide; }
+                                }
+                                if !narrow: HorizontalLayout {
                                     padding-left: 12px * screen.k;
                                     padding-right: 10px * screen.k;
                                     spacing: 10px * screen.k;
@@ -1061,15 +1099,16 @@ export component AppWindow inherits Window {
                             }
                             // The add tile, in the next free slot.
                             addtile := Rectangle {
-                                x: mod(root.buttons.length, grid.cols) * (grid.tile-w + grid.gap);
-                                y: floor(root.buttons.length / grid.cols) * (grid.tile-h + grid.gap);
-                                width: grid.tile-w;
-                                height: grid.tile-h;
+                                property <TileRect> at: root.place(root.buttons.length, grid.cols, grid.edited, root.edit-half, root.layout-rev);
+                                x: self.at.x * grid.unit;
+                                y: self.at.y * grid.unit;
+                                width: self.at.w * grid.unit;
+                                height: self.at.h * grid.unit;
                                 property <bool> live: root.editing && root.edit-index < 0;
                                 border-radius: grid.r;
                                 border-width: self.live ? 2px : 1px;
                                 border-color: self.live ? Theme.text : (add.has-hover ? #ffffff40 : #ffffff1f);
-                                background: self.live ? root.colors[root.edit-color].with-alpha(0.28) : (add.has-hover ? #ffffff08 : transparent);
+                                background: self.live ? root.edit-color.with-alpha(0.28) : (add.has-hover ? #ffffff08 : transparent);
                                 add := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => { root.add-button(); }
@@ -1086,6 +1125,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -1164,11 +1204,28 @@ export component AppWindow inherits Window {
                                     height: 22px;
                                     border-radius: 11px;
                                     background: c;
-                                    border-width: root.edit-color == i ? 2px : 1px;
-                                    border-color: root.edit-color == i ? Theme.text : Theme.hairline;
+                                    border-width: root.edit-color == c ? 2px : 1px;
+                                    border-color: root.edit-color == c ? Theme.text : Theme.hairline;
                                     TouchArea {
                                         mouse-cursor: pointer;
-                                        clicked => { root.edit-color = i; }
+                                        clicked => { root.edit-color = c; }
+                                    }
+                                }
+                                // Any other colour, from the wheel.
+                                Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    Image { width: 100%; height: 100%; source: root.wheel; }
+                                    Rectangle {
+                                        border-radius: 11px;
+                                        border-width: root.wheel-open ? 2px : 0px;
+                                        border-color: Theme.text;
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        accessible-role: button;
+                                        accessible-label: "More colours";
+                                        clicked => { root.wheel-open = !root.wheel-open; }
                                     }
                                 }
                             }
@@ -1188,6 +1245,11 @@ export component AppWindow inherits Window {
                                 }
                                 PillButton { label: root.edit-has-picture ? "Change picture" : "Add picture"; clicked => { root.choose-picture(); } }
                                 if root.edit-has-picture: PillButton { label: "Remove"; clicked => { root.clear-picture(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { horizontal-stretch: 1; vertical-alignment: center; text: "Half width"; font-size: 12px; color: Theme.text; }
+                                Switch { checked <=> root.edit-half; }
                             }
                             Rectangle { height: 4px; }
                             HorizontalLayout {
@@ -1278,8 +1340,8 @@ export component AppWindow inherits Window {
                         }
                         SettingRow {
                             divider: true;
-                            title: "Check for updates automatically";
-                            description: root.auto-update-check ? "Asks GitHub for new releases at start and every 6 hours. Sends nothing about you." : "Only checks when you press Check now.";
+                            title: "Update automatically";
+                            description: root.auto-update-check ? "Checks GitHub every 6 hours and updates this app while its window is closed. The Echo Show still asks first." : "Only checks when you press Check now.";
                             Switch {
                                 checked <=> root.auto-update-check;
                                 toggled => { root.pref-toggled("AutoUpdateCheck", self.checked); }
@@ -1355,6 +1417,82 @@ export component AppWindow inherits Window {
                     spacing: 10px;
                     PillButton { label: "Don't allow"; clicked => { root.pair-answer(false); } }
                     PillButton { label: "Allow"; primary: true; clicked => { root.pair-answer(true); } }
+                }
+            }
+        }
+    }
+
+    // Colour wheel for the button being edited, over the preview so its tile shows the colour as you drag.
+    if root.wheel-open && root.editing && root.tab == 1: Rectangle {
+        TouchArea { clicked => { root.wheel-open = false; } }
+        wheel-card := Rectangle {
+            property <{hue: float, saturation: float, value: float, alpha: float}> tone: root.edit-color.to-hsv();
+            x: parent.width - self.width - 34px;
+            y: parent.height - self.height - 250px;
+            width: 200px;
+            height: 236px;
+            border-radius: 14px;
+            background: #2c2c2e;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
+            TouchArea { }
+            disc := Rectangle {
+                x: 20px;
+                y: 16px;
+                width: 160px;
+                height: 160px;
+                Image { width: 100%; height: 100%; source: root.wheel; }
+                Rectangle {
+                    x: parent.width / 2 + cos(wheel-card.tone.hue * 1deg) * wheel-card.tone.saturation * parent.width / 2 - self.width / 2;
+                    y: parent.height / 2 + sin(wheel-card.tone.hue * 1deg) * wheel-card.tone.saturation * parent.height / 2 - self.height / 2;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: root.edit-color;
+                    border-width: 2px;
+                    border-color: white;
+                    drop-shadow-blur: 4px;
+                    drop-shadow-color: #000000a0;
+                }
+                wheel-touch := TouchArea {
+                    accessible-role: slider;
+                    accessible-label: "Hue and saturation";
+                    function pick() {
+                        root.edit-color = hsv(mod(atan2((self.mouse-y - self.height / 2) / 1px, (self.mouse-x - self.width / 2) / 1px) / 1deg + 360, 360),
+                            min(1, sqrt(pow((self.mouse-x - self.width / 2) / 1px, 2) + pow((self.mouse-y - self.height / 2) / 1px, 2)) / (self.width / 2px)),
+                            max(0.2, root.edit-color.to-hsv().value));
+                    }
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { self.pick(); } }
+                    moved => { self.pick(); }
+                }
+            }
+            // Brightness. Stops short of black, where the hue would be lost.
+            Rectangle {
+                x: 20px;
+                y: 194px;
+                width: 160px;
+                height: 22px;
+                border-radius: 11px;
+                background: @linear-gradient(90deg, hsv(wheel-card.tone.hue, wheel-card.tone.saturation, 0.2) 0%, hsv(wheel-card.tone.hue, wheel-card.tone.saturation, 1) 100%);
+                Rectangle {
+                    x: clamp((wheel-card.tone.value - 0.2) / 0.8, 0, 1) * (parent.width - self.width);
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: root.edit-color;
+                    border-width: 2px;
+                    border-color: white;
+                }
+                TouchArea {
+                    accessible-role: slider;
+                    accessible-label: "Brightness";
+                    function pick() {
+                        root.edit-color = hsv(root.edit-color.to-hsv().hue, root.edit-color.to-hsv().saturation, 0.2 + 0.8 * clamp((self.mouse-x - 11px) / (self.width - 22px), 0, 1));
+                    }
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { self.pick(); } }
+                    moved => { self.pick(); }
                 }
             }
         }

@@ -68,6 +68,8 @@ internal data class PcButton(
     val image: String? = null,
     /** For toggles such as the PC microphone: true while it is muted. Null for ordinary buttons. */
     val active: Boolean? = null,
+    /** Half as wide as the others. */
+    val half: Boolean = false,
 )
 
 /** What the Show is doing, for the companion's status card and tray icon. */

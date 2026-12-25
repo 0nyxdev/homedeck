@@ -412,7 +412,7 @@ mod tests {
         assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/volume-up", b"").status, 204);
         assert_eq!(route(&pc, &s, &Method::Post, "/v1/media/mute", b"").status, 204);
         assert_eq!(*pc.ran.borrow(), vec!["lock", "volume_up", "mute"]);
-        s.buttons.write().unwrap().push(Button { id: "b1".into(), label: "x".into(), color: "#000000".into(), action: Action::Lock, image: None });
+        s.buttons.write().unwrap().push(Button { id: "b1".into(), label: "x".into(), color: "#000000".into(), action: Action::Lock, image: None, half: false });
         let failing = Fake { fail: true, ..Default::default() };
         let r = route(&failing, &s, &Method::Post, "/v1/buttons/b1", b"");
         assert_eq!(r.status, 500);

@@ -44,6 +44,7 @@ class PcScreenTest {
         val next = AtomicInteger()
         val previous = AtomicInteger()
         val rejectNext = AtomicBoolean(false)
+        val slowToggle = AtomicBoolean(false)
         val pressed = AtomicInteger()
         val volumeUps = AtomicInteger()
 
@@ -75,12 +76,15 @@ class PcScreenTest {
                         }
                         if (request.method == "GET" && request.path == "/v1/buttons") {
                             return MockResponse().setBody(
-                                """[{"id":"mute","label":"Mic off","color":"#0a84ff","caption":"Shortcut"},{"id":"broken","label":"Broken","color":"bad","caption":"Command"}]""",
+                                """[{"id":"mute","label":"Mic off","color":"#0a84ff","caption":"Shortcut","half":true},{"id":"broken","label":"Broken","color":"bad","caption":"Command"}]""",
                             )
                         }
                         if (request.method != "POST") return MockResponse().setResponseCode(404)
                         when (request.path) {
-                            "/v1/media/toggle" -> playing.set(!playing.get())
+                            "/v1/media/toggle" -> {
+                                if (slowToggle.get()) SystemClock.sleep(2_500)
+                                playing.set(!playing.get())
+                            }
                             "/v1/media/next" -> {
                                 if (rejectNext.get()) return MockResponse().setResponseCode(409)
                                 next.incrementAndGet()
@@ -125,8 +129,16 @@ class PcScreenTest {
                     expect("First demo track")
                     tapClockControl("Pause")
                     assertTrue(device.wait(Until.hasObject(By.desc("Play")), 8_000))
+                    SystemClock.sleep(1_000)
+                    // While the PC is still answering, the controls must not flicker to disabled.
+                    slowToggle.set(true)
                     tapClockControl("Play")
-                    assertTrue(device.wait(Until.hasObject(By.desc("Pause")), 8_000))
+                    assertTrue(device.wait(Until.hasObject(By.desc("Pause")), 1_500))
+                    assertTrue("The PC answered too soon for this check", !playing.get())
+                    for (label in listOf("Previous", "Pause", "Next")) assertTrue("$label went disabled", device.findObject(By.desc(label)).isEnabled)
+                    val answered = SystemClock.uptimeMillis() + 5_000
+                    while (!playing.get() && SystemClock.uptimeMillis() < answered) SystemClock.sleep(50)
+                    slowToggle.set(false)
                     assertEquals(2, next.get())
                     assertEquals(2, previous.get())
 
@@ -134,6 +146,10 @@ class PcScreenTest {
                     tap("First demo track")
                     expect("Mic off")
                     expect("First demo track")
+                    val half = device.findObject(By.text("Mic off")).parent.visibleBounds
+                    val full = device.findObject(By.text("Broken")).parent.visibleBounds
+                    assertEquals("Same height", full.height(), half.height())
+                    assertTrue("Half as wide: $half vs $full", half.width() < full.width() / 2 && half.width() > full.width() * 2 / 5)
                     tap("Mic off")
                     val until = SystemClock.uptimeMillis() + 5_000
                     while (pressed.get() < 1 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50)

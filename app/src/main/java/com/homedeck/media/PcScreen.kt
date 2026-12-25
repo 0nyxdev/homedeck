@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,9 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -322,18 +324,18 @@ internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
     }
 }
 
-/** Previous, play/pause and next for [playback]. */
+/** Previous, play/pause and next for [playback]. Not greyed while a press is sent: that flickered; [PcMediaState.send] drops repeats. */
 @Composable
 private fun Transport(state: PcMediaState, playback: PcPlayback) {
     val scope = rememberCoroutineScope()
-    ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious && !state.busy) {
+    ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious) {
         scope.launch { state.send(PcMediaAction.Previous) }
     }
     ClockTransportButton(if (playback.playing) "Pause" else "Play", PcMediaAction.Toggle,
-        playback.canToggle && !state.busy, pausedGlyph = playback.playing) {
+        playback.canToggle, pausedGlyph = playback.playing) {
         scope.launch { state.send(PcMediaAction.Toggle) }
     }
-    ClockTransportButton("Next", PcMediaAction.Next, playback.canNext && !state.busy) {
+    ClockTransportButton("Next", PcMediaAction.Next, playback.canNext) {
         scope.launch { state.send(PcMediaAction.Next) }
     }
 }
@@ -557,51 +559,92 @@ private fun NowPlaying(state: PcMediaState, modifier: Modifier) {
     }
 }
 
+/** Indices of tiles by row, in order; a half-width tile takes one of [units], others two. Matches `layout` in the companion's preview. */
+internal fun packRows(half: List<Boolean>, units: Int): List<List<Int>> {
+    val rows = mutableListOf<MutableList<Int>>()
+    var used = units
+    half.forEachIndexed { i, h ->
+        val width = if (h) 1 else 2
+        if (used + width > units) {
+            rows += mutableListOf<Int>()
+            used = 0
+        }
+        rows.last() += i
+        used += width
+    }
+    return rows
+}
+
 @Composable
 private fun PcButtonGrid(state: PcMediaState, columns: Int, modifier: Modifier) {
     val p = LocalPalette.current
-    val scope = rememberCoroutineScope()
+    val gap = 10.dp
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(state.buttons, key = { it.id }) { button ->
-                // A muted microphone is red whatever colour the button was given.
-                val tint = if (button.active == true) p.alarm else runCatching { Color(button.color.toColorInt()) }
-                    .getOrDefault(p.text.copy(alpha = .12f))
-                val shape = RoundedCornerShape(16.dp)
-                Row(
-                    Modifier.heightIn(min = 84.dp).clip(shape)
-                        .background(tint.copy(alpha = if (state.pressing == button.id) .55f else .28f))
-                        .border(1.dp, tint.copy(alpha = .6f), shape)
-                        .clickable(enabled = state.pressing == null, role = Role.Button,
-                            onClick = { scope.launch { state.press(button) } })
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    button.image?.let { state.pictures[it] }?.let {
-                        Image(it, contentDescription = null, contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
-                    }
-                    Column {
-                        Text(button.label, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        // Feedback in place of the caption: running, then a tick once the PC confirms.
-                        val (caption, colour) = when (button.id) {
-                            state.pressing -> "Running…" to p.text
-                            state.done -> "Done ✓" to p.ok
-                            else -> when (button.active) {
-                                true -> "Muted" to p.text
-                                false -> "Live" to p.muted
-                                null -> button.caption to p.muted
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val narrow = (maxWidth - gap * (columns * 2 - 1)) / (columns * 2)
+            val buttons = state.buttons
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                items(packRows(buttons.map { it.half }, columns * 2)) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        for (i in row) {
+                            val button = buttons[i]
+                            key(button.id) {
+                                PcButtonTile(state, button, Modifier.width(if (button.half) narrow else narrow * 2 + gap).heightIn(min = 84.dp))
                             }
                         }
-                        if (caption.isNotBlank()) Text(caption, color = colour, fontSize = 13.sp, maxLines = 1)
                     }
                 }
             }
         }
         state.buttonError?.let { Text(it, color = p.chartHigh, fontSize = 15.sp) }
+    }
+}
+
+@Composable
+private fun PcButtonTile(state: PcMediaState, button: PcButton, modifier: Modifier) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    // A muted microphone is red whatever colour the button was given.
+    val tint = if (button.active == true) p.alarm else runCatching { Color(button.color.toColorInt()) }
+        .getOrDefault(p.text.copy(alpha = .12f))
+    val shape = RoundedCornerShape(16.dp)
+    val tile = modifier.clip(shape)
+        .background(tint.copy(alpha = if (state.pressing == button.id) .55f else .28f))
+        .border(1.dp, tint.copy(alpha = .6f), shape)
+        .clickable(enabled = state.pressing == null, role = Role.Button, onClick = { scope.launch { state.press(button) } })
+    val picture = button.image?.let { state.pictures[it] }
+    // Feedback in place of the caption: running, then a tick once the PC confirms.
+    val (caption, colour) = when (button.id) {
+        state.pressing -> "Running…" to p.text
+        state.done -> "Done ✓" to p.ok
+        else -> when (button.active) {
+            true -> "Muted" to p.text
+            false -> "Live" to p.muted
+            null -> button.caption to p.muted
+        }
+    }
+    if (button.half) {
+        Column(tile.padding(horizontal = 8.dp, vertical = 6.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            picture?.let {
+                Image(it, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)))
+            }
+            Text(button.label, color = p.text, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center, maxLines = if (picture == null) 2 else 1, overflow = TextOverflow.Ellipsis)
+            if (caption.isNotBlank()) Text(caption, color = colour, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1)
+        }
+    } else {
+        Row(tile.padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            picture?.let {
+                Image(it, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+            }
+            Column {
+                Text(button.label, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (caption.isNotBlank()) Text(caption, color = colour, fontSize = 13.sp, maxLines = 1)
+            }
+        }
     }
 }
 

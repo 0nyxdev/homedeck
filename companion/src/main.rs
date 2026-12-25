@@ -47,6 +47,10 @@ fn hex_color(hex: &str) -> slint::Color {
     slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+fn color_hex(c: slint::Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     updater::cleanup_old();
     // Started at sign-in, the network may not be up yet: carry on, the status timer shows the address once it is.
