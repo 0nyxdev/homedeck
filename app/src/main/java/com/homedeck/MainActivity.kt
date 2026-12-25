@@ -8,9 +8,15 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +57,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -111,6 +119,10 @@ private const val PAGE_CLOCK = 1
 private const val PAGE_GLUCOSE = 2
 private const val PAGE_QUICK = 3
 private const val PAGE_COUNT = 4
+
+/** Easter egg: seven quick taps on the clock, or the page dots last, first, last, first. */
+private const val CLOCK_TAP = -1
+private val PONGUS_COMBOS = listOf(List(7) { CLOCK_TAP }, listOf(PAGE_QUICK, PAGE_PC, PAGE_QUICK, PAGE_PC))
 internal const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
@@ -444,6 +456,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     )
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var pongus by remember { mutableStateOf(false) }
+    val recentTaps = remember { mutableListOf<Pair<Int, Long>>() }
     val pcPairing by app.settingsRepo.pcPairing.collectAsState(initial = null)
     // Page reads stay out of this scope (derived state, snapshot flows, PageDots): recomposing here
     // recomposes every page, which costs a dropped frame mid-swipe on the Show.
@@ -464,6 +478,16 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         onDispose { MainActivity.pcVolume = null }
     }
 
+    fun secretTap(tap: Int) {
+        val now = SystemClock.elapsedRealtime()
+        recentTaps.removeAll { now - it.second > 4_000 }
+        recentTaps += tap to now
+        if (PONGUS_COMBOS.any { combo -> recentTaps.map { it.first }.takeLast(combo.size) == combo }) {
+            recentTaps.clear()
+            pongus = true
+        }
+    }
+
     fun goTo(page: Int) {
         scope.launch { pagerState.animateScrollToPage(page) }
     }
@@ -474,6 +498,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     LaunchedEffect(Unit) {
         MainActivity.homeEvents.collect {
             settingsOpen = false
+            pongus = false
             pagerState.animateScrollToPage(PAGE_CLOCK)
         }
     }
@@ -491,6 +516,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // Back closes settings, then returns to the clock page. It never exits the launcher.
     BackHandler {
         when {
+            pongus -> pongus = false
             settingsOpen -> settingsOpen = false
             pagerState.currentPage != PAGE_CLOCK -> goTo(PAGE_CLOCK)
         }
@@ -509,6 +535,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         glucose = glucose,
                         onGlucoseTap = { goTo(PAGE_GLUCOSE) },
                         onLongPress = { settingsOpen = true },
+                        onTap = { secretTap(CLOCK_TAP) },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         weather = app.weather.collectAsState().value,
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
@@ -529,7 +556,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
 
         // Page indicators, tap to navigate.
-        if (settings.showPageIndicators) PageDots(pagerState, Modifier.align(Alignment.BottomCenter), ::goTo)
+        if (settings.showPageIndicators) PageDots(pagerState, Modifier.align(Alignment.BottomCenter)) { goTo(it); secretTap(it) }
 
         // Muting has its own label in the same corner; with alarms off the phone makes no difference.
         val muted by app.muteButton.collectAsState()
@@ -540,6 +567,52 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         if (settingsOpen) {
             SettingsOverlay(app, settings, glucose, pcPairing, onClose = { settingsOpen = false })
         }
+
+        if (pongus) Pongus(onClose = { pongus = false })
+    }
+}
+
+/** Grows from the middle of the screen; a swipe any way throws it off. Leaves by itself so it can't hide the clock all night. */
+@Composable
+private fun Pongus(onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val grow = remember { Animatable(0f) }
+    val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 120f)) }
+    LaunchedEffect(Unit) {
+        delay(30_000)
+        onClose()
+    }
+    Box(
+        Modifier.fillMaxSize()
+            .drawBehind { drawRect(Color.White, alpha = (grow.value - drag.value.getDistance() / size.width).coerceIn(0f, 1f)) }
+            .pointerInput(Unit) {
+                fun release() {
+                    scope.launch {
+                        val d = drag.value
+                        if (d.getDistance() > 48.dp.toPx()) {
+                            drag.animateTo(d / d.getDistance() * size.width.toFloat(), tween(250))
+                            onClose()
+                        } else {
+                            drag.animateTo(Offset.Zero)
+                        }
+                    }
+                }
+                detectDragGestures(onDragEnd = ::release, onDragCancel = ::release) { change, by ->
+                    change.consume()
+                    scope.launch { drag.snapTo(drag.value + by) }
+                }
+            },
+    ) {
+        Image(
+            painterResource(R.drawable.pongus), "Pongus",
+            Modifier.fillMaxSize().padding(32.dp).graphicsLayer {
+                scaleX = grow.value
+                scaleY = grow.value
+                translationX = drag.value.x
+                translationY = drag.value.y
+            },
+        )
     }
 }
 

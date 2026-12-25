@@ -2,6 +2,8 @@ package com.homedeck
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -14,6 +16,8 @@ import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -65,5 +69,23 @@ class MainPagerTest {
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-clock") }
         rule.onRoot().performTouchInput { swipeRight() }
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-pc") }
+    }
+
+    @Test
+    fun sevenClockTapsShowPongusUntilSwiped() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitUntil(timeoutMillis = 5_000) { shown("panel-clock") }
+        val pongus = { rule.onAllNodesWithContentDescription("Pongus").fetchSemanticsNodes().isNotEmpty() }
+
+        rule.onNodeWithTag("panel-clock").performTouchInput { repeat(6) { click(); advanceEventTime(100) } }
+        rule.waitForIdle()
+        assertFalse(pongus())
+        rule.onNodeWithTag("panel-clock").performTouchInput { click() }
+        rule.waitUntil(timeoutMillis = 5_000) { pongus() }
+
+        rule.onRoot().performTouchInput { swipeLeft() }
+        rule.waitUntil(timeoutMillis = 5_000) { !pongus() }
+        // The swipe went to Pongus, not the pages behind.
+        assertTrue(shown("panel-clock"))
     }
 }

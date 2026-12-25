@@ -52,6 +52,7 @@ fun ClockPanel(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
     monitoringIssue: MonitoringIssue? = null,
+    onTap: () -> Unit = {},
     mediaControls: (@Composable () -> Unit)? = null,
     /** "12° Cloudy" from Home Assistant, shown after the date. */
     weather: String? = null,
@@ -69,7 +70,7 @@ fun ClockPanel(
         modifier = modifier
             .fillMaxSize()
             .background(p.background)
-            .combinedClickable(onClick = {}, onLongClick = onLongPress),
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress),
     ) {
         ClockBackdrop(settings.clockBackdrop, settings.animationsEnabled, Modifier.matchParentSize())
         val mediaHeight = 64.dp
