@@ -211,11 +211,14 @@ class FittedAxisTest {
 class TimeInRangeTest {
     @org.junit.Test
     fun splitsReadingsByTargetRange() {
-        val t = timeInRange(listOf(60.0, 100.0, 150.0, 200.0))!!
-        org.junit.Assert.assertEquals(0.25f, t.below, 1e-6f)
-        org.junit.Assert.assertEquals(0.5f, t.inRange, 1e-6f)
-        org.junit.Assert.assertEquals(0.25f, t.above, 1e-6f)
-        org.junit.Assert.assertNull(timeInRange(emptyList()))
+        fun at(minute: Int, mgdl: Double) = com.homedeck.glucose.GlucoseEntity(minute * 60_000L, mgdl, null)
+        // An hour in range as 5 points, then 20 minutes low as 21: a quarter of the time, not four fifths of the points.
+        val points = (0..60 step 15).map { at(it, 100.0) } + (61..80).map { at(it, 60.0) }
+        val t = timeInRange(points, 70.0, 180.0)!!
+        org.junit.Assert.assertEquals(0.25f, t.below, 0.01f)
+        org.junit.Assert.assertEquals(0.75f, t.inRange, 0.01f)
+        org.junit.Assert.assertEquals(0f, t.above, 1e-6f)
+        org.junit.Assert.assertNull(timeInRange(emptyList(), 70.0, 180.0))
     }
 }
 
@@ -227,5 +230,43 @@ class DownsampleTest {
         org.junit.Assert.assertEquals(5, d.size)
         d.forEach { org.junit.Assert.assertEquals(101.0, it.mgdl, 1e-9) }
         org.junit.Assert.assertSame(run, downsample(run, 20))
+    }
+}
+
+class ChartReadingsTest {
+    private val min = 60_000L
+    private fun live(m: Int, mgdl: Double) = com.homedeck.glucose.GlucoseEntity(m * min, mgdl, null, receivedAt = m * min + 30_000)
+    private fun history(m: Int, mgdl: Double) = com.homedeck.glucose.GlucoseEntity(m * min + 1_000, mgdl, null, receivedAt = (m + 20) * min)
+    private fun truth(m: Int) = 120.0 + m / 2.0
+    private fun jitter(m: Int) = if (m % 2 == 0) 12.0 else -12.0
+    private fun roughness(p: List<com.homedeck.glucose.GlucoseEntity>) =
+        p.maxOf { kotlin.math.abs(it.mgdl - (120.0 + it.timestamp / min / 2.0)) }
+
+    @org.junit.Test
+    fun drawsHistoryThenASmoothedTailEndingOnTheLatest() {
+        val raw = (0..70).map { live(it, truth(it) + jitter(it)) }
+        val drawn = chartReadings(raw + (0..45 step 15).map { history(it, truth(it)) })
+        // Where history exists it is all that is drawn.
+        org.junit.Assert.assertEquals(listOf(0, 15, 30, 45).map { it * min + 1_000 }, drawn.filter { it.timestamp in 1L..46 * min }.map { it.timestamp }.take(4))
+        // The tail is smoothed, apart from its last couple of minutes, which close on the exact latest value.
+        val tail = drawn.filter { it.timestamp > 46 * min }
+        org.junit.Assert.assertTrue(roughness(tail.filter { it.timestamp <= 66 * min }) < 3.0)
+        org.junit.Assert.assertEquals(raw.last(), drawn.last())
+        org.junit.Assert.assertEquals(drawn.map { it.timestamp }.distinct().sorted(), drawn.map { it.timestamp })
+    }
+
+    @org.junit.Test
+    fun liveFillsGapsInHistoryAndHistoryAloneIsUntouched() {
+        val old = listOf(history(0, 100.0), history(15, 110.0), history(90, 120.0))
+        org.junit.Assert.assertEquals(old, chartReadings(old))
+        val drawn = chartReadings(old + (40..60).map { live(it, 115.0) } + live(95, 121.0))
+        org.junit.Assert.assertEquals(21, drawn.count { it.timestamp in 40 * min..60 * min })
+        org.junit.Assert.assertTrue(chartReadings(emptyList()).isEmpty())
+    }
+
+    @org.junit.Test
+    fun theRateIgnoresHistoryBesideLive() {
+        val raw = (0..14).map { live(it, 100.0 + 2 * it) }
+        org.junit.Assert.assertEquals(2.0, ratePerMinute(raw + history(5, 150.0), 15 * min, 130.0)!!, 1e-9)
     }
 }

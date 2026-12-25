@@ -8,6 +8,7 @@ import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.ImportedConfig
 import com.homedeck.settings.Settings
 import com.homedeck.settings.validationError
+import com.homedeck.ui.glucose.chartReadings
 import com.homedeck.ui.glucose.ratePerMinute
 
 /**
@@ -83,7 +84,7 @@ class WebApi(private val deps: WebDeps, private val limiter: FailureLimiter = Fa
 
     private suspend fun history(hours: Int): Response {
         val h = hours.coerceIn(1, 24)
-        val points = deps.history(deps.now() - h * 3_600_000L).sortedBy { it.timestamp }
+        val points = chartReadings(deps.history(deps.now() - h * 3_600_000L))
         val json = points.joinToString(",", "[", "]") { "[${it.timestamp},${it.mgdl}]" }
         return Response.json(200, json)
     }

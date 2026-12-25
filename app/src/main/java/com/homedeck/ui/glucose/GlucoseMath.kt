@@ -17,11 +17,56 @@ import kotlin.math.sqrt
 const val CHART_GAP_MS = 20 * 60_000L
 
 private const val MIN_MS = 60_000L
+private const val LIVE_DELAY_MS = 2 * MIN_MS
+private const val BESIDE_MS = 30_000L
+private const val SMOOTH_MS = 5 * MIN_MS
 private const val PAD_FRACTION = 0.12
 
 /** Sorts by time and drops duplicate timestamps (first one wins). Handles out-of-order input. */
 fun sortedUnique(readings: List<GlucoseEntity>): List<GlucoseEntity> =
     readings.sortedBy { it.timestamp }.distinctBy { it.timestamp }
+
+/**
+ * LibreLinkUp sends each moment twice: a live reading within about a minute, unsmoothed, and a smoothed history point
+ * 15 or more minutes later. The two can differ by over 0.5 mmol/L, so a line or slope through both zigzags.
+ */
+private fun isLive(r: GlucoseEntity): Boolean = r.receivedAt == null || r.receivedAt - r.timestamp <= LIVE_DELAY_MS
+
+/** Live readings, plus history only where no live reading covers it: for the rate, which must not lag. */
+internal fun liveReadings(points: List<GlucoseEntity>): List<GlucoseEntity> {
+    val live = points.filter(::isLive)
+    return points.filter { p -> isLive(p) || live.none { abs(it.timestamp - p.timestamp) < BESIDE_MS } }
+}
+
+/**
+ * What the chart draws, like the Libre app: smoothed history wherever there is any, then the live readings since,
+ * averaged over a few minutes. The newest reading keeps its exact value, so the line ends on the number shown.
+ * Display only: alarms, the value and the arrow use live readings.
+ */
+fun chartReadings(points: List<GlucoseEntity>): List<GlucoseEntity> {
+    val sorted = sortedUnique(points)
+    val (live, history) = sorted.partition(::isLive)
+    if (live.isEmpty()) return history
+    val covered = { t: Long ->
+        val next = history.firstOrNull { it.timestamp >= t }
+        val before = history.lastOrNull { it.timestamp <= t }
+        next != null && (before == null && next.timestamp - t <= CHART_GAP_MS || before != null && next.timestamp - before.timestamp <= CHART_GAP_MS)
+    }
+    val newest = live.last().timestamp
+    val oldest = live.first().timestamp
+    val smoothed = live.filterNot { covered(it.timestamp) }.map { r ->
+        // Symmetric, so a slope is not shifted in time; it narrows to nothing at either end.
+        val reach = minOf(SMOOTH_MS, newest - r.timestamp, maxOf(r.timestamp - oldest, MIN_MS))
+        var sum = 0.0
+        var weights = 0.0
+        for (n in live) {
+            val w = 1.0 - abs(n.timestamp - r.timestamp) / (reach + MIN_MS).toDouble()
+            if (w > 0) { sum += w * n.mgdl; weights += w }
+        }
+        if (r.timestamp == newest) r else r.copy(mgdl = sum / weights)
+    }
+    return sortedUnique(history + smoothed)
+}
 
 /** Splits time-sorted, unique readings into runs with no gap longer than [gapMs]. */
 fun splitAtGaps(points: List<GlucoseEntity>, gapMs: Long = CHART_GAP_MS): List<List<GlucoseEntity>> {
@@ -201,7 +246,7 @@ class ChartMap(
  * reads. Null with fewer than five readings or under five minutes of history.
  */
 fun ratePerMinute(points: List<GlucoseEntity>, at: Long, mgdl: Double): Double? {
-    val window = points.filter { it.timestamp in at - 15 * 60_000L until at }
+    val window = liveReadings(points.filter { it.timestamp in at - 15 * 60_000L until at })
         .map { it.timestamp to it.mgdl } + (at to mgdl)
     if (window.size < 5 || window.minOf { it.first } > at - 5 * 60_000L) return null
     val meanT = window.sumOf { (t, _) -> (t - at) / 60_000.0 } / window.size
@@ -238,12 +283,18 @@ private const val MIN_SPAN_MGDL = 126.0 // 7 mmol/L: normal daily swings read as
 /** Share of readings below, inside and above the consensus target range (AGP: 70–180 mg/dL). */
 data class TimeInRange(val below: Float, val inRange: Float, val above: Float)
 
-fun timeInRange(mgdl: List<Double>, lowMgdl: Double = 70.0, highMgdl: Double = 180.0): TimeInRange? {
-    if (mgdl.isEmpty()) return null
-    val n = mgdl.size.toFloat()
-    val below = mgdl.count { it < lowMgdl } / n
-    val above = mgdl.count { it > highMgdl } / n
-    return TimeInRange(below, 1f - below - above, above)
+/** Weighted by time, not count: history points are 15 minutes apart and live ones a minute. [points] sorted by time. */
+fun timeInRange(points: List<GlucoseEntity>, lowMgdl: Double, highMgdl: Double): TimeInRange? {
+    if (points.isEmpty()) return null
+    val weights = points.indices.map { i ->
+        val before = if (i > 0) minOf(points[i].timestamp - points[i - 1].timestamp, CHART_GAP_MS) else 0L
+        val after = if (i < points.lastIndex) minOf(points[i + 1].timestamp - points[i].timestamp, CHART_GAP_MS) else 0L
+        (before + after).coerceAtLeast(1L).toDouble()
+    }
+    val total = weights.sum()
+    val below = points.indices.sumOf { if (points[it].mgdl < lowMgdl) weights[it] else 0.0 } / total
+    val above = points.indices.sumOf { if (points[it].mgdl > highMgdl) weights[it] else 0.0 } / total
+    return TimeInRange(below.toFloat(), (1 - below - above).toFloat(), above.toFloat())
 }
 
 /**

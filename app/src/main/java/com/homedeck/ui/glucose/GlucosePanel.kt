@@ -93,12 +93,14 @@ import com.homedeck.ui.Palette
 import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.unitLabel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import java.time.Instant
@@ -128,7 +130,10 @@ fun GlucosePanel(
     val now by rememberNowMillis()
     var windowIndex by rememberSaveable { mutableIntStateOf(DEFAULT_WINDOW_INDEX) }
     val hours = WINDOW_HOURS[windowIndex]
-    val history by remember(repo, hours) { chartHistory(repo, hours) }.collectAsState(emptyList())
+    // Stored readings for the rate, and the smoothed line made from them off the main thread.
+    val (history, charted) = remember(repo, hours) {
+        chartHistory(repo, hours).map { it to chartReadings(it) }.flowOn(Dispatchers.Default)
+    }.collectAsState(emptyList<GlucoseEntity>() to emptyList()).value
 
     val units = settings.units
     val latest = glucose.latest
@@ -152,9 +157,9 @@ fun GlucosePanel(
     val status = statusWord(current?.mgdl, latest != null, settings.lowMgDl, settings.highMgDl, settings.urgentLowMgDl)
 
     // Inside the target range per AGP (3.9–10 mmol/L), capped by the user's own high alarm.
-    val tir = remember(history, hours) {
+    val tir = remember(charted, hours) {
         val from = System.currentTimeMillis() - hours * HOUR_MS
-        timeInRange(history.filter { it.timestamp >= from }.map { it.mgdl }, settings.lowMgDl.toDouble(), minOf(settings.highMgDl, 180).toDouble())
+        timeInRange(charted.filter { it.timestamp >= from }, settings.lowMgDl.toDouble(), minOf(settings.highMgDl, 180).toDouble())
     }
 
     // Two panes side by side (Material 3: compact height -> don't stack). Left: the reading, sized
@@ -217,7 +222,7 @@ fun GlucosePanel(
             }
             Spacer(Modifier.height(8.dp))
             GlucoseChart(
-                readings = history,
+                readings = charted,
                 fromMs = now - hours * HOUR_MS,
                 toMs = now,
                 windowHours = hours,
