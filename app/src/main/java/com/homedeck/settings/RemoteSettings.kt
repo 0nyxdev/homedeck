@@ -161,7 +161,7 @@ private val specs: List<Spec> = listOf(
                     .distinct().map { RemoteOption(it, paired[it] ?: it) }
         },
         get = { it.alarmPhoneBluetooth }, set = { s, v -> s.copy(alarmPhoneBluetooth = v.trim()) }),
-    number("alarmPhoneCheckMinutes", "Alarms", "Check phone every", "min", { it.alarmPhoneCheckMinutes }) { copy(alarmPhoneCheckMinutes = it) },
+    number("alarmPhoneCheckSeconds", "Alarms", "Check phone every (two missed checks pause alarms)", "sec", { it.alarmPhoneCheckSeconds }) { copy(alarmPhoneCheckSeconds = it) },
     number("alarmVolumePercent", "Alarms", "Alarm volume", "%", { it.alarmVolumePercent }) { copy(alarmVolumePercent = it) },
     bool("alarmStartFull", "Alarms", "Start at full volume (off = builds up over a minute)", { it.alarmStartFull }) { copy(alarmStartFull = it) },
     sound(AlarmType.URGENT_LOW, "Urgent low sound"),
@@ -209,7 +209,7 @@ internal fun remoteFields(
  * onboarding flag: a file shared between devices must not change who is monitored or how alarms sound.
  */
 private val exportKeys = setOf(
-    "units", "haBaseUrl", "alarmPhoneBluetooth", "alarmPhoneCheckMinutes", "clock24h", "clockShowSeconds",
+    "units", "haBaseUrl", "alarmPhoneBluetooth", "alarmPhoneCheckSeconds", "clock24h", "clockShowSeconds",
     "clockLeadingZero", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
     "clockMediaControls", "showPageIndicators", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",

@@ -16,11 +16,11 @@ class SettingsRulesTest {
         assertNull(thresholdsError(55, 70, 250))
     }
 
-    @Test fun phoneCheckDefaultsToFiveMinutesWithinOneToTen() {
-        assertEquals(5, Settings().alarmPhoneCheckMinutes)
-        assertNull(Settings(alarmPhoneCheckMinutes = 10).validationError())
-        assertNotNull(Settings(alarmPhoneCheckMinutes = 0).validationError())
-        assertNotNull(Settings(alarmPhoneCheckMinutes = 11).validationError())
+    @Test fun phoneIsCheckedEveryTwoAndAHalfMinutesByDefault() {
+        assertEquals(150, Settings().alarmPhoneCheckSeconds)
+        assertNull(Settings(alarmPhoneCheckSeconds = 600).validationError())
+        assertNotNull(Settings(alarmPhoneCheckSeconds = 59).validationError())
+        assertNotNull(Settings(alarmPhoneCheckSeconds = 601).validationError())
     }
 
     @Test fun thresholdsMustBeInRange() {

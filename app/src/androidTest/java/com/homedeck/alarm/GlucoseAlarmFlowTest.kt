@@ -165,6 +165,27 @@ class GlucoseAlarmFlowTest {
     }
 
     @Test
+    fun secondMissedPhoneCheckPausesAlarms() {
+        val realCheck = app.phoneCheck
+        val checks = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            app.phoneCheck = { checks.incrementAndGet(); false }
+            runBlocking {
+                val settings = app.settingsRepo.settings.first()
+                app.settingsRepo.save(settings.copy(alarmPhoneBluetooth = "00:11:22:33:44:66", alarmPhoneCheckSeconds = 60))
+            }
+            record(260)
+            expectAlarm(AlarmType.HIGH, "High glucose") // one miss is not enough
+            assertEquals(1, checks.get())
+            runBlocking { withTimeout(80_000) { app.phoneAway.first { it } } }
+            assertEquals(2, checks.get())
+            awaitQuiet()
+        } finally {
+            app.phoneCheck = realCheck
+        }
+    }
+
+    @Test
     fun glucoseOffSilencesEverythingUntilTurnedBackOn() {
         record(50)
         expectAlarm(AlarmType.URGENT_LOW, "URGENT LOW glucose")

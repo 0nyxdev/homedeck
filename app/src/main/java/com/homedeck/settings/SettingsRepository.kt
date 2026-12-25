@@ -49,8 +49,7 @@ object SettingsLimits {
     val STALE_MINUTES = 1..240
     val HYSTERESIS_MGDL = 0..30
     val SNOOZE_MINUTES = 1..120
-    /** Capped at 10 so the 20-minute away grace always spans at least two missed checks. */
-    val PHONE_CHECK_MINUTES = 1..10
+    val PHONE_CHECK_SECONDS = 60..600
     val PERCENT = 0..100
     val BRIGHTNESS = 1..100
     val POLL_SECONDS = 30..300
@@ -88,7 +87,7 @@ data class Settings(
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
     val alarmPhoneBluetooth: String = "",
     /** How often to page the phone; longer saves phone battery. */
-    val alarmPhoneCheckMinutes: Int = 5,
+    val alarmPhoneCheckSeconds: Int = 150,
     val clock24h: Boolean = true,
     val clockShowSeconds: Boolean = false,
     val clockLeadingZero: Boolean = true,
@@ -215,7 +214,7 @@ fun Settings.validationError(): String? = when {
     !alarmSounds.values.all(::validSoundName) -> "Choose an alarm sound from the list"
     alarmVolumePercent !in SettingsLimits.PERCENT -> "Alarm volume must be 0-100"
     alarmSnoozeMinutes !in SettingsLimits.SNOOZE_MINUTES -> "Snooze must be 1-120 minutes"
-    alarmPhoneCheckMinutes !in SettingsLimits.PHONE_CHECK_MINUTES -> "Phone check must be every 1-10 minutes"
+    alarmPhoneCheckSeconds !in SettingsLimits.PHONE_CHECK_SECONDS -> "Phone check must be every 60-600 seconds"
     pollIntervalSeconds !in SettingsLimits.POLL_SECONDS -> "Polling interval must be 30-300 seconds"
     historyRetentionDays !in SettingsLimits.HISTORY_DAYS -> "History retention must be 1-365 days"
     autoReturnMinutes !in SettingsLimits.AUTO_RETURN_MINUTES -> "Auto-return must be 0-60 minutes"
@@ -262,7 +261,7 @@ class SettingsRepository(context: Context) {
             it[VOLUME_KEYS_PC] = s.volumeKeysPc
             it[GAMES_PAGE] = s.gamesPage
             it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
-            it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckMinutes
+            it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckSeconds
             it[CLOCK_24H] = s.clock24h
             it[CLOCK_SECONDS] = s.clockShowSeconds
             it[CLOCK_LEADING_ZERO] = s.clockLeadingZero
@@ -384,7 +383,7 @@ class SettingsRepository(context: Context) {
             volumeKeysPc = this[VOLUME_KEYS_PC] ?: d.volumeKeysPc,
             gamesPage = this[GAMES_PAGE] ?: d.gamesPage,
             alarmPhoneBluetooth = this[ALARM_PHONE_BLUETOOTH] ?: d.alarmPhoneBluetooth,
-            alarmPhoneCheckMinutes = this[ALARM_PHONE_CHECK]?.coerceIn(L.PHONE_CHECK_MINUTES) ?: d.alarmPhoneCheckMinutes,
+            alarmPhoneCheckSeconds = this[ALARM_PHONE_CHECK]?.coerceIn(L.PHONE_CHECK_SECONDS) ?: d.alarmPhoneCheckSeconds,
             clock24h = this[CLOCK_24H] ?: d.clock24h,
             clockShowSeconds = this[CLOCK_SECONDS] ?: d.clockShowSeconds,
             clockLeadingZero = this[CLOCK_LEADING_ZERO] ?: d.clockLeadingZero,
@@ -456,7 +455,7 @@ class SettingsRepository(context: Context) {
         val LLU_PATIENT = stringPreferencesKey("llu_patient_id")
         val HA_BASE_URL = stringPreferencesKey("ha_base_url")
         val ALARM_PHONE_BLUETOOTH = stringPreferencesKey("alarm_phone_bluetooth")
-        val ALARM_PHONE_CHECK = intPreferencesKey("alarm_phone_check_minutes")
+        val ALARM_PHONE_CHECK = intPreferencesKey("alarm_phone_check_seconds")
         val ALARMS_PAUSED_UNTIL = longPreferencesKey("alarms_paused_until")
         val MUTED_UNTIL = longPreferencesKey("muted_until")
         val MUTE_HOURS = intPreferencesKey("mute_hours")

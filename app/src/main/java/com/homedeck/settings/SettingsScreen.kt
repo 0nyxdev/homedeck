@@ -478,8 +478,8 @@ fun SettingsScreen(
                             }
                             Group(
                                 "Only when my phone is in the room",
-                                footer = "Low, high and no-data alarms pause after the phone has been out of Bluetooth range " +
-                                    "(about 10 m) for 20 minutes. Checking less often saves phone battery. Urgent low always sounds. Pair the phone in Android settings first.",
+                                footer = "Low, high and no-data alarms pause when the phone is out of Bluetooth range " +
+                                    "(about 10 m) for two checks in a row. Checking less often saves phone battery. Urgent low always sounds. Pair the phone in Android settings first.",
                             ) {
                                 val paired = remember { pairedDevices(context) }
                                 ChoiceRow(
@@ -488,7 +488,7 @@ fun SettingsScreen(
                                     listOf("") + paired.keys.filter { it != d.alarmPhoneBluetooth } + listOfNotNull(d.alarmPhoneBluetooth.takeIf { it.isNotEmpty() }),
                                     { mac -> if (mac.isEmpty()) "Off (always alarm)" else paired[mac] ?: mac },
                                 ) { d = d.copy(alarmPhoneBluetooth = it) }
-                                if (d.alarmPhoneBluetooth.isNotEmpty()) IntRow("Check every", d.alarmPhoneCheckMinutes, "min") { d = d.copy(alarmPhoneCheckMinutes = it) }
+                                if (d.alarmPhoneBluetooth.isNotEmpty()) IntRow("Check every", d.alarmPhoneCheckSeconds, "sec", 30) { d = d.copy(alarmPhoneCheckSeconds = it) }
                                 if (phoneStatus != null && settings.alarmPhoneBluetooth.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
                             Group("Sound and screen", footer = "The alarm loops until dismissed. With Start at full volume off, it begins at a fifth of the volume and builds up over a minute.") {

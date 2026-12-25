@@ -13,9 +13,8 @@ import android.os.SystemClock
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmSettings
 import com.homedeck.alarm.AlarmType
-import com.homedeck.alarm.PHONE_AWAY_AFTER_MILLIS
+import com.homedeck.alarm.PHONE_AWAY_AFTER_CHECKS
 import com.homedeck.alarm.bluetoothReady
-import com.homedeck.alarm.firstSeen
 import com.homedeck.alarm.alarmsActive
 import com.homedeck.alarm.phoneAway
 import com.homedeck.alarm.phoneInRange
@@ -209,7 +208,7 @@ open class HomeDeckApp : Application() {
 
     private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val startRefused: Boolean, val active: Boolean)
 
-    /** True while the paired phone has been out of Bluetooth range for [PHONE_AWAY_AFTER_MILLIS]. */
+    /** True while the paired phone has missed its last [PHONE_AWAY_AFTER_CHECKS] checks. */
     val phoneAway = MutableStateFlow(false)
 
     /** Whether the phone answered the latest check; false until the first one finishes. */
@@ -297,10 +296,11 @@ open class HomeDeckApp : Application() {
     private fun watchPhonePresence() {
         phoneAway.value = presence.contains("away")
         scope.launch {
-            // Restarts at once when another phone is chosen, so the new phone gets the full grace period.
+            // Restarts at once when another phone is chosen, so the new phone starts afresh.
             settingsRepo.settings.map { if (it.glucoseEnabled) it.alarmPhoneBluetooth.trim() else "" }.distinctUntilChanged().collectLatest { phone ->
                 val wasAway = phone.isNotEmpty() && presence.getString("away", null) == phone
-                phoneLastSeen.value = firstSeen(wasAway, SystemClock.elapsedRealtime())
+                phoneLastSeen.value = SystemClock.elapsedRealtime()
+                var missed = if (wasAway) PHONE_AWAY_AFTER_CHECKS else 0
                 if (!wasAway) presence.edit { remove("away") }
                 phoneAway.value = wasAway
                 phoneAnswered.value = false
@@ -309,16 +309,17 @@ open class HomeDeckApp : Application() {
                 if (wasAway) withTimeoutOrNull(60_000L) { while (!bluetoothReady(this@HomeDeckApp)) delay(1_000L) }
                 var lastCheck: Long? = null
                 while (true) {
-                    // Wake every minute so a new interval applies quickly, but only page the phone on its interval.
-                    val interval = settingsRepo.settings.first().alarmPhoneCheckMinutes * 60_000L - 5_000L
+                    // Wake often so a new interval applies quickly, but only page the phone on its interval.
+                    val interval = settingsRepo.settings.first().alarmPhoneCheckSeconds * 1_000L
                     val now = SystemClock.elapsedRealtime()
                     if (lastCheck == null || now - lastCheck >= interval) {
                         lastCheck = now
                         phoneAnswered.value = phoneCheck(phone)
                         if (phoneAnswered.value) phoneLastSeen.value = SystemClock.elapsedRealtime()
+                        missed = if (phoneAnswered.value) 0 else missed + 1
+                        setPhoneAway(phone, phoneAway(missed))
                     }
-                    setPhoneAway(phone, phoneAway(true, phoneLastSeen.value, SystemClock.elapsedRealtime()))
-                    delay(60_000L)
+                    delay(10_000L)
                 }
             }
         }

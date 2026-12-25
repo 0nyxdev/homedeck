@@ -154,13 +154,9 @@ object AlarmEvaluator {
 
 internal const val MINUTE_MILLIS = 60_000L
 
-/** How long the phone may stay out of Bluetooth range before it counts as away (rides out missed pages). */
-const val PHONE_AWAY_AFTER_MILLIS = 20 * 60_000L
+/** This many checks in a row without an answer and the phone counts as away; one can be missed while it is there. */
+const val PHONE_AWAY_AFTER_CHECKS = 2
 
-/**
- * Away only after the phone has not answered for [PHONE_AWAY_AFTER_MILLIS]. [lastSeenMillis] starts at
- * [firstSeen]; with no phone configured nothing is ever away.
- */
 /** Low/high/no-data alarms sound only when switched on, not paused, and the phone (if set) is in range. */
 fun alarmsActive(enabled: Boolean, phoneAway: Boolean, pausedUntilMillis: Long, nowMillis: Long): Boolean =
     enabled && !phoneAway && nowMillis >= pausedUntilMillis
@@ -183,8 +179,5 @@ fun inAlarmHours(day: java.time.DayOfWeek, hour: Int, windowFor: (java.time.DayO
         (yesterday.wraps && hour < yesterday.to)
 }
 
-/** Where [phoneAway]'s clock starts: now, or already past the limit when the phone was away before a restart. */
-fun firstSeen(wasAway: Boolean, nowMillis: Long): Long = if (wasAway) nowMillis - PHONE_AWAY_AFTER_MILLIS - 1 else nowMillis
-
-fun phoneAway(configured: Boolean, lastSeenMillis: Long, nowMillis: Long): Boolean =
-    configured && nowMillis - lastSeenMillis > PHONE_AWAY_AFTER_MILLIS
+/** Whether [missed] checks in a row mean the phone is away. */
+fun phoneAway(missed: Int): Boolean = missed >= PHONE_AWAY_AFTER_CHECKS
