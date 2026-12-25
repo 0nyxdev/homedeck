@@ -6,7 +6,13 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The Settings tab's update rows. Checks at start and every 6 hours unless turned off; installs only on request.
+/// Whether the companion may update itself now: never a local build, nor while someone is using the window.
+fn installs_itself(automatic: bool, update: bool, in_use: bool) -> bool {
+    updater::VERSION != "dev" && automatic && update && !in_use
+}
+
+/// The Settings tab's update rows. Checks at start and every 6 hours unless turned off, and then
+/// updates the companion itself while its window is closed. The Echo Show updates only on request: it restarts the alarms.
 pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let release: Arc<Mutex<Option<updater::Release>>> = Arc::new(Mutex::new(None));
     let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -70,13 +76,13 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     ui.on_check_updates(move || c());
 
     let (start2, weak, rel) = (start.clone(), ui.as_weak(), release.clone());
-    ui.on_update_companion(move || {
+    let install = Rc::new(move |quietly: bool| {
         let Some(r) = rel.lock().unwrap().clone() else { return };
         let weak = weak.clone();
         start2(Box::new(move || match updater::replace_self(&r) {
             Ok(exe) => {
                 // Restart into the new version; it waits for this process to free the port.
-                let _ = std::process::Command::new(exe).arg("--updated").spawn();
+                let _ = std::process::Command::new(exe).args(if quietly { &["--updated", "--minimized"][..] } else { &["--updated"] }).spawn();
                 on_ui(&weak, |_| {
                     let _ = slint::quit_event_loop();
                 });
@@ -85,6 +91,8 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
             Err(e) => format!("Companion update failed: {e}"),
         }));
     });
+    let i = install.clone();
+    ui.on_update_companion(move || i(false));
 
     let (start3, rel, show_ip) = (start.clone(), release.clone(), shared.show_ip.clone());
     let weak = ui.as_weak();
@@ -109,6 +117,7 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let timer = slint::Timer::default();
     let (c, weak) = (check.clone(), ui.as_weak());
     let mut last: Option<Instant> = None;
+    let mut tried = false;
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
         let due = match last {
             None => first.elapsed() > Duration::from_secs(10),
@@ -116,7 +125,14 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
         };
         if due && weak.upgrade().is_some_and(|ui| ui.get_auto_update_check()) {
             last = Some(Instant::now());
+            tried = false;
             c();
+        }
+        // Once per check, so a failing install isn't retried every few seconds.
+        let ready = |ui: AppWindow| installs_itself(ui.get_auto_update_check(), ui.get_companion_update(), ui.window().is_visible() || ui.get_updating());
+        if !tried && weak.upgrade().is_some_and(ready) && release.lock().unwrap().as_ref().is_some_and(|r| r.exe.as_ref().is_some_and(|e| e.digest.is_some())) {
+            tried = true;
+            install(true);
         }
     });
     std::mem::forget(timer); // lives for the whole run
