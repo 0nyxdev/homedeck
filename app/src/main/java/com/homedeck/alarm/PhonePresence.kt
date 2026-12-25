@@ -31,6 +31,10 @@ fun pairedDevices(context: Context): Map<String, String> = if (!allowed(context)
 
 private val SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
+/** False only while Bluetooth is off or still starting, as it is for a while after the Show boots. */
+internal fun bluetoothReady(context: Context): Boolean =
+    !allowed(context) || context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled != false
+
 /**
  * True when the paired phone is within Bluetooth range. Android has no "is this device near" call, so this
  * pages the phone with a connection attempt: the radio link (ACL) comes up if the phone is in range, even
@@ -38,10 +42,6 @@ private val SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
  * Bluetooth off or missing counts as in range, so a radio problem never silences alarms.
  */
 @SuppressLint("MissingPermission")
-/** False only while Bluetooth is off or still starting, as it is for a while after the Show boots. */
-internal fun bluetoothReady(context: Context): Boolean =
-    !allowed(context) || context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled != false
-
 suspend fun phoneInRange(context: Context, mac: String): Boolean {
     if (!allowed(context)) return true
     val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return true
