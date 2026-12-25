@@ -10,8 +10,9 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_EXISTS, ERROR_NOT_FOUND
 use windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia, eRender, ERole, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
 
-/// Our device, apart from Steam's ROOT\SteamStreamingSpeakers\0000.
+/// Our device, and Steam's own.
 const DEVICE: PCWSTR = w!("ROOT\\HOMEDECKSPEAKER\\0000");
+const STEAMS: PCWSTR = w!("ROOT\\STEAMSTREAMINGSPEAKERS\\0000");
 const HARDWARE_ID: &str = "ROOT\\SteamStreamingSpeakers";
 const NAME: &str = "Echo Show";
 /// Under HKLM: remembers the driver package we added, to take it away again.
@@ -29,8 +30,13 @@ fn driver() -> Option<PathBuf> {
 }
 
 pub fn added() -> bool {
+    find(DEVICE).is_some()
+}
+
+/// The device, even when it is disabled or not started.
+fn find(id: PCWSTR) -> Option<u32> {
     let mut node = 0;
-    unsafe { CM_Locate_DevNodeW(&mut node, DEVICE, CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS }
+    (unsafe { CM_Locate_DevNodeW(&mut node, id, CM_LOCATE_DEVNODE_PHANTOM) } == CR_SUCCESS).then_some(node)
 }
 
 pub fn available() -> bool {
@@ -69,6 +75,7 @@ fn add() -> Result<()> {
         return Ok(());
     }
     let inf = HSTRING::from(driver().ok_or(ERROR_NOT_FOUND.to_hresult())?.as_path());
+    let steams = find(STEAMS).is_some();
     let (list, mut device) = devices()?;
     unsafe {
         // Not DiInstallDriver: that would also touch Steam's own device.
@@ -77,26 +84,37 @@ fn add() -> Result<()> {
         let mut ids = utf16(HARDWARE_ID);
         ids.extend([0, 0]);
         SetupDiSetDeviceRegistryPropertyW(list.0, &mut device, SPDRP_HARDWAREID, Some(&ids))?;
-        // Windows names the speaker after this, so it has to be there before the driver starts.
-        SetupDiSetDeviceRegistryPropertyW(list.0, &mut device, SPDRP_FRIENDLYNAME, Some(&utf16(NAME)))?;
         SetupDiCallClassInstaller(DIF_REGISTERDEVICE, list.0, Some(&device))?;
         if let Err(e) = DiInstallDevice(None, list.0, &device, None, DIINSTALLDEVICE_FLAGS(0), None) {
             let _ = DiUninstallDevice(HWND::default(), list.0, &device, 0, None);
             return Err(e);
         }
+        // Windows names the speaker after this, but installing clears it, so set it now and start the device again.
+        SetupDiSetDeviceRegistryPropertyW(list.0, &mut device, SPDRP_FRIENDLYNAME, Some(&utf16(NAME)))?;
+        CM_Disable_DevNode(device.DevInst, 0);
+        CM_Enable_DevNode(device.DevInst, 0);
+    }
+    // The driver's setup file also creates Steam's speaker when there is none. Nobody asked for that one, and
+    // Steam makes it itself when it needs it.
+    if !steams && find(STEAMS).is_some() {
+        uninstall(STEAMS)?;
     }
     Ok(())
+}
+
+fn uninstall(id: PCWSTR) -> Result<()> {
+    let (list, mut device) = devices()?;
+    unsafe {
+        SetupDiOpenDeviceInfoW(list.0, id, None, 0, Some(&mut device))?;
+        DiUninstallDevice(HWND::default(), list.0, &device, 0, None)
+    }
 }
 
 /// Removes our device, and Windows' copy of the driver if we were the one to add it. Steam's own files stay,
 /// and Windows refuses to drop a driver that another device, such as Steam's speaker, still uses.
 fn remove() -> Result<()> {
     if added() {
-        let (list, mut device) = devices()?;
-        unsafe {
-            SetupDiOpenDeviceInfoW(list.0, DEVICE, None, 0, Some(&mut device))?;
-            DiUninstallDevice(HWND::default(), list.0, &device, 0, None)?;
-        }
+        uninstall(DEVICE)?;
     }
     let machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
     if let Ok(inf) = machine.open_subkey(KEY).and_then(|k| k.get_value::<String, _>("SpeakerDriver")) {
