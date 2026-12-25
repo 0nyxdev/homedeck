@@ -88,13 +88,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_tray_glucose(prefs::pref("TrayGlucose", true));
     ui.set_show_music_card(prefs::pref("ShowMusicCard", true));
     ui.set_play_on_show(prefs::pref("PlayOnShow", false));
-    let (weak, hide_card, audio) = (ui.as_weak(), shared.hide_card.clone(), shared.audio.clone());
+    let (weak, hide_card) = (ui.as_weak(), shared.hide_card.clone());
     ui.on_pref_toggled(move |name, on| {
         if name == "ShowMusicCard" {
             hide_card.store(!on, std::sync::atomic::Ordering::Relaxed);
-        }
-        if name == "PlayOnShow" {
-            audio.store(on, std::sync::atomic::Ordering::Relaxed);
         }
         if prefs::set_pref(&name, on).is_err() {
             if let Some(ui) = weak.upgrade() {
@@ -116,20 +113,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     updates_tab::update_controls(&ui, &shared);
     show_tab::show_settings_controls(&ui, &shared);
 
-    let speaker = |busy| if busy { "busy" } else if speaker::added() { "added" } else if speaker::available() { "available" } else { "" };
-    ui.set_speaker(speaker(false).into());
-    let weak = ui.as_weak();
-    ui.on_change_speaker(move |add| {
-        if let Some(ui) = weak.upgrade() {
-            ui.set_speaker(speaker(true).into());
+    // On adds the "Echo Show" speaker if this PC can have one, then sends its sound; off stops and removes it.
+    ui.set_speaker_added(speaker::added());
+    let (weak, audio) = (ui.as_weak(), shared.audio.clone());
+    ui.on_play_on_show_toggled(move |on| {
+        let set = {
+            let audio = audio.clone();
+            move |ui: &AppWindow, on| {
+                audio.store(on, std::sync::atomic::Ordering::Relaxed);
+                ui.set_play_on_show(on);
+                ui.set_speaker_added(speaker::added());
+                if prefs::set_pref("PlayOnShow", on).is_err() {
+                    ui.set_toast("Could not save that setting.".into());
+                }
+            }
+        };
+        let Some(ui) = weak.upgrade() else { return };
+        if on == speaker::added() || (on && !speaker::available()) {
+            return set(&ui, on);
         }
+        if !on {
+            set(&ui, false); // silent straight away, whatever Windows says next
+        }
+        ui.set_speaker_busy(true);
         let weak = weak.clone();
         std::thread::spawn(move || {
-            let done = speaker::change(add);
+            let done = speaker::change(on);
             on_ui(&weak, move |ui| {
-                ui.set_speaker(speaker(false).into());
+                ui.set_speaker_busy(false);
+                set(&ui, on && done.is_ok());
                 if let Err(e) = done {
-                    ui.set_toast(e.into());
+                    ui.set_toast(if on { e } else { format!("Sound is off, but the Echo Show speaker is still in Windows. {e}") }.into());
                 }
             });
         });

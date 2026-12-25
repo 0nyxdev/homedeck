@@ -74,3 +74,12 @@ begin
   Sleep(500);
   Result := '';
 end;
+
+// Takes the "Echo Show" speaker with it, if it was added. Steam's driver and its own speaker stay.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if (CurUninstallStep = usUninstall) and RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Enum\ROOT\HOMEDECKSPEAKER\0000') then
+    ShellExec('runas', ExpandConstant('{app}\homedeck-companion.exe'), '--remove-speaker', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;

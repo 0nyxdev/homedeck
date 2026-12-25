@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use windows::core::{w, Interface, Result, GUID, HSTRING, PCWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
-use windows::Win32::Foundation::{CloseHandle, ERROR_NOT_FOUND, HWND};
+use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_EXISTS, ERROR_NOT_FOUND, HWND};
 use windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia, eRender, ERole, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
 
@@ -14,6 +14,8 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFre
 const DEVICE: PCWSTR = w!("ROOT\\HOMEDECKSPEAKER\\0000");
 const HARDWARE_ID: &str = "ROOT\\SteamStreamingSpeakers";
 const NAME: &str = "Echo Show";
+/// Under HKLM: remembers the driver package we added, to take it away again.
+const KEY: &str = "SOFTWARE\\HomeDeck Companion";
 const MEDIA_CLASS: GUID = GUID::from_u128(0x4d36e96c_e325_11ce_bfc1_08002be10318);
 
 /// What the elevated copy of this program is started with.
@@ -69,8 +71,8 @@ fn add() -> Result<()> {
     let inf = HSTRING::from(driver().ok_or(ERROR_NOT_FOUND.to_hresult())?.as_path());
     let (list, mut device) = devices()?;
     unsafe {
-        // Only makes the driver known to Windows. DiInstallDriver would also touch Steam's own device.
-        SetupCopyOEMInfW(&inf, None, SPOST_NONE, SP_COPY_STYLE(0), None, None, None)?;
+        // Not DiInstallDriver: that would also touch Steam's own device.
+        stage(&inf)?;
         SetupDiCreateDeviceInfoW(list.0, DEVICE, &MEDIA_CLASS, &HSTRING::from(NAME), None, SETUP_DI_DEVICE_CREATION_FLAGS(0), Some(&mut device))?;
         let mut ids = utf16(HARDWARE_ID);
         ids.extend([0, 0]);
@@ -86,12 +88,38 @@ fn add() -> Result<()> {
     Ok(())
 }
 
-/// Removes our device only. The driver stays: it is Steam's.
+/// Removes our device, and Windows' copy of the driver if we were the one to add it. Steam's own files stay,
+/// and Windows refuses to drop a driver that another device, such as Steam's speaker, still uses.
 fn remove() -> Result<()> {
-    let (list, mut device) = devices()?;
-    unsafe {
-        SetupDiOpenDeviceInfoW(list.0, DEVICE, None, 0, Some(&mut device))?;
-        DiUninstallDevice(HWND::default(), list.0, &device, 0, None)
+    if added() {
+        let (list, mut device) = devices()?;
+        unsafe {
+            SetupDiOpenDeviceInfoW(list.0, DEVICE, None, 0, Some(&mut device))?;
+            DiUninstallDevice(HWND::default(), list.0, &device, 0, None)?;
+        }
+    }
+    let machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    if let Ok(inf) = machine.open_subkey(KEY).and_then(|k| k.get_value::<String, _>("SpeakerDriver")) {
+        let _ = unsafe { SetupUninstallOEMInfW(&HSTRING::from(inf), 0, None) };
+        let _ = machine.delete_subkey(KEY);
+    }
+    Ok(())
+}
+
+/// Makes the driver known to Windows, noting its name there if it wasn't already.
+fn stage(inf: &HSTRING) -> Result<()> {
+    let mut path = [0u16; 260];
+    let copy = |style, path: &mut [u16]| unsafe { SetupCopyOEMInfW(inf, None, SPOST_NONE, style, Some(path), None, None) };
+    match copy(SP_COPY_NOOVERWRITE, &mut path) {
+        Err(e) if e.code() == ERROR_FILE_EXISTS.to_hresult() => Ok(()),
+        Err(e) => Err(e),
+        Ok(()) => {
+            let path = String::from_utf16_lossy(&path);
+            let name = path.trim_end_matches('\0').rsplit('\\').next().unwrap_or_default().to_string();
+            let machine = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+            let _ = machine.create_subkey(KEY).and_then(|(k, _)| k.set_value("SpeakerDriver", &name));
+            Ok(())
+        }
     }
 }
 
