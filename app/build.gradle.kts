@@ -91,6 +91,8 @@ android {
         disable += "ExpiredTargetSdkVersion"
         // Lint the app, not its tests: test code ships nowhere, and analysing it was a third of lint's time.
         ignoreTestSources = true
+        // CI's lint job already gates every release. This second pass inside assembleRelease took as long as R8.
+        checkReleaseBuilds = false
     }
 }
 
