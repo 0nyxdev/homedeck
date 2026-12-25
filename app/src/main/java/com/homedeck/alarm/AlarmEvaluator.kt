@@ -159,7 +159,7 @@ const val PHONE_AWAY_AFTER_MILLIS = 20 * 60_000L
 
 /**
  * Away only after the phone has not answered for [PHONE_AWAY_AFTER_MILLIS]. [lastSeenMillis] starts at
- * monitoring start, so a restart never begins "away"; with no phone configured nothing is ever away.
+ * [firstSeen]; with no phone configured nothing is ever away.
  */
 /** Low/high/no-data alarms sound only when switched on, not paused, and the phone (if set) is in range. */
 fun alarmsActive(enabled: Boolean, phoneAway: Boolean, pausedUntilMillis: Long, nowMillis: Long): Boolean =
@@ -182,6 +182,9 @@ fun inAlarmHours(day: java.time.DayOfWeek, hour: Int, windowFor: (java.time.DayO
         (if (today.wraps) hour >= today.from else hour in today.from until today.to) ||
         (yesterday.wraps && hour < yesterday.to)
 }
+
+/** Where [phoneAway]'s clock starts: now, or already past the limit when the phone was away before a restart. */
+fun firstSeen(wasAway: Boolean, nowMillis: Long): Long = if (wasAway) nowMillis - PHONE_AWAY_AFTER_MILLIS - 1 else nowMillis
 
 fun phoneAway(configured: Boolean, lastSeenMillis: Long, nowMillis: Long): Boolean =
     configured && nowMillis - lastSeenMillis > PHONE_AWAY_AFTER_MILLIS

@@ -13,6 +13,9 @@ class PresenceTest {
         assertFalse(phoneAway(true, now - 5 * 60_000L, now)) // a few missed checks (phone asleep)
         assertFalse(phoneAway(true, now - PHONE_AWAY_AFTER_MILLIS, now))
         assertTrue(phoneAway(true, now - PHONE_AWAY_AFTER_MILLIS - 1, now))
+        // A restart carries on: away stays away (even seconds after boot), otherwise the full grace period.
+        assertTrue(phoneAway(true, firstSeen(wasAway = true, nowMillis = 5_000L), 5_000L))
+        assertFalse(phoneAway(true, firstSeen(wasAway = false, nowMillis = 5_000L), 5_000L))
     }
 
     @Test

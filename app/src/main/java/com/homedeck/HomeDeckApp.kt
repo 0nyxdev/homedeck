@@ -1,5 +1,7 @@
 package com.homedeck
 
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.core.content.edit
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,6 +14,8 @@ import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmSettings
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.PHONE_AWAY_AFTER_MILLIS
+import com.homedeck.alarm.bluetoothReady
+import com.homedeck.alarm.firstSeen
 import com.homedeck.alarm.alarmsActive
 import com.homedeck.alarm.phoneAway
 import com.homedeck.alarm.phoneInRange
@@ -276,14 +280,33 @@ open class HomeDeckApp : Application() {
         }
     }
 
+    /** Replaced in tests. */
+    internal var phoneCheck: suspend (String) -> Boolean = { phoneInRange(this, it) }
+
+    /**
+     * Address of the phone that is away, kept over a restart: an update or power cut must not sound an alarm that
+     * was paused. SharedPreferences, because it has to be known before the first alarm evaluation.
+     */
+    private val presence by lazy { getSharedPreferences("phone_presence", Context.MODE_PRIVATE) }
+
+    private fun setPhoneAway(phone: String, away: Boolean) {
+        phoneAway.value = away
+        if (away != (presence.getString("away", null) == phone)) presence.edit { if (away) putString("away", phone) else remove("away") }
+    }
+
     private fun watchPhonePresence() {
+        phoneAway.value = presence.contains("away")
         scope.launch {
             // Restarts at once when another phone is chosen, so the new phone gets the full grace period.
             settingsRepo.settings.map { if (it.glucoseEnabled) it.alarmPhoneBluetooth.trim() else "" }.distinctUntilChanged().collectLatest { phone ->
-                phoneLastSeen.value = SystemClock.elapsedRealtime()
-                phoneAway.value = false
+                val wasAway = phone.isNotEmpty() && presence.getString("away", null) == phone
+                phoneLastSeen.value = firstSeen(wasAway, SystemClock.elapsedRealtime())
+                if (!wasAway) presence.edit { remove("away") }
+                phoneAway.value = wasAway
                 phoneAnswered.value = false
                 if (phone.isEmpty()) return@collectLatest
+                // A phone that can't be checked counts as here, so give Bluetooth a minute to start before asking.
+                if (wasAway) withTimeoutOrNull(60_000L) { while (!bluetoothReady(this@HomeDeckApp)) delay(1_000L) }
                 var lastCheck: Long? = null
                 while (true) {
                     // Wake every minute so a new interval applies quickly, but only page the phone on its interval.
@@ -291,10 +314,10 @@ open class HomeDeckApp : Application() {
                     val now = SystemClock.elapsedRealtime()
                     if (lastCheck == null || now - lastCheck >= interval) {
                         lastCheck = now
-                        phoneAnswered.value = phoneInRange(this@HomeDeckApp, phone)
+                        phoneAnswered.value = phoneCheck(phone)
                         if (phoneAnswered.value) phoneLastSeen.value = SystemClock.elapsedRealtime()
                     }
-                    phoneAway.value = phoneAway(true, phoneLastSeen.value, SystemClock.elapsedRealtime())
+                    setPhoneAway(phone, phoneAway(true, phoneLastSeen.value, SystemClock.elapsedRealtime()))
                     delay(60_000L)
                 }
             }

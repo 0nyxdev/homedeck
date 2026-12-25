@@ -1,6 +1,8 @@
 package com.homedeck.alarm
 
+import android.content.Context
 import android.os.PowerManager
+import androidx.core.content.edit
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -122,6 +124,44 @@ class GlucoseAlarmFlowTest {
         assertFalse(device.hasObject(By.text("115")))
         record(110)
         awaitQuiet()
+    }
+
+    /** As after an update: the phone was away before the restart, so a high stays quiet until the phone is back. */
+    @Test
+    fun phoneAwayBeforeARestartKeepsAlarmsPaused() {
+        val phone = "00:11:22:33:44:55"
+        val realCheck = app.phoneCheck
+        val prefs = app.getSharedPreferences("phone_presence", Context.MODE_PRIVATE)
+        try {
+            app.phoneCheck = { false }
+            prefs.edit(commit = true) { putString("away", phone) }
+            val settings = runBlocking { app.settingsRepo.settings.first() }
+            runBlocking { app.settingsRepo.save(settings.copy(alarmPhoneBluetooth = phone)) }
+            runBlocking { withTimeout(5_000) { app.phoneAway.first { it } } }
+            record(260)
+            Thread.sleep(3_000)
+            assertEquals(null, AlarmController.status.value.sounding)
+            assertEquals(phone, prefs.getString("away", null))
+            record(50)
+            expectAlarm(AlarmType.URGENT_LOW, "URGENT LOW glucose")
+
+            // Back in the room: restart the watch with a phone that answers.
+            app.phoneCheck = { true }
+            record(260)
+            awaitQuiet()
+            runBlocking {
+                app.settingsRepo.save(settings)
+                app.phoneAway.first { !it }
+                prefs.edit(commit = true) { putString("away", phone) }
+                app.settingsRepo.save(settings.copy(alarmPhoneBluetooth = phone))
+            }
+            expectAlarm(AlarmType.HIGH, "High glucose", timeout = 70_000)
+            assertEquals(null, prefs.getString("away", null))
+            record(110)
+            awaitQuiet()
+        } finally {
+            app.phoneCheck = realCheck
+        }
     }
 
     @Test
