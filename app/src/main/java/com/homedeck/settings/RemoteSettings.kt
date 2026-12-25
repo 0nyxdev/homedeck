@@ -178,7 +178,7 @@ private val specs: List<Spec> = listOf(
 
     bool("webEnabled", "Connections", "Web dashboard", { it.webEnabled }) { copy(webEnabled = it) },
     number("webPort", "Connections", "Web dashboard port", "", { it.webPort }) { copy(webPort = it) },
-    Spec("haBaseUrl", "Connections", "Home Assistant URL", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
+    Spec("haBaseUrl", "Connections", "Home Assistant URL (a new one needs its token entered on the Show)", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
     Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
         get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
     bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },

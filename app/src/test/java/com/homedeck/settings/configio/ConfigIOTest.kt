@@ -8,6 +8,7 @@ import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.exportJson
 import com.homedeck.settings.importJson
+import com.homedeck.settings.withHeadersFrom
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,6 +69,13 @@ class ConfigIOTest {
             val out = importJson(file, mine).getOrThrow().settings
             assertEquals("AA:BB:CC:DD:EE:FF" to 300, out.alarmPhoneBluetooth to out.alarmPhoneCheckSeconds)
         }
+    }
+
+    @Test fun headersComeBackOnlyForTheSameAddress() {
+        val sent = importJson(exportJson(Settings(), listOf(httpButton, button)), Settings()).getOrThrow().deckButtons
+        assertEquals(listOf(httpButton, button), sent.withHeadersFrom(listOf(httpButton, button)))
+        val moved = sent.map { b -> (b.action as? DeckAction.Http)?.let { b.copy(action = it.copy(url = "https://elsewhere.example/hook")) } ?: b }
+        assertEquals("secrets never follow a changed address", moved, moved.withHeadersFrom(listOf(httpButton, button)))
     }
 
     @Test fun rejectsMissingOrUnknownVersion() {

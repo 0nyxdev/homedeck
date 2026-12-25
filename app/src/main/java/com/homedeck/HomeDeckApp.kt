@@ -39,6 +39,7 @@ import com.homedeck.settings.SettingsRepository
 import com.homedeck.settings.exportJson
 import com.homedeck.settings.importJson
 import com.homedeck.settings.inAlarmHours
+import com.homedeck.settings.withHeadersFrom
 import com.homedeck.web.WebApi
 import com.homedeck.web.WebDeps
 import com.homedeck.web.WebServer
@@ -135,7 +136,7 @@ open class HomeDeckApp : Application() {
                 buttons = { deckRepo.buttons.first() },
                 exportConfig = { exportJson(settingsRepo.settings.first(), deckRepo.buttons.first()) },
                 importConfig = { importJson(it, settingsRepo.settings.first()) },
-                saveConfig = { settingsRepo.save(it.settings); deckRepo.save(it.deckButtons) },
+                saveConfig = { settingsRepo.saveFromOutside(it.settings); deckRepo.save(it.deckButtons.withHeadersFrom(deckRepo.buttons.first())) },
                 press = { ActionRunner(haConfig = { haConfig() }, ha = ha).run(it) },
                 page = { assets.open("web/index.html").use { it.readBytes() } },
             ),
@@ -152,7 +153,7 @@ open class HomeDeckApp : Application() {
                 server?.stop()
                 server = port?.let { p ->
                     try {
-                        WebServer(p, api::handle).also { it.start(scope) }
+                        WebServer(p, handler = api::handle).also { it.start(scope) }
                     } catch (e: IOException) {
                         android.util.Log.w("HomeDeckApp", "Web dashboard could not bind port $p", e)
                         null

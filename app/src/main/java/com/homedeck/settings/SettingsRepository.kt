@@ -195,6 +195,9 @@ fun displayToMgdl(text: String, units: GlucoseUnit): Int? {
 internal fun typedThreshold(text: String, stored: Int, units: GlucoseUnit): Int? =
     if (text.trim() == mgdlToDisplay(stored, units)) stored else displayToMgdl(text, units)
 
+/** Whether two base URLs are the same address, however they were typed. */
+internal fun sameServer(a: String, b: String): Boolean = a.trim().trimEnd('/').equals(b.trim().trimEnd('/'), ignoreCase = true)
+
 /** Null when the three thresholds are in range and ordered urgent low < low < high. */
 fun thresholdsError(urgentLowMgDl: Int, lowMgDl: Int, highMgDl: Int): String? = when {
     urgentLowMgDl !in SettingsLimits.THRESHOLD_MGDL || lowMgDl !in SettingsLimits.THRESHOLD_MGDL ||
@@ -267,8 +270,11 @@ class SettingsRepository(context: Context) {
     }
 
     /** Saves all non-secret settings. Callers validate with [Settings.validationError] first. */
-    suspend fun save(s: Settings) {
+    suspend fun save(s: Settings) = save(s, fromOutside = false)
+
+    private suspend fun save(s: Settings, fromOutside: Boolean) {
         store.edit {
+            if (fromOutside && !sameServer(it[HA_BASE_URL].orEmpty(), s.haBaseUrl)) it.remove(HA_TOKEN)
             it[ONBOARDING] = s.onboardingComplete
             it[GLUCOSE_ENABLED] = s.glucoseEnabled
             it[UNITS] = s.units.name
@@ -340,6 +346,12 @@ class SettingsRepository(context: Context) {
             for (type in AlarmType.entries) it[alarmSoundKey(type)] = s.alarmSounds[type] ?: BUILT_IN_SOUND
         }
     }
+
+    /**
+     * Saves settings that weren't typed on the Show: the companion, the web dashboard or a file. If they point
+     * Home Assistant somewhere else, its token is forgotten; otherwise whoever sent them could have it sent to their own server.
+     */
+    suspend fun saveFromOutside(s: Settings) = save(s, fromOutside = true)
 
     suspend fun setLluCredentials(email: String, password: String) {
         store.edit {

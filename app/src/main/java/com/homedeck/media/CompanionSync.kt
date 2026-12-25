@@ -8,6 +8,7 @@ import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.alarmSoundFiles
 import com.homedeck.alarm.pairedDevices
 import com.homedeck.mutedUntilText
+import com.homedeck.settings.Settings
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.applyRemoteEdits
 import com.homedeck.settings.remoteFields
@@ -81,7 +82,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 if (reply != null && reply.id != 0L && reply.id != applied) {
                     val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
-                    result.getOrNull()?.let { settingsRepo.save(it) }
+                    result.getOrNull()?.let { settingsRepo.saveFromOutside(it) }
                     applied = reply.id
                     error = result.exceptionOrNull()?.message ?: ""
                     continue // report the outcome straight away
@@ -112,17 +113,19 @@ private suspend fun HomeDeckApp.showStatus(): ShowStatus {
         glucose = r?.let { formatGlucose(it.mgdl, s.units) } ?: "",
         unit = unitLabel(s.units),
         trend = r?.let { trendArrow(it.trend) } ?: "",
-        level = when {
-            r == null -> "stale"
-            r.mgdl < s.urgentLowMgDl -> "urgent"
-            r.mgdl < s.lowMgDl -> "low"
-            r.mgdl > s.highMgDl -> "high"
-            else -> "ok"
-        },
+        level = if (r == null) "stale" else statusLevel(r.mgdl, s),
         muted = until > now,
         mute = if (until <= now) "" else mutedUntilText(until)?.let { "Muted until $it" } ?: "Muted",
         alarms = alarms,
         brightness = if (screenBrightness < 0) -1 else (screenBrightness * 100).roundToInt(),
         lux = roomLux.value,
     )
+}
+
+/** Judged like the alarms: whole mg/dL, and a reading exactly on a threshold has crossed it. */
+internal fun statusLevel(mgdl: Double, s: Settings): String = when (val v = mgdl.roundToInt()) {
+    in Int.MIN_VALUE..s.urgentLowMgDl -> "urgent"
+    in Int.MIN_VALUE..s.lowMgDl -> "low"
+    in s.highMgDl..Int.MAX_VALUE -> "high"
+    else -> "ok"
 }

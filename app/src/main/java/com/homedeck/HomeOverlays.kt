@@ -28,6 +28,8 @@ import com.homedeck.settings.ThemeMode
 import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.sameServer
+import com.homedeck.settings.withHeadersFrom
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.quick.QuickPanel
 import com.homedeck.ui.rememberNowMillis
@@ -107,9 +109,12 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                         settings = settings,
                         deckButtons = deckButtons,
                         onImport = { c ->
+                            if (settings.haBaseUrl.isNotBlank() && !sameServer(c.settings.haBaseUrl, settings.haBaseUrl)) {
+                                Toast.makeText(context, "Imported. The Home Assistant address changed, so enter its token again.", Toast.LENGTH_LONG).show()
+                            }
                             app.scope.launch {
-                                app.settingsRepo.save(c.settings)
-                                app.deckRepo.save(c.deckButtons)
+                                app.settingsRepo.saveFromOutside(c.settings)
+                                app.deckRepo.save(c.deckButtons.withHeadersFrom(app.deckRepo.buttons.first()))
                             }
                         },
                         onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },

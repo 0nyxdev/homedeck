@@ -1,9 +1,11 @@
 package com.homedeck.web
 
-import android.util.Log
+import com.homedeck.diagnostics.DiagLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
@@ -14,6 +16,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.concurrent.Semaphore
 
 /** A parsed HTTP request. Header names are lower-case. */
 data class Request(
@@ -135,12 +138,18 @@ class FailureLimiter(private val maxFailures: Int = 10, private val lockMillis: 
  * handled on the IO dispatcher and closed after one response. ponytail: no keep-alive or TLS;
  * add them only if the dashboard ever leaves the home network (it should not).
  */
-class WebServer(private val port: Int, private val handler: suspend (Request) -> Response) {
+class WebServer(private val port: Int, private val requestMillis: Long = 10_000L, private val handler: suspend (Request) -> Response) {
     private var socket: ServerSocket? = null
     private var job: Job? = null
 
     // Its own few threads: a burst of slow or stalled browsers must never tie up the app's shared IO threads.
     private val connections = Dispatchers.IO.limitedParallelism(8)
+
+    // Being served or waiting for one of those threads; any more are turned away.
+    private val open = Semaphore(MAX_OPEN)
+
+    /** The port in use: [port], or the one the system picked when that is 0. */
+    internal val localPort get() = socket?.localPort ?: -1
 
     fun start(scope: CoroutineScope) {
         val server = ServerSocket().apply {
@@ -150,11 +159,24 @@ class WebServer(private val port: Int, private val handler: suspend (Request) ->
         socket = server
         job = scope.launch(Dispatchers.IO) {
             while (isActive && !server.isClosed) {
-                val client = try { server.accept() } catch (e: IOException) { break }
-                launch(connections) { serve(client) }
+                val client = try {
+                    server.accept()
+                } catch (e: IOException) {
+                    // Closed by stop(), or a passing failure (out of file handles, a client gone already).
+                    if (!server.isClosed) delay(ACCEPT_RETRY_MILLIS)
+                    continue
+                }
+                if (!open.tryAcquire()) {
+                    client.closeQuietly()
+                    continue
+                }
+                launch(connections) { serve(client) }.invokeOnCompletion {
+                    client.closeQuietly() // also when stop() came before this connection's turn
+                    open.release()
+                }
             }
         }
-        Log.i(TAG, "Web dashboard listening on port $port")
+        DiagLog.log("web", "listening on port $localPort")
     }
 
     fun stop() {
@@ -163,19 +185,29 @@ class WebServer(private val port: Int, private val handler: suspend (Request) ->
         socket = null
     }
 
-    private suspend fun serve(client: Socket) {
+    private suspend fun serve(client: Socket) = coroutineScope {
         client.use { s ->
             try {
                 s.soTimeout = 5_000
-                val request = readRequest(BufferedInputStream(s.getInputStream()))
+                // The read timeout restarts with every byte, so a client sending one now and then needs its own limit.
+                val limit = launch(Dispatchers.Default) { delay(requestMillis); s.closeQuietly() }
+                val request = try { readRequest(BufferedInputStream(s.getInputStream())) } finally { limit.cancel() }
                 val response = if (request == null) Response.error(400, "Bad request") else handler(request)
                 writeResponse(s.getOutputStream(), response)
             } catch (e: Exception) {
-                Log.w(TAG, "Request failed: ${e.javaClass.simpleName}")
+                DiagLog.log("web", "request failed: ${e.javaClass.simpleName}")
             }
         }
     }
 
-    private companion object { const val TAG = "WebServer" }
+    /** Thrown on from here, a failed close would end the whole app. */
+    private fun Socket.closeQuietly() {
+        try { close() } catch (_: IOException) {}
+    }
+
+    private companion object {
+        const val MAX_OPEN = 32
+        const val ACCEPT_RETRY_MILLIS = 500L
+    }
 }
 

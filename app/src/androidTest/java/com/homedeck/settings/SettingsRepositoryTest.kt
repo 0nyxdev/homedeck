@@ -48,6 +48,13 @@ class SettingsRepositoryTest {
         assertEquals("user@example.test" to "hunter2", repo.lluCredentials())
         assertEquals("ha-token-value", repo.haToken())
 
+        val s = Settings(haBaseUrl = "http://ha.example.test:8123")
+        repo.save(s)
+        repo.saveFromOutside(s.copy(clock24h = false, haBaseUrl = "http://ha.example.test:8123/"))
+        assertEquals("the same server keeps its token", "ha-token-value", repo.haToken())
+        repo.saveFromOutside(s.copy(haBaseUrl = "http://elsewhere.example.test"))
+        assertNull("a token never follows a changed address", repo.haToken())
+
         repo.clearCredentials()
         assertNull(repo.lluCredentials())
         assertNull(repo.haToken())

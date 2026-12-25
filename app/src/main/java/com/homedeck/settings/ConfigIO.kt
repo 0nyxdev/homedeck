@@ -57,6 +57,16 @@ fun exportJson(settings: Settings, buttons: List<DeckButton>): String {
     return json.encodeToString(ConfigFile.serializer(), file)
 }
 
+/**
+ * Puts back the headers [exportJson] left out, for a config that was exported, edited and sent back.
+ * Only where the button still calls the same address: they may hold secrets meant for that server.
+ */
+internal fun List<DeckButton>.withHeadersFrom(stored: List<DeckButton>): List<DeckButton> = map { b ->
+    val action = b.action as? DeckAction.Http ?: return@map b
+    val old = stored.firstOrNull { it.id == b.id }?.action as? DeckAction.Http
+    if (action.headers.isEmpty() && old?.url == action.url) b.copy(action = action.copy(headers = old.headers)) else b
+}
+
 private val notAConfig = IllegalArgumentException("Not a valid HomeDeck configuration file")
 
 /**

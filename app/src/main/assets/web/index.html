@@ -163,7 +163,8 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(body.error || ("HTTP " + r.status));
   return body;
 }
-function showLogin(msg) { $("login").classList.add("show"); $("loginErr").textContent = msg || ""; $("code").focus(); }
+// Stops refreshing too: a tab left open with an old code would keep locking everyone out.
+function showLogin(msg) { clearInterval(timer); $("login").classList.add("show"); $("loginErr").textContent = msg || ""; $("code").focus(); }
 $("go").onclick = async () => {
   token = $("code").value.trim().toUpperCase();
   try { await api("/api/state"); localStorage.setItem("hd.token", token); $("login").classList.remove("show"); start(); } catch (e) {
@@ -186,7 +187,8 @@ const mmol = () => state && state.units === "mmol";
 const fmt = (mgdl) => mmol() ? (mgdl / MMOL).toFixed(1) : Math.round(mgdl).toString();
 const targetHigh = () => Math.min(state.high, 180);
 // Colours and words follow the user's high, like the Show; only time in range caps it at the 180 consensus target.
-const band = (v) => v < state.low ? "low" : v > state.high ? "high" : "ok";
+// Whole mg/dL, and a reading exactly on a threshold has crossed it, as for the alarms.
+const band = (v) => Math.round(v) <= state.low ? "low" : Math.round(v) >= state.high ? "high" : "ok";
 
 $("ranges").innerHTML = HOURS.map((h) => `<button data-h="${h}">${h}h</button>`).join("");
 $("ranges").onclick = (e) => { const h = +e.target.dataset.h; if (!h) return; hours = h; localStorage.setItem("hd.hours", h); refresh(); };
@@ -201,7 +203,7 @@ async function refresh() {
 function render() {
   const s = state, l = s.latest, current = l && (s.freshness === "Live" || s.freshness === "Delayed");
   const col = current ? C[band(l.mgdl)] : C.muted;
-  const word = !l ? "No data" : !current ? "Stale" : l.mgdl < s.urgentLow ? "Urgent low" : band(l.mgdl) === "low" ? "Low" : band(l.mgdl) === "high" ? "High" : "In range";
+  const word = !l ? "No data" : !current ? "Stale" : Math.round(l.mgdl) <= s.urgentLow ? "Urgent low" : band(l.mgdl) === "low" ? "Low" : band(l.mgdl) === "high" ? "High" : "In range";
   $("status").style.color = col; $("status").style.background = col + "24"; $("status").lastChild.textContent = word;
   $("demo").hidden = !s.demo;
   $("value").textContent = current ? fmt(l.mgdl) : "––"; $("value").style.color = col;
@@ -288,7 +290,7 @@ window.addEventListener("resize", () => state && drawChart());
 // ---------- Deck ----------
 async function loadDeck() {
   const buttons = await api("/api/deck");
-  $("tiles").innerHTML = buttons.length ? "" : `<p class="note">No deck buttons yet. Add them on the device.</p>`;
+  $("tiles").innerHTML = buttons.length ? "" : `<p class="note">No deck buttons yet. Add them to a configuration file and import it.</p>`;
   buttons.forEach((b) => {
     const el = document.createElement("button");
     el.className = "tile"; el.disabled = !b.remote;
@@ -309,11 +311,11 @@ async function loadDeck() {
 const ENUMS = {
   units: [["MMOL", "mmol/L"], ["MG_DL", "mg/dL"]], themeMode: [["AUTO", "Automatic"], ["DAY", "Always day"], ["NIGHT", "Always night"]],
   nightStyle: [["DIM_COLOUR", "Dimmed colour"], ["RED", "Red"]], clockFont: [["SANS", "Sans"], ["SERIF", "Serif"], ["MONO", "Mono"]],
-  defaultPanel: [["CLOCK", "Clock"], ["GLUCOSE", "Glucose"], ["DECK", "Deck"]],
+  defaultPanel: [["CLOCK", "Clock"], ["GLUCOSE", "Glucose"]],
 };
 const LABELS = {
   units: ["Glucose units", ""], urgentLowMgDl: ["Urgent low", "mg/dL"], lowMgDl: ["Low", "mg/dL"], highMgDl: ["High", "mg/dL"],
-  staleMinutes: ["Stale after", "minutes"], haBaseUrl: ["Home Assistant URL", ""], themeMode: ["Theme", ""],
+  staleMinutes: ["Stale after", "minutes"], haBaseUrl: ["Home Assistant URL", "a new one needs its token entered on the device"], themeMode: ["Theme", ""],
   nightStyle: ["Night style", "Dimmed colour keeps green / amber / red readable"], nightDimStartHour: ["Quiet hours start", "hour 0-23"], nightDimEndHour: ["Quiet hours end", "hour 0-23"],
   blankDuringQuietHours: ["Blank screen during quiet hours", "Tap the display to wake"], screenTimeoutMinutes: ["Blank after inactivity", "minutes, 0 = off"],
   nightBrightness: ["Night brightness", "%"], dayBrightnessPercent: ["Day brightness", "%"], clock24h: ["24-hour clock", ""],
