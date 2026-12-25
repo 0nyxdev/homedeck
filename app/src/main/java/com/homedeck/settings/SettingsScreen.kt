@@ -476,11 +476,12 @@ fun SettingsScreen(
                                 if (d.alarmPhoneBluetooth.isNotEmpty()) IntRow("Check every", d.alarmPhoneCheckMinutes, "min") { d = d.copy(alarmPhoneCheckMinutes = it) }
                                 if (phoneStatus != null && settings.alarmPhoneBluetooth.isNotBlank()) InfoRow("Status", phoneStatus)
                             }
-                            Group("Sound and screen", footer = "The alarm loops until dismissed.") {
+                            Group("Sound and screen", footer = "The alarm loops until dismissed. With Start at full volume off, it begins at a fifth of the volume and builds up over a minute.") {
                                 IntRow("Volume", d.alarmVolumePercent, "%", 5) { d = d.copy(alarmVolumePercent = it) }
                                 if (onTestAlarm != null) HoldToHearRow { held ->
                                     if (held) AlarmController.test(AlarmType.LOW, d.alarmVolumePercent, showScreen = false, sound = d.alarmSounds[AlarmType.LOW] ?: BUILT_IN_SOUND) else AlarmController.stopTest()
                                 }
+                                ToggleRow("Start at full volume", d.alarmStartFull) { d = d.copy(alarmStartFull = it) }
                                 IntRow("Screen brightness", d.alarmBrightnessPercent, "%", 5) { d = d.copy(alarmBrightnessPercent = it) }
                                 IntRow("Snooze", d.alarmSnoozeMinutes, "min") { d = d.copy(alarmSnoozeMinutes = it) }
                             }

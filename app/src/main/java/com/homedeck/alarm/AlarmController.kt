@@ -25,6 +25,7 @@ import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tanh
 
 /**
  * Android side of the alarm engine: sound, wake lock, focus and full-screen notification.
@@ -66,6 +67,7 @@ object AlarmController {
     private var appContext: Context? = null
     private var settings = AlarmSettings()
     private var volumePercent = 100
+    private var startFull = true
     private var display = Display()
     private var lastReading: GlucoseReading? = null
     private var state = AlarmState()
@@ -128,12 +130,14 @@ object AlarmController {
         display: Display = this.display,
         resetEpisode: Boolean = false,
         sounds: Map<AlarmType, String> = this.sounds,
+        startFull: Boolean = this.startFull,
     ) {
         if (resetEpisode) state = AlarmState()
         this.settings = settings
         this.volumePercent = volumePercent.coerceIn(0, 100)
         this.display = display
         this.sounds = sounds
+        this.startFull = startFull
         lastReading = reading
         val snoozeTime = snoozeNow()
         if (restoredDeadlinesPending) {
@@ -217,14 +221,14 @@ object AlarmController {
 
         if (sound != playingType || testing) {
             stopSound()
-            val failed = !startSound(sound, escalate = true)
+            val failed = !startSound(sound, escalate = !startFull)
             playingType = sound
             _status.value = Status(state, sound, lastReading, playbackFailed = failed, audioMuted = audioMuted(), display = display)
             if (context != null) postFullScreenNotification(context, sound)
         } else {
             val failed = _status.value.playbackFailed
             val retry = failed && SystemClock.elapsedRealtime() - lastPlaybackAttempt >= 30_000
-            val playbackFailed = if (retry) !startSound(sound, escalate = true) else failed
+            val playbackFailed = if (retry) !startSound(sound, escalate = !startFull) else failed
             playingType = sound
             _status.value = Status(state, sound, lastReading, playbackFailed, audioMuted(), display)
         }
@@ -439,13 +443,16 @@ object AlarmController {
  * Looping 2-second PCM per alarm type, generated in code so no audio binaries ship. The default sounds, and what
  * plays when a chosen file can't.
  * Each type has its own rhythm and pitch: urgent low = fast alternating pulses,
- * low = three steady beeps, high = rising siren, stale = one soft beep.
+ * low = three steady beeps, high = rising siren, stale = one beep.
+ * Pitched at 2-3 kHz, where hearing is keenest and a small speaker is efficient, and driven close to a square
+ * wave: the same peak level as a sine but several dB louder.
  */
 internal object AlarmTones {
-    const val RATE = 22_050
+    const val RATE = 48_000
     private const val LOOP_MILLIS = 2_000
     internal const val ESCALATE_MILLIS = 60_000L
     private const val START_FRACTION = 0.2f
+    private const val DRIVE = 4.0
 
     /** Volume for an escalating alarm: starts at 20% of [ceiling] and reaches [ceiling] after one minute. */
     fun escalatedVolume(elapsedMillis: Long, ceiling: Float): Float {
@@ -457,19 +464,19 @@ internal object AlarmTones {
         val out = ShortArray(RATE * LOOP_MILLIS / 1000)
         when (type) {
             AlarmType.URGENT_LOW -> for (k in 0 until 8) {
-                tone(out, k * 250, 150, if (k % 2 == 0) 1000.0 else 1400.0, 1000.0, 0.9)
+                tone(out, k * 250, 150, if (k % 2 == 0) 2400.0 else 3000.0)
             }
             AlarmType.LOW -> for (k in 0 until 3) {
-                tone(out, k * 500, 300, 440.0, 440.0, 0.8)
+                tone(out, k * 500, 300, 2200.0)
             }
-            AlarmType.HIGH -> tone(out, 0, 1_000, 523.0, 1047.0, 0.7)
-            AlarmType.STALE -> tone(out, 0, 400, 660.0, 660.0, 0.4)
+            AlarmType.HIGH -> tone(out, 0, 1_000, 1500.0, 3000.0)
+            AlarmType.STALE -> tone(out, 0, 400, 2000.0)
         }
         return out
     }
 
-    /** Adds a sine tone with a linear sweep and short fades so beeps do not click. */
-    private fun tone(out: ShortArray, startMs: Int, durationMs: Int, fromHz: Double, toHz: Double, amplitude: Double) {
+    /** Adds a loud tone with a linear sweep and short fades so beeps do not click. */
+    private fun tone(out: ShortArray, startMs: Int, durationMs: Int, fromHz: Double, toHz: Double = fromHz) {
         val start = startMs * RATE / 1000
         val n = durationMs * RATE / 1000
         val fade = RATE * 5 / 1000
@@ -480,7 +487,7 @@ internal object AlarmTones {
             val hz = fromHz + (toHz - fromHz) * i / n
             phase += 2 * PI * hz / RATE
             val envelope = min(1.0, min(i, n - 1 - i).toDouble() / fade)
-            out[idx] = (sin(phase) * envelope * amplitude * Short.MAX_VALUE).roundToInt().toShort()
+            out[idx] = (tanh(DRIVE * sin(phase)) * envelope * 0.98 * Short.MAX_VALUE).roundToInt().toShort()
         }
     }
 }

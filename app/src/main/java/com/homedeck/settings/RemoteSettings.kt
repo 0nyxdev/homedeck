@@ -162,6 +162,7 @@ private val specs: List<Spec> = listOf(
         get = { it.alarmPhoneBluetooth }, set = { s, v -> s.copy(alarmPhoneBluetooth = v.trim()) }),
     number("alarmPhoneCheckMinutes", "Alarms", "Check phone every", "min", { it.alarmPhoneCheckMinutes }) { copy(alarmPhoneCheckMinutes = it) },
     number("alarmVolumePercent", "Alarms", "Alarm volume", "%", { it.alarmVolumePercent }) { copy(alarmVolumePercent = it) },
+    bool("alarmStartFull", "Alarms", "Start at full volume (off = builds up over a minute)", { it.alarmStartFull }) { copy(alarmStartFull = it) },
     sound(AlarmType.URGENT_LOW, "Urgent low sound"),
     sound(AlarmType.LOW, "Low sound"),
     sound(AlarmType.HIGH, "High sound"),

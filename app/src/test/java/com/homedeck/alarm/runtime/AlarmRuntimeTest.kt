@@ -18,7 +18,10 @@ class AlarmRuntimeTest {
         val loops = AlarmType.entries.associateWith { AlarmTones.samples(it) }
         loops.forEach { (type, s) ->
             assertEquals("$type length", AlarmTones.RATE * 2, s.size)
-            assertTrue("$type is silent", s.any { it.toInt() != 0 })
+            // As loud as the format allows: near full scale, and well above a sine's 0.71 of its peak while sounding.
+            val sounding = s.map { it / Short.MAX_VALUE.toDouble() }.filter { it != 0.0 }
+            assertTrue("$type peak", sounding.max() > 0.95 && sounding.max() <= 1.0)
+            assertTrue("$type is quiet", kotlin.math.sqrt(sounding.sumOf { it * it } / sounding.size) > 0.8)
         }
         for (a in AlarmType.entries) for (b in AlarmType.entries) {
             if (a != b) assertNotEquals("$a and $b share a tone", loops[a]!!.toList(), loops[b]!!.toList())

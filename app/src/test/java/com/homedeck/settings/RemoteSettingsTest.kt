@@ -53,6 +53,7 @@ class RemoteSettingsTest {
     @Test
     fun editsAreParsedAndValidated() {
         assertEquals(false, apply("clock24h" to "false").getOrThrow().clock24h)
+        assertEquals(false, apply("alarmStartFull" to "false").getOrThrow().alarmStartFull)
         assertEquals(ThemeMode.NIGHT, apply("themeMode" to "NIGHT").getOrThrow().themeMode)
         assertEquals(null, apply("clockColorRgb" to "").getOrThrow().clockColorRgb)
         assertEquals(0xFF0000, apply("clockColorRgb" to "#ff0000").getOrThrow().clockColorRgb)

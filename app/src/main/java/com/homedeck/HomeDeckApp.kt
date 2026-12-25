@@ -359,6 +359,7 @@ open class HomeDeckApp : Application() {
             display = display,
             resetEpisode = sourceChanged,
             sounds = settings.alarmSounds,
+            startFull = settings.alarmStartFull,
         )
     }
 

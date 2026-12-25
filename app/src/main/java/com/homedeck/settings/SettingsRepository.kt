@@ -151,6 +151,8 @@ data class Settings(
     val alarmEnabled: Boolean = true,
     val alarmSnoozeMinutes: Int = 15,
     val alarmVolumePercent: Int = 100,
+    /** Alarms start at the full alarm volume; off, they build up to it over a minute. */
+    val alarmStartFull: Boolean = true,
     /** Chosen sound file per alarm type; a type not listed uses the built-in tone. */
     val alarmSounds: Map<AlarmType, String> = emptyMap(),
 )
@@ -304,6 +306,7 @@ class SettingsRepository(context: Context) {
             it[ALARM_ENABLED] = s.alarmEnabled
             it[SNOOZE] = s.alarmSnoozeMinutes
             it[ALARM_VOLUME] = s.alarmVolumePercent
+            it[ALARM_START_FULL] = s.alarmStartFull
             for (type in AlarmType.entries) it[alarmSoundKey(type)] = s.alarmSounds[type] ?: BUILT_IN_SOUND
         }
     }
@@ -425,6 +428,7 @@ class SettingsRepository(context: Context) {
             alarmSounds = AlarmType.entries.mapNotNull { type ->
                 this[alarmSoundKey(type)]?.takeIf { it != BUILT_IN_SOUND && validSoundName(it) }?.let { type to it }
             }.toMap(),
+            alarmStartFull = this[ALARM_START_FULL] ?: d.alarmStartFull,
             alarmVolumePercent = this[ALARM_VOLUME]?.coerceIn(L.PERCENT) ?: d.alarmVolumePercent,
         )
     }
@@ -500,6 +504,7 @@ class SettingsRepository(context: Context) {
         val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
         val SNOOZE = intPreferencesKey("alarm_snooze_minutes")
         val ALARM_VOLUME = intPreferencesKey("alarm_volume_percent")
+        val ALARM_START_FULL = booleanPreferencesKey("alarm_start_full")
         fun alarmSoundKey(type: AlarmType) = stringPreferencesKey("alarm_sound_${type.name.lowercase()}")
     }
 }

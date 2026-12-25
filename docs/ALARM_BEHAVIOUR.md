@@ -61,6 +61,7 @@ A condition raised stays raised until the value moves back past the threshold by
 - Sound files (mp3, ogg, wav, m4a, flac, up to 10 MB) live on the device only, never in the repo or releases. Put them on the Show (`adb push "My sound.mp3" /sdcard/Download/`), then choose them from Downloads with **Add sounds…**, which keeps its own copy and refuses a file that will not play. App updates keep them; clearing app data or uninstalling removes them.
 - A missing, empty or unplayable file falls back to that type's built-in tone, including when it fails while playing.
 - Volume: temporarily raises the device alarm stream and applies the configured ceiling to the app track. Cleanup restores the previous stream level if it is still at the level HomeDeck set.
+- Alarms start at the full alarm volume. With **Start at full volume** off they begin at 20% and reach it after a minute.
 - Partial wake lock held while sounding, auto-released after 10 min.
 - Full-screen notification (`AlarmActivity`) when a sound starts. Playback failure is reported in status (`playbackFailed`).
 - Android Total Silence muted the emulator alarm stream. The alarm screen flags a muted stream or zero app alarm volume. Physical speaker audibility remains unverified.
