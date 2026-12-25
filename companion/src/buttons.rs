@@ -210,21 +210,38 @@ fn file() -> PathBuf {
     crate::pairing::data_dir().join("buttons.json")
 }
 
+fn damaged() -> PathBuf {
+    file().with_extension("bad")
+}
+
+/// The saved buttons, or the usual ones on a first run.
 pub fn load() -> Vec<Button> {
-    fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(defaults)
+    let Ok(saved) = fs::read(file()) else { return defaults() };
+    serde_json::from_slice(&saved).unwrap_or_else(|_| {
+        // Kept beside the new file, so a damaged one can still be repaired by hand.
+        let _ = fs::rename(file(), damaged());
+        defaults()
+    })
 }
 
 pub fn save(buttons: &[Button]) -> io::Result<()> {
     fs::create_dir_all(crate::pairing::data_dir())?;
-    fs::write(file(), serde_json::to_string_pretty(buttons)?)?;
-    // Pictures no button uses any more.
+    crate::pairing::write_file(&file(), serde_json::to_string_pretty(buttons)?)
+}
+
+/// Removes pictures no button uses any more. Only as the one running companion starts: later, its editor may hold a
+/// picture not saved yet. Goes by the file itself: one that is damaged or can't be read keeps the pictures it may name.
+pub fn remove_unused_images() {
+    if damaged().exists() {
+        return;
+    }
+    let Some(buttons) = fs::read(file()).ok().and_then(|saved| serde_json::from_slice::<Vec<Button>>(&saved).ok()) else { return };
     for entry in fs::read_dir(images_dir()).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if !buttons.iter().any(|b| b.image.as_deref().is_some_and(|h| name == format!("{h}.png"))) {
             let _ = fs::remove_file(entry.path());
         }
     }
-    Ok(())
 }
 
 fn images_dir() -> PathBuf {
@@ -274,7 +291,9 @@ pub fn run(action: &Action) -> Result<(), String> {
         Action::Command { command } => {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             std::process::Command::new("cmd")
-                .args(["/C", command])
+                // As typed: cmd doesn't understand the \" that args() turns quotes into. Without /S, so that a bare
+                // program path with spaces in it still runs.
+                .raw_arg(format!("/C \"{command}\""))
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .map(|_| ())
@@ -284,8 +303,13 @@ pub fn run(action: &Action) -> Result<(), String> {
         Action::Hotkey { keys } => keys::send(&keys::parse(keys)?),
         Action::Lock => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| e.to_string()),
         Action::Sleep => {
-            let ok = unsafe { windows::Win32::System::Power::SetSuspendState(0, 0, 0) };
-            if ok != 0 { Ok(()) } else { Err("Windows refused to sleep".into()) }
+            // Returns only once the PC is awake again, far too late to answer the Show; a refusal comes at once.
+            let (done, result) = std::sync::mpsc::channel();
+            std::thread::spawn(move || done.send(unsafe { windows::Win32::System::Power::SetSuspendState(0, 0, 0) }));
+            match result.recv_timeout(std::time::Duration::from_millis(500)) {
+                Ok(0) => Err("Windows refused to sleep".into()),
+                _ => Ok(()),
+            }
         }
         Action::MicMute => {
             let mic = endpoint(true)?;
@@ -338,6 +362,31 @@ fn endpoint(capture: bool) -> Result<windows::Win32::Media::Audio::Endpoints::IA
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_keep_their_quotes() {
+        let out = std::env::temp_dir().join(format!("homedeck command {}.txt", std::process::id()));
+        run(&Action::Command { command: format!("echo done> \"{}\"", out.display()) }).unwrap();
+        let written = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::fs::read_to_string(&out).is_ok_and(|s| s.trim() == "done")
+        });
+        assert!(written, "a quoted path with a space reaches cmd as typed");
+        let _ = std::fs::remove_file(out);
+
+        // A program's bare path, spaces and all, as people paste it.
+        let folder = std::env::temp_dir().join(format!("homedeck folder {}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (program, out) = (folder.join("my tool.bat"), folder.join("ran.txt"));
+        std::fs::write(&program, "@echo done> \"%~dp0ran.txt\"").unwrap();
+        run(&Action::Command { command: program.display().to_string() }).unwrap();
+        let ran = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            out.exists()
+        });
+        assert!(ran, "a path with spaces runs without quotes");
+        let _ = std::fs::remove_dir_all(folder);
+    }
 
     #[test]
     fn picture_hashes_cannot_name_other_files() {

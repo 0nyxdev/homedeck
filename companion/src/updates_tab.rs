@@ -44,7 +44,9 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
             let (weak, release, show_ip) = (weak.clone(), release.clone(), show_ip.clone());
             start(Box::new(move || {
                 let latest = updater::latest();
-                let show = show_ip.lock().unwrap().map(updater::show_version);
+                // Copied out first: adb can take a minute, and the server and the window need this lock meanwhile.
+                let ip = *show_ip.lock().unwrap();
+                let show = ip.map(updater::show_version);
                 let (latest_text, companion_update, mut message) = match &latest {
                     Ok(r) => (r.version.clone(), updater::newer(&r.version, updater::VERSION) && r.exe.is_some(), String::new()),
                     Err(e) => ("Unknown".to_string(), false, e.clone()),
@@ -79,10 +81,10 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let install = Rc::new(move |quietly: bool| {
         let Some(r) = rel.lock().unwrap().clone() else { return };
         let weak = weak.clone();
-        start2(Box::new(move || match updater::replace_self(&r) {
-            Ok(exe) => {
-                // Restart into the new version; it waits for this process to free the port.
-                let _ = std::process::Command::new(exe).args(if quietly { &["--updated", "--minimized"][..] } else { &["--updated"] }).spawn();
+        // Restarts into the new version, which waits for this process to free the port.
+        let args = if quietly { &["--updated", "--minimized"][..] } else { &["--updated"] };
+        start2(Box::new(move || match updater::replace_self(&r, args) {
+            Ok(()) => {
                 on_ui(&weak, |_| {
                     let _ = slint::quit_event_loop();
                 });
@@ -113,7 +115,12 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                 });
                 format!("Echo Show updated to {}.", r.apk_version().unwrap_or(&r.version))
             }
-            Err(e) => format!("Echo Show update failed: {e}"),
+            Err(e) => {
+                let message = format!("Echo Show update failed: {e}");
+                let toast = message.clone();
+                on_ui(&weak, move |ui| ui.set_toast(toast.into())); // the Configuration tab has the button but not the status
+                message
+            }
         }));
     });
 

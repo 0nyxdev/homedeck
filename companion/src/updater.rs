@@ -2,9 +2,6 @@
 //! on the Echo Show over wireless adb.
 //!
 //! Versions are CalVer `YYYY.M.N` (N counts releases within the month), tagged `vYYYY.M.N`.
-//! The source repo is private; each release is copied to a public, binaries-only repo, read without a login.
-//! If that has nothing, the private repo is tried with a token (GH_TOKEN / GITHUB_TOKEN or `gh auth token`),
-//! which GitHub needs because it answers 404 for a private repo.
 
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
@@ -60,46 +57,25 @@ fn hidden(program: &Path) -> Command {
     c
 }
 
-fn token() -> Option<String> {
-    ["GH_TOKEN", "GITHUB_TOKEN"].iter().find_map(|k| std::env::var(k).ok().filter(|t| !t.is_empty())).or_else(|| {
-        let out = hidden(Path::new("gh")).args(["auth", "token"]).output().ok()?;
-        Some(String::from_utf8(out.stdout).ok()?.trim().to_string()).filter(|t| !t.is_empty())
-    })
-}
-
 fn agent() -> ureq::Agent {
-    // ureq drops the Authorization header when GitHub redirects a download to its storage host.
     let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
     ureq::Agent::config_builder()
         .tls_config(tls)
         .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
+        // Per read, not in all: a slow line may take minutes over a download, but never goes silent this long.
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .build()
         .into()
 }
 
 fn get(url: &str, accept: &str) -> Result<ureq::Body, String> {
-    let call = |token: Option<&str>| {
-        let mut req = agent()
-            .get(url)
-            .header("Accept", accept)
-            .header("User-Agent", "homedeck-companion")
-            .header("X-GitHub-Api-Version", "2022-11-28");
-        if let Some(t) = token {
-            req = req.header("Authorization", format!("Bearer {t}"));
-        }
-        req.call().map(|r| r.into_body())
-    };
-    let result = match call(None) {
-        Err(ureq::Error::StatusCode(404)) => match token() {
-            Some(t) => call(Some(&t)),
-            None => return Err("No release found yet.".into()),
-        },
-        r => r,
-    };
-    result.map_err(|e| match e {
+    let request = agent()
+        .get(url)
+        .header("Accept", accept)
+        .header("User-Agent", "homedeck-companion")
+        .header("X-GitHub-Api-Version", "2022-11-28");
+    request.call().map(|r| r.into_body()).map_err(|e| match e {
         ureq::Error::StatusCode(404) => "No release found yet.".to_string(),
-        ureq::Error::StatusCode(401) => "GitHub rejected the login.".to_string(),
         ureq::Error::StatusCode(403) => "GitHub is limiting update checks. Try again in an hour.".to_string(),
         e => format!("GitHub unreachable: {e}"),
     })
@@ -126,7 +102,7 @@ pub fn latest() -> Result<Release, String> {
     parse_release(&json).ok_or_else(|| "The latest release has no version tag.".into())
 }
 
-/// Downloads an asset to `dest`, checking GitHub's SHA-256 when it has one.
+/// Downloads an asset to `dest`, if it matches the SHA-256 GitHub lists for it.
 pub fn download(asset: &Asset, dest: &Path) -> Result<(), String> {
     let bytes = get(&asset.url, "application/octet-stream")?
         .with_config()
@@ -142,25 +118,34 @@ fn verify(bytes: &[u8], digest: Option<&str>) -> Result<(), String> {
         return Err("Download was empty.".into());
     }
     match digest.and_then(|d| d.strip_prefix("sha256:")) {
-        Some(want) if hex::encode(Sha256::digest(bytes)) != want.to_ascii_lowercase() => Err("Download was corrupted (checksum mismatch).".into()),
-        _ => Ok(()),
+        Some(want) if hex::encode(Sha256::digest(bytes)) == want.to_ascii_lowercase() => Ok(()),
+        Some(_) => Err("Download was corrupted (checksum mismatch).".into()),
+        None => Err("GitHub lists no checksum for this download yet. Check for updates again in a few minutes.".into()),
     }
 }
 
-/// Swaps in the new exe beside the running one; the caller restarts. Windows allows renaming a
-/// running exe, so the old one moves aside and is deleted on the next start.
-pub fn replace_self(release: &Release) -> Result<PathBuf, String> {
+/// Swaps in the new exe beside the running one and starts it with `args`; the caller then quits. Windows allows
+/// renaming a running exe, so the old one moves aside and is deleted on the next start.
+pub fn replace_self(release: &Release, args: &[&str]) -> Result<(), String> {
     let asset = release.exe.as_ref().ok_or("This release has no companion download.")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let (new, old) = (exe.with_extension("new"), exe.with_extension("old"));
     download(asset, &new)?;
     let _ = std::fs::remove_file(&old);
     std::fs::rename(&exe, &old).map_err(|e| e.to_string())?;
-    if let Err(e) = std::fs::rename(&new, &exe) {
-        let _ = std::fs::rename(&old, &exe);
-        return Err(e.to_string());
+    // If the new one can't be put in place or won't start (held by a virus scanner, say), this version stays.
+    let started = std::fs::rename(&new, &exe).and_then(|()| Command::new(&exe).args(args).spawn());
+    if let Err(e) = started {
+        // The same scanner can hold the file here too, so keep trying: without it nothing starts at the next sign-in.
+        for _ in 0..20 {
+            if std::fs::rename(&old, &exe).is_ok() {
+                return Err(e.to_string());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        return Err(format!("{e}. The working version is now {}.", old.display()));
     }
-    Ok(exe)
+    Ok(())
 }
 
 pub fn cleanup_old() {
@@ -252,13 +237,15 @@ fn broadcast_result(out: &str) -> Option<i32> {
 pub fn install_on_show(ip: IpAddr, release: &Release) -> Result<(), String> {
     let asset = release.apk.as_ref().ok_or("This release has no HomeDeck download.")?;
     let (adb, serial) = connect(ip)?;
-    let activities = run_adb(&adb, &["-s", &serial, "shell", "dumpsys", "activity", "activities"])?;
-    if alarm_showing(&activities) {
-        return Err("An alarm is showing on the Echo Show. Try again after it's dismissed.".into());
-    }
     let apk = std::env::temp_dir().join(&asset.name);
     download(asset, &apk)?;
-    let result = run_adb(&adb, &["-s", &serial, "install", "-r", &apk.to_string_lossy()]);
+    // Asked right before installing, which stops HomeDeck: an alarm can start during the download.
+    let result = run_adb(&adb, &["-s", &serial, "shell", "dumpsys", "activity", "activities"]).and_then(|activities| {
+        if alarm_showing(&activities) {
+            return Err("An alarm is showing on the Echo Show. Try again after it's dismissed.".into());
+        }
+        run_adb(&adb, &["-s", &serial, "install", "-r", &apk.to_string_lossy()])
+    });
     let _ = std::fs::remove_file(&apk);
     let out = result?;
     if !out.contains("Success") {
@@ -350,7 +337,7 @@ mod tests {
         let good = format!("sha256:{}", hex::encode(Sha256::digest(b"abc")));
         assert!(verify(b"abc", Some(&good)).is_ok());
         assert!(verify(b"abd", Some(&good)).is_err());
-        assert!(verify(b"abc", None).is_ok());
+        assert!(verify(b"abc", None).is_err(), "nothing unchecked is installed");
         assert!(verify(b"", None).is_err());
     }
 

@@ -19,7 +19,7 @@ pub fn follow(ui: &AppWindow, menu: &TrayMenu, handle: TrayIcon, shared: &server
         ui.set_show_connected(connected);
         let (st, asked) = {
             let s = settings.lock().unwrap();
-            (s.status.clone().filter(|_| connected), s.mute)
+            (s.status.clone().filter(|_| connected), s.mute())
         };
         ui.set_st_known(st.is_some());
         let reading = st.as_ref().filter(|s| ui.get_tray_glucose() && !s.glucose.is_empty()).map(|s| (s.glucose.clone(), s.level.clone()));

@@ -4,9 +4,9 @@
 
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const PORT: u16 = 8765;
 
@@ -22,6 +22,16 @@ pub fn data_dir() -> PathBuf {
     base.join("HomeDeck").join("Companion")
 }
 
+/// Writes a file whole or not at all: a crash or full disk halfway leaves the old one.
+pub fn write_file(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    let new = path.with_extension("tmp");
+    let mut file = fs::File::create(&new)?;
+    file.write_all(bytes.as_ref())?;
+    file.sync_all()?; // or a power cut can keep the rename but not the contents
+    drop(file);
+    fs::rename(&new, path)
+}
+
 impl Pairing {
     /// Reuses saved credentials, even after the PC's address changes, so paired Shows keep working.
     pub fn load_or_create(ip: IpAddr) -> io::Result<Self> {
@@ -31,8 +41,8 @@ impl Pairing {
         if !cert.exists() || !key.exists() {
             let generated = rcgen::generate_simple_self_signed(vec![ip.to_string()])
                 .map_err(|e| io::Error::other(e.to_string()))?;
-            fs::write(&cert, generated.cert.pem())?;
-            fs::write(&key, generated.signing_key.serialize_pem())?;
+            write_file(&cert, generated.cert.pem())?;
+            write_file(&key, generated.signing_key.serialize_pem())?;
         }
         let token_file = dir.join("token");
         let token = match fs::read_to_string(&token_file) {
@@ -49,7 +59,7 @@ impl Pairing {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
         let token = hex::encode(bytes);
-        fs::write(data_dir().join("token"), &token)?;
+        write_file(&data_dir().join("token"), &token)?;
         Ok(token)
     }
 }
@@ -82,7 +92,17 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::base64_decode;
+    use super::{base64_decode, write_file};
+
+    #[test]
+    fn files_are_replaced_whole() {
+        let path = std::env::temp_dir().join(format!("homedeck-write-{}.json", std::process::id()));
+        write_file(&path, "a longer first version").unwrap();
+        write_file(&path, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        assert!(!path.with_extension("tmp").exists());
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn decodes_base64() {

@@ -63,15 +63,20 @@ pub fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::I
 
     // An Echo Show asking to pair: show the Allow prompt in front of everything.
     let pair = shared.pair.clone();
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     ui.on_pair_answer({
-        let (pair, weak) = (pair.clone(), ui.as_weak());
+        let (pair, weak, shown) = (pair.clone(), ui.as_weak(), shown.clone());
         move |allow| {
-            if let Some(req) = pair.lock().unwrap().as_mut() {
+            // Only the request on screen: another may have taken its place since the prompt was drawn.
+            let mut pair = pair.lock().unwrap();
+            let asked = pair.as_mut().filter(|r| r.id == *shown.borrow());
+            let answered = asked.is_some();
+            if let Some(req) = asked {
                 req.state = if allow { server::PairState::Allowed } else { server::PairState::Denied };
             }
             if let Some(ui) = weak.upgrade() {
                 ui.set_pair_request("".into());
-                if allow {
+                if allow && answered {
                     ui.set_toast("Allowed. The Echo Show connects in a few seconds.".into());
                 }
             }
@@ -79,21 +84,20 @@ pub fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::I
     });
     let weak = ui.as_weak();
     let prompt = slint::Timer::default();
-    let mut shown = String::new();
     prompt.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
         let Some(ui) = weak.upgrade() else { return };
         let waiting = pair.lock().unwrap().clone().filter(|r| r.state == server::PairState::Waiting && !r.expired());
         match waiting {
-            Some(r) if r.id != shown => {
-                shown = r.id.clone();
+            Some(r) if r.id != *shown.borrow() => {
+                *shown.borrow_mut() = r.id.clone();
                 ui.set_pair_request(match r.ip {
                     Some(ip) => format!("{} at {ip}", r.device),
                     None => r.device.clone(),
                 }.into());
                 bring_forward(&ui);
             }
-            None if !shown.is_empty() => {
-                shown.clear();
+            None if !shown.borrow().is_empty() => {
+                shown.borrow_mut().clear();
                 ui.set_pair_request("".into());
             }
             _ => {}

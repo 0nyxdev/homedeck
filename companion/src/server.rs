@@ -81,8 +81,9 @@ pub fn pairing_route(shared: &Shared, method: &Method, path: &str, body: &[u8], 
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "Echo Show".into());
             let mut pair = shared.pair.lock().unwrap();
-            // One request at a time; the same device may ask again, so a restarted search takes over.
-            if pair.as_ref().is_some_and(|p| p.state == PairState::Waiting && !p.expired() && p.ip != from) {
+            // One request at a time, until its device has collected the answer; the same device may ask again, so a
+            // restarted search takes over.
+            if pair.as_ref().is_some_and(|p| p.state != PairState::Denied && !p.expired() && p.ip != from) {
                 return Some(Reply::empty(409));
             }
             let mut id = [0u8; 16];
@@ -385,6 +386,7 @@ mod tests {
         assert_eq!(s.pair.lock().unwrap().as_ref().unwrap().device, "Kitchen");
 
         s.pair.lock().unwrap().as_mut().unwrap().state = PairState::Allowed;
+        assert_eq!(pairing_route(&s, &Method::Post, "/v1/pair", b"{}", other).unwrap().status, 409, "Allow can't be snatched");
         let ok = poll(&id);
         assert_eq!(ok.status, 200);
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&ok.body).unwrap()["token"], "t");

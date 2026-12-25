@@ -57,6 +57,35 @@ pub fn hide_menu() {
     }
 }
 
+thread_local! {
+    static MENU_WATCH: slint::Timer = slint::Timer::default();
+}
+
+/// Closes the menu once it loses focus or the mouse is pressed anywhere else, like a real menu. Runs only while it is open.
+fn watch_menu() {
+    let mut had_focus = false;
+    MENU_WATCH.with(|t| t.start(slint::TimerMode::Repeated, Duration::from_millis(80), move || {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowRect, IsWindowVisible};
+        let Some(hwnd) = own_window(windows::core::w!("HomeDeck menu")).filter(|&h| unsafe { IsWindowVisible(h) }.as_bool()) else {
+            MENU_WATCH.with(slint::Timer::stop);
+            return;
+        };
+        let (focused, pressed_outside) = unsafe {
+            let (mut rect, mut at) = (Default::default(), Default::default());
+            let _ = GetWindowRect(hwnd, &mut rect);
+            let _ = GetCursorPos(&mut at);
+            let inside = at.x >= rect.left && at.x < rect.right && at.y >= rect.top && at.y < rect.bottom;
+            let pressed = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
+            (GetForegroundWindow() == hwnd, pressed && !inside)
+        };
+        had_focus |= focused;
+        if pressed_outside || (had_focus && !focused) {
+            hide_menu();
+        }
+    }));
+}
+
 /// Shows the tray menu with a corner at the pointer, kept inside the work area whichever edge the taskbar is on.
 pub fn open_menu(menu: &TrayMenu, x: i32, y: i32) {
     use windows::Win32::Foundation::RECT;
@@ -74,6 +103,7 @@ pub fn open_menu(menu: &TrayMenu, x: i32, y: i32) {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
         }
+        watch_menu();
     }
 }
 
@@ -135,30 +165,6 @@ pub fn wire(ui: &AppWindow, menu: &TrayMenu) {
             _ => {}
         }
     });
-    // Closes the menu once it loses focus or the mouse is pressed anywhere else, like a real menu.
-    let menu_watch = slint::Timer::default();
-    let mut had_focus = false;
-    menu_watch.start(slint::TimerMode::Repeated, Duration::from_millis(80), move || {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowRect, IsWindowVisible};
-        let Some(hwnd) = own_window(windows::core::w!("HomeDeck menu")).filter(|&h| unsafe { IsWindowVisible(h) }.as_bool()) else {
-            had_focus = false;
-            return;
-        };
-        let (focused, pressed_outside) = unsafe {
-            let (mut rect, mut at) = (Default::default(), Default::default());
-            let _ = GetWindowRect(hwnd, &mut rect);
-            let _ = GetCursorPos(&mut at);
-            let inside = at.x >= rect.left && at.x < rect.right && at.y >= rect.top && at.y < rect.bottom;
-            let pressed = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
-            (GetForegroundWindow() == hwnd, pressed && !inside)
-        };
-        had_focus |= focused;
-        if pressed_outside || (had_focus && !focused) {
-            hide_menu();
-            had_focus = false;
-        }
-    });
     // One left click opens the window; a right click opens the menu at the pointer.
     let (weak, menu_weak) = (ui.as_weak(), menu.as_weak());
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| match event {
@@ -174,5 +180,4 @@ pub fn wire(ui: &AppWindow, menu: &TrayMenu) {
         }
         _ => {}
     }));
-    std::mem::forget(menu_watch); // lives for the whole run
 }

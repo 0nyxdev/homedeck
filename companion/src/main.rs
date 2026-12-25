@@ -58,7 +58,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(code) = speaker::run_elevated() {
         std::process::exit(code);
     }
-    updater::cleanup_old();
     // Started at sign-in, the network may not be up yet: carry on, the status timer shows the address once it is.
     let ip = local_ip_address::local_ip().unwrap_or(std::net::Ipv4Addr::LOCALHOST.into());
     let pairing = Pairing::load_or_create(ip)?;
@@ -77,6 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let snapshot_dir = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
     if snapshot_dir.is_none() && !single_instance(ui.as_weak()) {
         return Ok(());
+    }
+    if snapshot_dir.is_none() {
+        buttons::remove_unused_images();
     }
     let icon = tray::app_icon(64);
     ui.set_app_icon(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(icon.as_raw(), 64, 64)));
@@ -171,8 +173,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = shared.settings.clone();
     ui.on_toggle_mute(move || {
         let mut s = settings.lock().unwrap();
-        let muted = s.mute.unwrap_or_else(|| s.status.as_ref().is_some_and(|st| st.muted));
-        s.mute = Some(!muted);
+        let muted = s.mute().unwrap_or_else(|| s.status.as_ref().is_some_and(|st| st.muted));
+        s.ask_mute(!muted);
     });
     let settings = shared.settings.clone();
     ui.on_test_alarm_released(move || settings.lock().unwrap().release_test());
@@ -195,6 +197,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !started_with("--minimized") && (started_with("--updated") || !ui.get_start_in_tray()) {
         ui.show()?;
     }
+    // Only now: a new version that can't get this far must not take the last working one with it.
+    updater::cleanup_old();
     slint::run_event_loop_until_quit()?;
     Ok(())
 }

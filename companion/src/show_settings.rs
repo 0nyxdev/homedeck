@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 #[derive(Deserialize, Serialize, Clone, PartialEq, Debug)]
 pub struct Field {
@@ -72,7 +73,6 @@ impl Field {
     }
 }
 
-/// "FFAA00" or "#ffaa00" as 0xRRGGBB.
 /// Flips one day (0 = Monday) of a "1111100" days value; anything malformed counts as every day.
 pub fn flip_day(value: &str, day: usize) -> String {
     let mut days: Vec<u8> = if value.len() == 7 && value.bytes().all(|b| b == b'0' || b == b'1') { value.bytes().collect() } else { vec![b'1'; 7] };
@@ -82,6 +82,7 @@ pub fn flip_day(value: &str, day: usize) -> String {
     String::from_utf8(days).unwrap_or_default()
 }
 
+/// "FFAA00" or "#ffaa00" as 0xRRGGBB.
 pub fn hex_rgb(v: &str) -> Option<u32> {
     let h = v.trim().trim_start_matches('#');
     (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten()
@@ -145,24 +146,38 @@ pub struct ShowSettings {
     next_id: u64,
     /// Outcome of the last edits: None while none finished, Some("") saved, Some(reason) rejected.
     pub outcome: Option<String>,
-    /// Bumped whenever fields, outcome or status change, so the window knows to redraw.
+    /// Bumped when fields or outcome change, so the window rebuilds the form. Not for status, which it doesn't show:
+    /// room light alone changes that every few seconds.
     pub revision: u64,
     pub status: Option<Status>,
-    /// Mute mode the user asked for here; cleared once the Show reports it.
-    pub mute: Option<bool>,
-    /// Alarm test asked for here; handed to the Show with the next reply, once.
-    pub test_alarm: Option<String>,
+    /// Mute mode the user asked for here, and when; cleared once the Show reports it.
+    mute: Option<(bool, Instant)>,
+    /// Alarm test asked for here, and when; handed to the Show with the next reply, once.
+    test_alarm: Option<(String, Instant)>,
     /// Unsaved volume and sound to go with [`Self::test_alarm`].
-    pub test_volume: Option<i64>,
-    pub test_sound: Option<String>,
+    test_volume: Option<i64>,
+    test_sound: Option<String>,
 }
 
+/// How long a mute or alarm test waits for the Show. Collected hours later, back from a power cut, it would silence
+/// alarms, or sound one, long after anyone meant it.
+const ASK_WAIT: Duration = Duration::from_secs(30);
+
 impl ShowSettings {
+    pub fn ask_mute(&mut self, on: bool) {
+        self.mute = Some((on, Instant::now()));
+    }
+
+    /// The mute mode asked for here that the Show has yet to confirm.
+    pub fn mute(&self) -> Option<bool> {
+        self.mute.filter(|(_, asked)| asked.elapsed() < ASK_WAIT).map(|(on, _)| on)
+    }
+
     /// Asks for a test of one alarm, with the volume and sound in `drafts` where they have unsaved edits.
     pub fn start_test(&mut self, kind: &str, drafts: &BTreeMap<String, String>) {
         self.test_volume = drafts.get("alarmVolumePercent").and_then(|v| v.trim().parse().ok()).filter(|v| (0..=100).contains(v));
         self.test_sound = drafts.get(&format!("alarmSound{kind}")).cloned();
-        self.test_alarm = Some(kind.into());
+        self.test_alarm = Some((kind.into(), Instant::now()));
     }
 
     /// Queues edits for the Show, replacing any it has not collected yet.
@@ -177,7 +192,7 @@ impl ShowSettings {
     /// Ends a held test. A click too quick for the Show to have collected the test leaves it to play its 10 seconds.
     pub fn release_test(&mut self) {
         if self.test_alarm.is_none() {
-            self.test_alarm = Some("STOP".into());
+            self.test_alarm = Some(("STOP".into(), Instant::now()));
         }
     }
 
@@ -196,18 +211,16 @@ impl ShowSettings {
             self.fields = report.fields;
             self.revision += 1;
         }
-        if report.status != self.status {
-            self.status = report.status;
-            self.revision += 1;
-        }
-        if self.status.as_ref().is_some_and(|s| Some(s.muted) == self.mute) {
+        self.status = report.status;
+        if self.status.as_ref().is_some_and(|s| Some(s.muted) == self.mute()) {
             self.mute = None;
         }
         let (id, edits) = match &self.pending {
             Some(p) => (p.id, p.edits.clone()),
             None => (0, BTreeMap::new()),
         };
-        Edits { id, edits, mute: self.mute, test_alarm: self.test_alarm.take(), test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false }
+        let test_alarm = self.test_alarm.take().filter(|(_, asked)| asked.elapsed() < ASK_WAIT).map(|(kind, _)| kind);
+        Edits { id, edits, mute: self.mute(), test_alarm, test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false }
     }
 }
 
@@ -304,7 +317,8 @@ mod tests {
 
     #[test]
     fn mute_requests_last_until_the_show_reports_them() {
-        let mut s = ShowSettings { mute: Some(true), ..Default::default() };
+        let mut s = ShowSettings::default();
+        s.ask_mute(true);
         let status = |muted| Some(Status { muted, glucose: "5.2".into(), ..Default::default() });
         let mut r = report(0, None, "true");
         r.status = status(false);
@@ -315,6 +329,26 @@ mod tests {
         r.status = status(true);
         assert_eq!(s.report(r).mute, None);
         assert_eq!(s.status.as_ref().map(|s| s.glucose.as_str()), Some("5.2"));
+    }
+
+    #[test]
+    fn a_mute_the_show_never_collected_is_dropped() {
+        let Some(long_ago) = Instant::now().checked_sub(ASK_WAIT) else { return };
+        let mut s = ShowSettings { mute: Some((true, long_ago)), ..Default::default() };
+        assert_eq!(s.mute(), None);
+        assert_eq!(s.report(report(0, None, "true")).mute, None);
+    }
+
+    #[test]
+    fn a_status_change_does_not_rebuild_the_form() {
+        let mut s = ShowSettings::default();
+        s.report(report(0, None, "true"));
+        let before = s.revision;
+        let mut r = report(0, None, "true");
+        r.status = Some(Status { lux: Some(12.5), ..Default::default() });
+        s.report(r);
+        assert_eq!(s.revision, before);
+        assert_eq!(s.status.as_ref().and_then(|s| s.lux), Some(12.5));
     }
 
     #[test]
@@ -332,7 +366,7 @@ mod tests {
 
     #[test]
     fn alarm_tests_are_sent_once() {
-        let mut s = ShowSettings { test_alarm: Some("URGENT_LOW".into()), ..Default::default() };
+        let mut s = ShowSettings { test_alarm: Some(("URGENT_LOW".into(), Instant::now())), ..Default::default() };
         let reply = s.report(report(0, None, "true"));
         assert_eq!(serde_json::to_value(&reply).unwrap()["testAlarm"], "URGENT_LOW");
         let again = s.report(report(0, None, "true"));
@@ -340,8 +374,10 @@ mod tests {
         // Held past a collection, release stops it; a quick click is left to play.
         s.release_test();
         assert_eq!(s.report(report(0, None, "true")).test_alarm.as_deref(), Some("STOP"));
-        s.test_alarm = Some("LOW".into());
+        s.test_alarm = Some(("LOW".into(), Instant::now()));
         s.release_test();
         assert_eq!(s.report(report(0, None, "true")).test_alarm.as_deref(), Some("LOW"));
+        s.test_alarm = Instant::now().checked_sub(ASK_WAIT).map(|asked| ("LOW".into(), asked));
+        assert_eq!(s.report(report(0, None, "true")).test_alarm, None, "one nobody collected in time never sounds");
     }
 }
