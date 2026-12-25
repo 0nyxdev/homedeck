@@ -154,6 +154,7 @@ jobs:
       - name: Build
         env:
           HOMEDECK_VERSION: ${{ needs.plan.outputs.version }}
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld # ships with Rust; faster than link.exe
         run: |
           cargo build --release
           mv target/release/homedeck-companion.exe "../homedeck-companion-$HOMEDECK_VERSION.exe"
