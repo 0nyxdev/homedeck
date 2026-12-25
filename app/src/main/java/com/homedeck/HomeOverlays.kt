@@ -31,6 +31,7 @@ import com.homedeck.settings.inQuietHours
 import com.homedeck.settings.sameServer
 import com.homedeck.settings.withHeadersFrom
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.quick.QuickPanel
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.resolveNight
@@ -135,7 +136,7 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
     val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
     val away by app.phoneAway.collectAsState()
     val mutedUntil by app.mutedUntil.collectAsState()
-    val night = resolveNight(settings.themeMode, settings.inQuietHours(localTime(now)))
+    val night = resolveNight(settings.themeMode, settings.inQuietHours(localDateTime(now)))
     // Settings are read fresh before each save so a toggle never writes back a stale copy.
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
     QuickPanel(
@@ -146,8 +147,8 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
         phoneAway = away,
         muteButton = mutedUntil > 0L,
         mutedUntil = mutedUntilText(mutedUntil),
-        alarmHours = settings.alarmHoursText(localTime(now)),
-        quietUntil = settings.alarmsQuietUntil(localTime(now)),
+        alarmHours = settings.alarmHoursText(localDateTime(now)),
+        quietUntil = settings.alarmsQuietUntil(localDateTime(now)),
         nightOn = settings.themeMode == ThemeMode.NIGHT,
         brightness = if (night) max(settings.nightBrightness, 1) else settings.dayBrightnessPercent,
         onPause = { m -> scope.launch { app.settingsRepo.pauseAlarmsUntil(System.currentTimeMillis() + m * MINUTE_MS) } },

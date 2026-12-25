@@ -14,8 +14,6 @@ import com.homedeck.glucose.Trend
 import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.ThemeMode
 import kotlinx.coroutines.delay
-import java.time.Instant
-import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -96,25 +94,11 @@ fun rememberNowMillis(periodMs: Long = 60_000L): State<Long> {
 /** Milliseconds until the next multiple of [periodMs]. Always positive. */
 fun msUntilNextBoundary(nowMs: Long, periodMs: Long): Long = periodMs - nowMs % periodMs
 
-/** True when [hour] (0-23) falls in the night window; a window such as 22 to 7 wraps midnight. */
-fun isNightAt(hour: Int, startHour: Int, endHour: Int): Boolean = when {
-    startHour == endHour -> false
-    startHour < endHour -> hour in startHour until endHour
-    else -> hour >= startHour || hour < endHour
-}
-
 /** DAY and NIGHT force the theme; AUTO follows the quiet-hours schedule. */
 fun resolveNight(mode: ThemeMode, quiet: Boolean): Boolean = when (mode) {
     ThemeMode.DAY -> false
     ThemeMode.NIGHT -> true
     ThemeMode.AUTO -> quiet
-}
-
-/** DAY and NIGHT force the theme; AUTO follows the night schedule. */
-fun resolveNight(mode: ThemeMode, hour: Int, startHour: Int, endHour: Int): Boolean = when (mode) {
-    ThemeMode.DAY -> false
-    ThemeMode.NIGHT -> true
-    ThemeMode.AUTO -> isNightAt(hour, startHour, endHour)
 }
 
 /** Eases colours towards [target] over [durationMs] (0 = jump). Used for the day/night transition. */
@@ -133,8 +117,6 @@ fun rememberAnimatedPalette(target: Palette, durationMs: Int = 1_500): Palette {
         chartLow = animateColorAsState(target.chartLow, spec, label = "chartLow").value,
     )
 }
-
-fun localHour(millis: Long): Int = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).hour
 
 /** Canonical mg/dL shown as mg/dL (whole) or mmol/L (one decimal). */
 fun formatGlucose(mgdl: Double, units: GlucoseUnit): String =

@@ -233,7 +233,7 @@ class LibreLinkUpClientTest {
     }
 
     @Test
-    fun connectionsKeepIdsSensorAndLatestAndSkipMissingIds() = runBlocking {
+    fun connectionsKeepIdsAndSkipMissingOnes() = runBlocking {
         server.enqueue(respond("login_ok.json"))
         server.enqueue(respond("connections_multi.json"))
         val client = client()
@@ -241,18 +241,13 @@ class LibreLinkUpClientTest {
         val connections = client.connections(client.login(creds))
 
         assertEquals(listOf("fixture-patient-1", "fixture-patient-2"), connections.map { it.patientId })
-        assertEquals("FIXTURE-SN-0001", connections[0].sensor?.serialNumber)
-        assertEquals(1765000000_000L, connections[0].sensor?.activatedAtMillis)
-        assertEquals(104.0, connections[0].latest!!.mgdl, 0.0)
-        assertNull(connections[1].sensor?.serialNumber)
-        assertNull(connections[1].latest)
     }
 
     @Test
     fun chooseConnectionUsesPreferredPatientOrFirst() {
         val connections = listOf(
-            LibreLinkUpConnection("fixture-patient-1", null, null),
-            LibreLinkUpConnection("fixture-patient-2", null, null),
+            LibreLinkUpConnection("fixture-patient-1"),
+            LibreLinkUpConnection("fixture-patient-2"),
         )
 
         assertEquals("fixture-patient-1", chooseConnection(connections)?.patientId)

@@ -184,7 +184,7 @@ object AlarmController {
         handler.postDelayed(endTest, TEST_MILLIS)
         if (!showScreen) return
         _status.value = Status(state, type, lastReading, playbackFailed = !started, audioMuted = audioMuted(), display = display)
-        context.startActivity(alarmIntent(context, type, test = true))
+        context.startActivity(alarmIntent(context, test = true))
     }
 
     /** Ends a test: silences it and closes its screen. Real alarm state is untouched. */
@@ -395,10 +395,9 @@ object AlarmController {
             .apply { acquire(WAKE_LOCK_MILLIS) }
     }
 
-    private fun alarmIntent(context: Context, type: AlarmType, test: Boolean): Intent =
+    private fun alarmIntent(context: Context, test: Boolean): Intent =
         Intent(context, AlarmActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(AlarmActivity.EXTRA_TYPE, type.name)
             .putExtra(AlarmActivity.EXTRA_TEST, test)
 
     private fun postFullScreenNotification(context: Context, type: AlarmType) {
@@ -408,7 +407,7 @@ object AlarmController {
         // while HomeDeck (the home app) is in use it degrades to a heads-up. Launch directly as well:
         // the home app is always allowed to start activities. The notification stays as the fallback.
         try {
-            context.startActivity(alarmIntent(context, type, test = false))
+            context.startActivity(alarmIntent(context, test = false))
         } catch (e: RuntimeException) {
             Log.w("AlarmController", "Direct alarm launch failed; relying on full-screen notification", e)
         }
@@ -418,7 +417,7 @@ object AlarmController {
         val pending = PendingIntent.getActivity(
             context,
             NOTIFICATION_ID,
-            alarmIntent(context, type, test = false),
+            alarmIntent(context, test = false),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)

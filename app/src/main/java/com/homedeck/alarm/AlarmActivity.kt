@@ -109,7 +109,6 @@ class AlarmActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_TYPE = "alarm_type"
         const val EXTRA_TEST = "alarm_test"
     }
 }

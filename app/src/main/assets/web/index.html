@@ -293,9 +293,9 @@ async function loadDeck() {
   $("tiles").innerHTML = buttons.length ? "" : `<p class="note">No deck buttons yet. Add them to a configuration file and import it.</p>`;
   buttons.forEach((b) => {
     const el = document.createElement("button");
-    el.className = "tile"; el.disabled = !b.remote;
+    el.className = "tile"; 
     if (b.color) el.style.background = b.color.startsWith("#") ? b.color : "#" + b.color;
-    el.innerHTML = `<span></span><small>${b.remote ? "Tap to run" : "Device only"}</small>`;
+    el.innerHTML = `<span></span><small>Tap to run</small>`;
     el.firstChild.textContent = b.label;
     el.onclick = async () => {
       el.classList.remove("ok", "fail");
@@ -314,8 +314,8 @@ const ENUMS = {
   defaultPanel: [["CLOCK", "Clock"], ["GLUCOSE", "Glucose"]],
 };
 const LABELS = {
-  units: ["Glucose units", ""], urgentLowMgDl: ["Urgent low", "mg/dL"], lowMgDl: ["Low", "mg/dL"], highMgDl: ["High", "mg/dL"],
-  staleMinutes: ["Stale after", "minutes"], haBaseUrl: ["Home Assistant URL", "a new one needs its token entered on the device"], themeMode: ["Theme", ""],
+  units: ["Glucose units", ""],
+  haBaseUrl: ["Home Assistant URL", "a new one needs its token entered on the device"], themeMode: ["Theme", ""],
   nightStyle: ["Night style", "Dimmed colour keeps green / amber / red readable"], nightDimStartHour: ["Quiet hours start", "hour 0-23"], nightDimEndHour: ["Quiet hours end", "hour 0-23"],
   blankDuringQuietHours: ["Blank screen during quiet hours", "Tap the display to wake"], screenTimeoutMinutes: ["Blank after inactivity", "minutes, 0 = off"],
   nightBrightness: ["Night brightness", "%"], dayBrightnessPercent: ["Day brightness", "%"], clock24h: ["24-hour clock", ""],

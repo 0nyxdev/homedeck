@@ -10,14 +10,12 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class HomeAssistantClientTest {
-    private val button = DeckButton(
-        id = "1", label = "Desk", entityId = "light.desk", service = "light.toggle",
-        data = JsonObject(mapOf("brightness_pct" to JsonPrimitive(40))),
-    )
+    private fun request() =
+        HomeAssistantClient.serviceRequest("https://ha.local:8123", "tok", "light.desk", "light.toggle", JsonObject(mapOf("brightness_pct" to JsonPrimitive(40))))
 
     @Test
     fun serviceRequestTargetsDomainAndService() {
-        val req = HomeAssistantClient.serviceRequest("https://ha.local:8123", "tok", button)
+        val req = request()
         assertEquals("https://ha.local:8123/api/services/light/toggle", req.url.toString())
         assertEquals("POST", req.method)
         assertEquals("Bearer tok", req.header("Authorization"))
@@ -25,7 +23,7 @@ class HomeAssistantClientTest {
 
     @Test
     fun serviceBodyCarriesEntityAndData() {
-        val req = HomeAssistantClient.serviceRequest("https://ha.local:8123", "tok", button)
+        val req = request()
         assertEquals("""{"entity_id":"light.desk","brightness_pct":40}""", bodyOf(req))
     }
 

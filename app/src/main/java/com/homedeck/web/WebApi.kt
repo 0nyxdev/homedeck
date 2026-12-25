@@ -1,6 +1,5 @@
 package com.homedeck.web
 
-import com.homedeck.deck.DeckAction
 import com.homedeck.deck.DeckButton
 import com.homedeck.glucose.GlucoseEntity
 import com.homedeck.glucose.GlucoseState
@@ -98,25 +97,18 @@ class WebApi(private val deps: WebDeps, private val limiter: FailureLimiter = Fa
 
     private suspend fun deck(): Response {
         val json = deps.buttons().joinToString(",", "[", "]") { b ->
-            "{\"id\":${quote(b.id)},\"label\":${quote(b.label)},\"icon\":${quote(b.icon)},\"color\":${quote(b.color)}," +
-                "\"remote\":${isRemote(b.resolvedAction)}}"
+            "{\"id\":${quote(b.id)},\"label\":${quote(b.label)},\"icon\":${quote(b.icon)},\"color\":${quote(b.color)}}"
         }
         return Response.json(200, json)
     }
 
     private suspend fun press(id: String): Response {
         val button = deps.buttons().firstOrNull { it.id == id } ?: return Response.error(404, "No such button")
-        // Screen-only actions (launch an app, change pages, brightness) make no sense from a PC.
-        if (!isRemote(button.resolvedAction)) return Response.error(409, "That button only works on the device screen")
         return deps.press(button).fold(
             onSuccess = { Response.json(200, "{\"ok\":true}") },
             onFailure = { Response.error(409, it.message ?: "Action failed") },
         )
     }
-
-    private fun isRemote(a: DeckAction): Boolean =
-        a is DeckAction.HaService || a is DeckAction.HaToggle || a is DeckAction.Http ||
-            a is DeckAction.Webhook || a is DeckAction.WakeOnLan
 
     private companion object {
         // The page loads nothing external; lock it down accordingly.

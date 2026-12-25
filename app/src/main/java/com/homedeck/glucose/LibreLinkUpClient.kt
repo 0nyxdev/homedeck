@@ -46,18 +46,8 @@ data class LibreLinkUpSession(
     override fun toString() = "LibreLinkUpSession(baseUrl=$baseUrl, redacted)"
 }
 
-/** Sensor details from a connection. Fields are optional: the provider may omit any of them. */
-data class LibreLinkUpSensor(
-    val serialNumber: String?,
-    val activatedAtMillis: Long?,
-)
-
 /** One sharing connection on the follower account, keyed by [patientId]. */
-data class LibreLinkUpConnection(
-    val patientId: String,
-    val sensor: LibreLinkUpSensor?,
-    val latest: GlucoseReading?,
-)
+data class LibreLinkUpConnection(val patientId: String)
 
 sealed class LibreLinkUpException(message: String) : Exception(message) {
     class NotConfigured : LibreLinkUpException("LibreLinkUp is not configured")
@@ -125,13 +115,8 @@ class LibreLinkUpClient(
     /** All usable connections. Entries without a patientId are skipped. */
     suspend fun connections(session: LibreLinkUpSession): List<LibreLinkUpConnection> {
         val data = send(session.authorized("/llu/connections")) { LibreLinkUpException.SessionExpired() }
-        return decoding { json.decodeFromJsonElement<List<Connection>>(data) }.mapNotNull { c ->
-            val id = c.patientId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            LibreLinkUpConnection(
-                patientId = id,
-                sensor = c.sensor?.let { LibreLinkUpSensor(it.serialNumber, it.activatedAtSeconds?.times(1000)) },
-                latest = c.glucoseMeasurement?.toReading(),
-            )
+        return decoding { json.decodeFromJsonElement<List<Person>>(data) }.mapNotNull { c ->
+            c.patientId?.takeIf { it.isNotBlank() }?.let(::LibreLinkUpConnection)
         }
     }
 
@@ -255,16 +240,11 @@ private data class User(val id: String)
 private data class AuthTicket(val token: String, val expires: Long)
 
 @Serializable
-private data class Connection(
-    val patientId: String? = null,
-    val sensor: Sensor? = null,
-    val glucoseMeasurement: Measurement? = null,
-)
+private data class Person(val patientId: String? = null)
 
 @Serializable
-private data class Sensor(
-    @SerialName("sn") val serialNumber: String? = null,
-    @SerialName("a") val activatedAtSeconds: Long? = null,
+private data class Connection(
+    val glucoseMeasurement: Measurement? = null,
 )
 
 @Serializable

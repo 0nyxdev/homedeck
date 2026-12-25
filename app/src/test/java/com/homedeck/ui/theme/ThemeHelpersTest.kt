@@ -10,15 +10,11 @@ import org.junit.Test
 
 class ThemeHelpersTest {
     @Test
-    fun forcedModesIgnoreSchedule() {
-        assertFalse(resolveNight(ThemeMode.DAY, 23, 22, 7))
-        assertTrue(resolveNight(ThemeMode.NIGHT, 12, 22, 7))
-    }
-
-    @Test
-    fun autoFollowsScheduleIncludingWrap() {
-        assertTrue(resolveNight(ThemeMode.AUTO, 23, 22, 7))
-        assertFalse(resolveNight(ThemeMode.AUTO, 12, 22, 7))
+    fun forcedModesIgnoreQuietHoursAndAutoFollowsThem() {
+        assertFalse(resolveNight(ThemeMode.DAY, quiet = true))
+        assertTrue(resolveNight(ThemeMode.NIGHT, quiet = false))
+        assertTrue(resolveNight(ThemeMode.AUTO, quiet = true))
+        assertFalse(resolveNight(ThemeMode.AUTO, quiet = false))
     }
 
     @Test

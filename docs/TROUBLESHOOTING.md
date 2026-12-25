@@ -27,7 +27,7 @@ Unofficial API. Endpoints may have changed. Compare with the reference projects 
 
 ## Alarms do not sound
 
-- Alarms are driven by glucose state and settings, but alarm state is lost on process restart (see `ALARM_BEHAVIOUR.md`).
+- Check they aren't paused: the mute button, a pause on the quick page, alarm hours, and a paired phone that is away all leave only urgent low.
 - Check the alarm volume is not zero and the device is not in Do Not Disturb.
 - Check the status for `playbackFailed`.
 

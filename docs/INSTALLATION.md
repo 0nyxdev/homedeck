@@ -94,6 +94,6 @@ Open the Glucose settings to enter LibreLinkUp follower credentials (see `GLUCOS
 ## 7. Updating, backup, removing
 
 - Update: `adb install -r new.apk`. Settings are kept.
-- Remove credentials: use the app's clear-credentials action (not yet exposed in UI); until then, `adb shell pm clear com.homedeck` wipes all app data.
+- Remove credentials: use the clear-credentials action in Settings. `adb shell pm clear com.homedeck` wipes all app data.
 - Uninstall: `adb uninstall com.homedeck`. Re-enable the original launcher first.
 - Backup and restore of settings: not implemented.

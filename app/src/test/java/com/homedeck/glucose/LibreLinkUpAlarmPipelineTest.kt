@@ -139,6 +139,16 @@ class LibreLinkUpAlarmPipelineTest {
     }
 
     @Test
+    fun someoneElsesOddReadingDoesNotStopThePoll() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = LibreLinkUpClient(baseUrl = server.url("/").toString().trimEnd('/'))
+            server.enqueue(MockResponse().setBody("""{"status":0,"data":[{"patientId":"a","glucoseMeasurement":{"TrendArrow":"odd"}},{"patientId":"b"}]}"""))
+            assertEquals(listOf("a", "b"), client.connections(LibreLinkUpSession("${server.url("")}".trimEnd('/'), "t", "id", Long.MAX_VALUE)).map { it.patientId })
+        }
+    }
+
+    @Test
     fun clearingTheSelectedPersonGoesBackToTheFirstConnection() = runBlocking {
         MockWebServer().use { server ->
             server.start()

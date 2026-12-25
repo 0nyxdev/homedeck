@@ -101,6 +101,7 @@ import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
 import com.homedeck.ui.Palette
 import com.homedeck.ui.clock.ClockPanel
+import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.glucose.GlucosePanel
 import com.homedeck.ui.rememberAnimatedPalette
 import com.homedeck.ui.rememberNowMillis
@@ -110,9 +111,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.DateFormat
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Date
 import kotlin.math.max
@@ -220,7 +218,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val glucose by app.glucose.state.collectAsState()
     // The hour, not the minute, so this whole tree recomposes once an hour rather than every minute.
     val now = rememberNowMillis()
-    val hour by remember { derivedStateOf { localTime(now.value).truncatedTo(ChronoUnit.HOURS) } }
+    val hour by remember { derivedStateOf { localDateTime(now.value).truncatedTo(ChronoUnit.HOURS) } }
     val quiet = settings.inQuietHours(hour)
 
     // Any touch counts as activity: it restarts the inactivity dim timer and the idle return on the pager.
@@ -412,8 +410,6 @@ private fun PhoneIndicator(app: HomeDeckApp, modifier: Modifier) {
         }
     }
 }
-
-internal fun localTime(millis: Long): LocalDateTime = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime()
 
 /** "07:00" for a timed mute, null for one that lasts until the button is pressed again. */
 internal fun mutedUntilText(until: Long): String? =

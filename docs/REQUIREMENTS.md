@@ -738,7 +738,7 @@ Evidence paths are relative to the repo root. Line numbers refer to the current 
 | S31.1 | Compile, test, lint after each phase | Partial | `ci.yml` | CI exists. Per-phase process not verifiable. |
 | S31.2 | Update roadmap after each phase | Partial | `docs/ROADMAP.md` | Not audited. |
 | S31.3 | Commit and push completed work | Partial | `git log` | Local commits exist. Push not verifiable. |
-| S31.4 | No placeholder implementations in completed MVP features | Partial | `deck/DeckButton.kt:20`, `app/src/test/java/com/homedeck/ExampleUnitTest.kt` | `icon` field unused. Template test left in place. |
+| S31.4 | No placeholder implementations in completed MVP features | Partial | `deck/DeckButton.kt:20` | `icon` field unused. |
 
 ## S32 Final acceptance criteria
 

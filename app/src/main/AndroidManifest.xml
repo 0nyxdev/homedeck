@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Android 11 package visibility: lets LaunchApp resolve launchable apps. -->
+    <!-- Android 11 package visibility: LAUNCHER lets remote support see Tailscale, HOME lets Settings find other home screens. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

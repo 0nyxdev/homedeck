@@ -30,9 +30,6 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
         .build()
 
     /** POST {base}/api/services/{domain}/{service} with body {"entity_id": ..., ...data}. */
-    suspend fun callService(baseUrl: String, token: String, button: DeckButton): Result<Unit> =
-        callService(baseUrl, token, button.entityId, button.service, button.data)
-
     suspend fun callService(baseUrl: String, token: String, entityId: String, service: String, data: JsonObject?): Result<Unit> =
         execute { serviceRequest(baseUrl, token, entityId, service, data) }.map { }
 
@@ -95,9 +92,6 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
 
         private val defaultHttp = OkHttpClient()
         private val JSON = "application/json".toMediaType()
-
-        internal fun serviceRequest(baseUrl: String, token: String, button: DeckButton): Request =
-            serviceRequest(baseUrl, token, button.entityId, button.service, button.data)
 
         internal fun serviceRequest(baseUrl: String, token: String, entityId: String, service: String, data: JsonObject?): Request {
             val (domain, name) = splitService(service)
