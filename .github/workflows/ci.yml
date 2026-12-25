@@ -4,7 +4,9 @@ name: CI
 # companion tests, plus, for a change to the app or companion on main, the release builds. A release
 # (CalVer vYYYY.M.N, N counting releases that month) is published only when every check passed.
 on:
+  # Branches are tested through their pull request; running on both events did everything twice.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch: # cuts a release from main even when no app or companion file changed
 
