@@ -34,6 +34,13 @@ pub struct Release {
     pub exe: Option<Asset>,
 }
 
+impl Release {
+    /// The APK's own version, from its name: a release that didn't change the app carries the previous APK.
+    pub fn apk_version(&self) -> Option<&str> {
+        self.apk.as_ref()?.name.strip_prefix("homedeck-")?.strip_suffix(".apk")
+    }
+}
+
 /// Numeric parts of a version; "dev" and other non-numeric versions sort before every release.
 fn parts(v: &str) -> Vec<u64> {
     v.trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect()
@@ -295,7 +302,7 @@ mod tests {
         let ip: IpAddr = std::env::var("HOMEDECK_SHOW_IP").unwrap().parse().unwrap();
         let release = latest().unwrap();
         install_on_show(ip, &release).unwrap();
-        assert_eq!(show_version(ip).unwrap(), release.version);
+        assert_eq!(Some(show_version(ip).unwrap().as_str()), release.apk_version());
     }
 
     /// Re-sends this PC's current code, so an already-paired Show ends up paired exactly as before.
@@ -326,12 +333,13 @@ mod tests {
             "assets": [
                 {"name": "HomeDeckCompanionSetup-2026.12.3.exe", "url": "https://api/0"},
                 {"name": "homedeck-companion-2026.12.3.exe", "url": "https://api/1", "digest": "sha256:ab"},
-                {"name": "homedeck-2026.12.3.apk", "url": "https://api/2"}
+                {"name": "homedeck-2026.12.1.apk", "url": "https://api/2"}
             ]
         });
         let r = parse_release(&json).unwrap();
         assert_eq!(r.version, "2026.12.3");
         assert_eq!(r.exe.as_ref().unwrap().url, "https://api/1", "the exe, not the installer");
+        assert_eq!(r.apk_version(), Some("2026.12.1"), "an unchanged app keeps its version");
         assert_eq!(r.exe.unwrap().digest.as_deref(), Some("sha256:ab"));
         assert_eq!(r.apk.unwrap().url, "https://api/2");
         assert!(parse_release(&serde_json::json!({"assets": []})).is_none());

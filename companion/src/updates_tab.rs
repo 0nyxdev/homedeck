@@ -51,7 +51,7 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                 };
                 let (show_text, show_update) = match (&show, &latest) {
                     (None, _) => (String::new(), false),
-                    (Some(Ok(v)), Ok(r)) => (v.clone(), updater::newer(&r.version, v) && r.apk.is_some()),
+                    (Some(Ok(v)), Ok(r)) => (v.clone(), r.apk_version().is_some_and(|apk| updater::newer(apk, v))),
                     (Some(Ok(v)), Err(_)) => (v.clone(), false),
                     (Some(Err(e)), _) => {
                         message = e.clone();
@@ -101,12 +101,12 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
         let weak = weak.clone();
         start3(Box::new(move || match updater::install_on_show(ip, &r) {
             Ok(()) => {
-                let version = r.version.clone();
+                let version = r.apk_version().unwrap_or(&r.version).to_string();
                 on_ui(&weak, move |ui| {
                     ui.set_show_update(false);
                     ui.set_show_version(version.into());
                 });
-                format!("Echo Show updated to {}.", r.version)
+                format!("Echo Show updated to {}.", r.apk_version().unwrap_or(&r.version))
             }
             Err(e) => format!("Echo Show update failed: {e}"),
         }));
