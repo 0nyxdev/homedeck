@@ -342,7 +342,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().then(if (blanked) Modifier.clearAndSetSemantics {} else Modifier)) {
                         if (settings.onboardingComplete) {
-                            HomePager(app, settings, glucose, touches, onScreenOff = { blanked = true })
+                            HomePager(app, settings, glucose, touches, screenOff = off, onScreenOff = { blanked = true })
                         } else {
                             Onboarding(app, settings)
                         }
@@ -472,7 +472,7 @@ private fun PageDots(pagerState: PagerState, pages: List<Int>, modifier: Modifie
 }
 
 @Composable
-private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseState, touches: IntState, onScreenOff: () -> Unit) {
+private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseState, touches: IntState, screenOff: Boolean, onScreenOff: () -> Unit) {
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
@@ -495,7 +495,10 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val clockMedia by rememberUpdatedState(settings.clockMediaControls)
     val settingsShown by rememberUpdatedState(settingsOpen)
     val pcShown = { !settingsShown && currentPage().let { it == PAGE_PC || (clockMedia && it == PAGE_CLOCK) } }
-    val pcMedia = rememberPcMedia(pcPairing, pcShown)
+    // "Screen off" is a black cover over these pages, so whatever polls or animates has to stop by itself.
+    val covered by rememberUpdatedState(screenOff)
+    // The volume buttons still work under it, and need to know whether the PC is there.
+    val pcMedia = rememberPcMedia(pcPairing) { if (!pcShown()) null else if (covered) 30_000L else 1_000L }
     // While PC music is on screen, the Show's volume buttons change the PC's volume instead of the Show's.
     val volumeKeys by rememberUpdatedState(settings.volumeKeysPc)
     DisposableEffect(pcMedia) {
@@ -562,7 +565,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
             Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(pageTag(page))) {
                 when (page) {
-                    PAGE_GAMES -> GamesPage(pcPairing, onPage = { !settingsShown && currentPage() == PAGE_GAMES })
+                    PAGE_GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == PAGE_GAMES })
                     PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == PAGE_PC })
                     PAGE_CLOCK -> {
                     ClockPanel(
@@ -576,6 +579,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
                             { ClockPcMedia(state, onOpen = { goTo(PAGE_PC) }) }
                         },
+                        visible = { !covered && !settingsShown && currentPage() == PAGE_CLOCK },
                         modifier = Modifier.fillMaxSize(),
                     )
                     UpdateButton(app, Modifier.align(Alignment.TopEnd).padding(16.dp))

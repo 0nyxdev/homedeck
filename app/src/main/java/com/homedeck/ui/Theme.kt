@@ -19,8 +19,11 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Colours used by every panel. Night swaps to a very dim red set; the alarm stays bright. */
-class Palette(
+/**
+ * Colours used by every panel. Night swaps to a very dim red set; the alarm stays bright. Compared by value: a new but
+ * equal palette in [LocalPalette] must not redraw every page.
+ */
+data class Palette(
     val background: Color,
     val text: Color,
     val muted: Color,

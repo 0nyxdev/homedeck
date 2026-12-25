@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -14,6 +15,7 @@ import com.homedeck.settings.ClockBackdrop
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -23,23 +25,26 @@ private const val FRAME_MS = 125L // ~8 fps: the motion is slow, so more frames 
 
 /**
  * Screensaver behind the clock. Everything drifts, so it also spreads wear across the panel.
- * Brightness follows the palette's text colour, so night and the all-red look stay dim; still when [animate] is off.
+ * Brightness follows the palette's text colour, so night and the all-red look stay dim; still when [animate] is off,
+ * and while [visible] is false: every page stays composed, and the screen can be off over this one.
  */
 @Composable
-fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, modifier: Modifier = Modifier) {
+fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, visible: () -> Boolean, modifier: Modifier = Modifier) {
     if (style == ClockBackdrop.NONE) return
     val p = LocalPalette.current
     val t = remember { mutableFloatStateOf(0f) }
     if (animate) LaunchedEffect(Unit) {
-        while (true) {
-            delay(FRAME_MS)
-            t.floatValue += FRAME_MS / 1000f
+        snapshotFlow(visible).collectLatest { shown ->
+            while (shown) {
+                delay(FRAME_MS)
+                t.floatValue += FRAME_MS / 1000f
+            }
         }
     }
     // Its own layer: each frame redraws only the backdrop, not the clock on top.
     val layer = modifier.graphicsLayer()
     val level = maxOf(p.text.red, p.text.green, p.text.blue)
-    val red = p === NightPalette
+    val red = p.text == NightPalette.text
     when (style) {
         ClockBackdrop.AURORA -> {
             val colors = if (red) List(3) { p.text } else listOf(Color(0xFF14B8A6), Color(0xFF6366F1), Color(0xFFA855F7))

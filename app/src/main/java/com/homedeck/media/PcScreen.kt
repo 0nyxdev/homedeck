@@ -75,20 +75,33 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.homedeck.ui.LocalPalette
 import com.homedeck.web.localIpv4
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Decodes artwork downsampled to about 512 px, so a large cover never costs much memory. */
-private fun decodeArt(bytes: ByteArray): ImageBitmap? {
+private suspend fun decodeArt(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.Default) {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 512) sample *= 2
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         ?.asImageBitmap()
+}
+
+private const val ART_TRIES = 3
+
+/** Null when [fetch] fails. Unlike runCatching, cancellation still cancels. */
+private suspend fun <T> orNull(fetch: suspend () -> T): T? = try {
+    fetch()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }
 
 internal class PcMediaState(private val client: PcClient) {
@@ -103,7 +116,10 @@ internal class PcMediaState(private val client: PcClient) {
         private set
     var art by mutableStateOf<ImageBitmap?>(null)
         private set
+    /** The track [art] belongs to. */
     private var artId = ""
+    private var artAsked = ""
+    private var artTries = 0
     var buttons by mutableStateOf<List<PcButton>>(emptyList())
         private set
     /** Id of the button running now, so it shows feedback and is not pressed twice. */
@@ -128,7 +144,7 @@ internal class PcMediaState(private val client: PcClient) {
         for (b in buttons) {
             val hash = b.image ?: continue
             if (hash in pictures) continue
-            runCatching { client.buttonImage(b.id)?.let(::decodeArt) }.getOrNull()?.let { pictures[hash] = it }
+            orNull { client.buttonImage(b.id)?.let { decodeArt(it) } }?.let { pictures[hash] = it }
         }
     }
 
@@ -160,8 +176,13 @@ internal class PcMediaState(private val client: PcClient) {
             message = if (playback?.available == true) "" else "Nothing is playing on your PC."
             val id = playback?.artId.orEmpty()
             if (id != artId) {
-                artId = id
-                art = if (id.isEmpty()) null else runCatching { client.art()?.let(::decodeArt) }.getOrNull()
+                // A fetch that failed, or was cut short by leaving the page, is tried again; a picture that never comes is given up on.
+                if (id != artAsked) artTries = 0
+                artAsked = id
+                artTries++
+                var answered = id.isEmpty()
+                art = if (answered) null else orNull { client.art().also { answered = true }?.let { decodeArt(it) } }
+                if (answered || artTries >= ART_TRIES) artId = id
             }
         } catch (e: CancellationException) {
             throw e
@@ -194,20 +215,20 @@ internal class PcMediaState(private val client: PcClient) {
 }
 
 @Composable
-internal fun rememberPcMedia(code: String?, visible: () -> Boolean): PcMediaState? {
+internal fun rememberPcMedia(code: String?, pollEveryMs: () -> Long?): PcMediaState? {
     val state = remember(code) { code?.let(PcPairing::parse)?.let { PcMediaState(PcClient(it)) } }
     val lifecycle = (LocalContext.current as LifecycleOwner).lifecycle
-    // [visible] is read in a snapshot flow, not in composition, so a page change does not recompose the caller.
+    // [pollEveryMs] (null: not shown) is read in a snapshot flow, not in composition, so a page change does not recompose the caller.
     LaunchedEffect(state, lifecycle) {
         if (state == null) return@LaunchedEffect
-        snapshotFlow(visible).collectLatest { shown ->
-            if (shown) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        snapshotFlow(pollEveryMs).collectLatest { every ->
+            if (every != null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 // Buttons on arrival and every few seconds, so ones added in the companion show up.
                 var tick = 0
                 while (true) {
                     if (tick++ % 5 == 0) state.refreshButtons()
                     if (!state.busy) state.refresh()
-                    delay(1_000)
+                    delay(every)
                 }
             }
         }

@@ -56,6 +56,8 @@ fun ClockPanel(
     mediaControls: (@Composable () -> Unit)? = null,
     /** "12° Cloudy" from Home Assistant, shown after the date. */
     weather: String? = null,
+    /** False while something covers the clock, so its backdrop stops moving. */
+    visible: () -> Boolean = { true },
 ) {
     val p = LocalPalette.current
     val nowMs by rememberNowMillis(if (settings.clockShowSeconds) 1_000L else 60_000L)
@@ -72,7 +74,7 @@ fun ClockPanel(
             .background(p.background)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress),
     ) {
-        ClockBackdrop(settings.clockBackdrop, settings.animationsEnabled, Modifier.matchParentSize())
+        ClockBackdrop(settings.clockBackdrop, settings.animationsEnabled, visible, Modifier.matchParentSize())
         val mediaHeight = 64.dp
         val mediaGap = 24.dp
         val footerSpace = 48.dp
