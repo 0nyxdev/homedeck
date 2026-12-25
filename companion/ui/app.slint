@@ -1372,7 +1372,7 @@ export component AppWindow inherits Window {
                         SettingRow {
                             divider: true;
                             title: "Update automatically";
-                            description: root.auto-update-check ? "Checks GitHub every 6 hours and updates this app while its window is closed. The Echo Show still asks first." : "Only checks when you press Check now.";
+                            description: root.auto-update-check ? "Checks GitHub every 6 hours and updates this app while its window is closed. The Echo Show updates itself." : "Only checks when you press Check now.";
                             Switch {
                                 checked <=> root.auto-update-check;
                                 toggled => { root.pref-toggled("AutoUpdateCheck", self.checked); }

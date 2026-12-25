@@ -1,0 +1,192 @@
+package com.homedeck.update
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.IntentCompat
+import androidx.core.content.edit
+import com.homedeck.HomeDeckApp
+import com.homedeck.alarm.AlarmController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+private const val LATEST = "https://api.github.com/repos/0nyxdev/homedeck/releases/latest"
+private const val CHECK_EVERY_MS = 6 * 60 * 60_000L
+/** An update restarts the clock, so by itself it waits until nobody has touched the screen for this long. */
+private const val IDLE_MS = 10 * 60_000L
+private const val MAX_APK_BYTES = 100_000_000L
+
+@Serializable
+internal data class ReleaseAsset(
+    val name: String,
+    @SerialName("browser_download_url") val url: String,
+    /** "sha256:<hex>" */
+    val digest: String? = null,
+)
+
+@Serializable
+internal data class Release(val assets: List<ReleaseAsset> = emptyList()) {
+    val apk get() = assets.firstOrNull { it.name.startsWith("homedeck-") && it.name.endsWith(".apk") }
+}
+
+/** The APK's own version: a release that only changed the companion carries the previous APK. */
+internal val ReleaseAsset.version get() = name.removePrefix("homedeck-").removeSuffix(".apk")
+
+/** True when [candidate] is a later CalVer release than [current]; anything else is never newer. */
+internal fun newer(candidate: String, current: String): Boolean {
+    fun parts(v: String) = v.split('.').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 && v.count { c -> c == '.' } == 2 }
+    val (a, b) = (parts(candidate) ?: return false) to (parts(current) ?: return false)
+    return a.zip(b).firstOrNull { (x, y) -> x != y }?.let { (x, y) -> x > y } ?: false
+}
+
+/** What the clock and Settings show. [version] is the update waiting, if any. */
+internal data class UpdateState(val version: String? = null, val busy: Boolean = false, val message: String? = null)
+
+/** Finds HomeDeck releases on GitHub and installs them over this copy: silently as device owner, otherwise after Android's own prompt. */
+internal class Updater(private val app: HomeDeckApp) {
+    val state = MutableStateFlow(UpdateState())
+    val current: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+
+    /** When the screen was last touched, in elapsed time. */
+    @Volatile var lastTouch = SystemClock.elapsedRealtime()
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.MINUTES).build()
+    private val prefs = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private val working = Mutex()
+    private var asset: ReleaseAsset? = null
+
+    fun start(scope: CoroutineScope) {
+        // A development build would replace itself with the release.
+        if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
+        scope.launch {
+            var lastCheck: Long? = null
+            while (true) {
+                delay(60_000L)
+                if (!app.settingsRepo.settings.first().autoUpdate) continue
+                val now = SystemClock.elapsedRealtime()
+                if (lastCheck == null || now - lastCheck >= CHECK_EVERY_MS) {
+                    lastCheck = now
+                    check(quietly = true)
+                }
+                val version = state.value.version ?: continue
+                // Once per version, so one that won't install can't restart the clock over and over.
+                if (prefs.getString("tried", null) != version && quiet()) {
+                    prefs.edit(commit = true) { putString("tried", version) }
+                    install(byItself = true)
+                }
+            }
+        }
+    }
+
+    /** Nothing is alarming, snoozed or dismissed-but-still-high, and nobody is using the screen. */
+    private fun quiet(): Boolean {
+        val alarm = AlarmController.status.value
+        return alarm.sounding == null && alarm.state.active.isEmpty() && SystemClock.elapsedRealtime() - lastTouch >= IDLE_MS
+    }
+
+    suspend fun check(quietly: Boolean = false) = work(quietly, "Checking…") {
+        val body = http.newCall(Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").build()).execute().use {
+            if (!it.isSuccessful) throw IOException("GitHub answered ${it.code}")
+            it.body.string()
+        }
+        asset = json.decodeFromString<Release>(body).apk?.takeIf { newer(it.version, current) }
+        state.value = UpdateState(asset?.version, message = if (asset == null && !quietly) "Up to date" else null)
+    }
+
+    /** Downloads, checks and installs the update. On success Android stops this process and starts the new version. */
+    suspend fun install(byItself: Boolean = false) = work(quietly = false, "Updating…") {
+        val apk = asset ?: return@work
+        val want = apk.digest?.removePrefix("sha256:") ?: throw IOException("The release has no checksum")
+        val installer = app.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(app.packageName) // and Android itself refuses one signed with another key
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                val hash = MessageDigest.getInstance("SHA-256")
+                http.newCall(Request.Builder().url(apk.url).build()).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("GitHub answered ${response.code}")
+                    session.openWrite("homedeck", 0, -1).use { out ->
+                        val input = response.body.byteStream()
+                        val buffer = ByteArray(65_536)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_APK_BYTES) throw IOException("The download is too large")
+                            hash.update(buffer, 0, n)
+                            out.write(buffer, 0, n)
+                        }
+                        session.fsync(out)
+                    }
+                }
+                if (hash.digest().joinToString("") { "%02x".format(it) } != want.lowercase()) throw IOException("The download was damaged")
+                if (byItself && !quiet()) {
+                    prefs.edit { remove("tried") } // an alarm or a touch since: leave it for later
+                    throw IOException("waiting for a quiet moment")
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                session.commit(PendingIntent.getBroadcast(app, id, Intent(app, InstallResultReceiver::class.java), flags).intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
+        }
+    }
+
+    private suspend fun work(quietly: Boolean, doing: String, block: suspend () -> Unit) {
+        if (!working.tryLock()) return
+        try {
+            if (!quietly) state.value = state.value.copy(busy = true, message = doing)
+            withContext(Dispatchers.IO) { block() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Updater", doing, e)
+            if (!quietly) state.value = state.value.copy(message = "Update failed: ${e.message ?: "no connection"}")
+        } finally {
+            state.value = state.value.copy(busy = false)
+            working.unlock()
+        }
+    }
+}
+
+/** How an install went. Success is never seen here: the new version has replaced this process by then. */
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val updater = (context.applicationContext as HomeDeckApp).updater
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_SUCCESS -> Unit
+            // Not device owner: Android asks on the screen.
+            PackageInstaller.STATUS_PENDING_USER_ACTION ->
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                    ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            else -> updater.state.value = updater.state.value.copy(
+                message = "Update failed: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android refused it"}",
+            )
+        }
+    }
+}

@@ -81,6 +81,9 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                 },
                 onTestAlarm = { type, volume, sound -> AlarmController.test(type, volume, sound = sound) },
                 onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
+                version = app.updater.current,
+                update = app.updater.state.collectAsState().value,
+                onUpdate = { app.updateNow() },
                 onClearHistory = { scope.launch { app.glucose.deleteAll() } },
                 roomLux = app.roomLux.collectAsState().value,
                 phoneStatus = run {

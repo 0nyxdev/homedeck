@@ -42,7 +42,7 @@ HomeDeck and the companion send nothing to the project or to any analytics servi
 
 - The Echo Show talks only to services you set up: LibreLinkUp (with the follower login you enter) and, if you add one, your Home Assistant.
 - The Echo Show and the companion talk to each other on your home network.
-- The companion asks GitHub for the latest release at start and every 6 hours. Nothing about you or your PC is sent. It then updates itself while its window is closed; the Echo Show only updates when you press Update, since that restarts the alarms. Turn both off in Settings → Update automatically.
+- The companion asks GitHub for the latest release at start and every 6 hours. Nothing about you or your PC is sent. It then updates itself while its window is closed. The Echo Show asks GitHub just as often, and updates itself when no alarm is on and its screen hasn't been touched for 10 minutes; it restarts, which takes a few seconds. Each has its own Update automatically switch.
 
 ## Licence
 

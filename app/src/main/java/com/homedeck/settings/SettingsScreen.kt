@@ -89,6 +89,7 @@ import com.homedeck.alarm.pairedDevices
 import com.homedeck.alarm.soundChoices
 import com.homedeck.alarm.soundLabel
 import com.homedeck.alarm.AlarmType
+import com.homedeck.update.UpdateState
 import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.addAlarmSound
 import com.homedeck.alarm.alarmSoundFiles
@@ -174,7 +175,7 @@ private fun AndroidSettingsMenu() {
  * Optional callbacks show their control only when provided.
  */
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     settings: Settings,
     onSave: (Settings) -> Unit,
     onSaveLluCredentials: (email: String, password: String) -> Unit,
@@ -192,6 +193,10 @@ fun SettingsScreen(
     /** Reports a connection-test result message. The caller performs the fetch. */
     onTestConnection: ((report: (String) -> Unit) -> Unit)? = null,
     onClearHistory: (() -> Unit)? = null,
+    /** Installed version, any update waiting, and the action that checks or installs. */
+    version: String = "",
+    update: UpdateState = UpdateState(),
+    onUpdate: () -> Unit = {},
     /** "Seen 2 min ago" / "Away" for the saved phone address, or null. */
     phoneStatus: String? = null,
     /** The light sensor's reading now, in lux; null without a sensor or reading yet. */
@@ -586,6 +591,14 @@ fun SettingsScreen(
                             }
                         }
                         SettingsPage.TOOLS -> {
+                            Group("Updates", footer = "By itself, it checks every 6 hours and updates when no alarm is on and the screen hasn't been touched for 10 minutes. HomeDeck restarts, which takes a few seconds.") {
+                                InfoRow("HomeDeck", version)
+                                ToggleRow("Update automatically", d.autoUpdate) { d = d.copy(autoUpdate = it) }
+                                ActionRow(
+                                    if (update.version != null) "Restart to update to ${update.version}" else "Check now",
+                                    enabled = !update.busy, trailing = update.message, onClick = onUpdate,
+                                )
+                            }
                             Group("Configuration", footer = "Export or import settings and deck buttons as JSON. Logins are never exported.") {
                                 Box(Modifier.padding(16.dp)) { configuration() }
                             }

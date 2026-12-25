@@ -73,6 +73,7 @@ open class HomeDeckApp : Application() {
     val glucose: GlucoseRepository by lazy { GlucosePollService.repository(this) }
     val deckRepo by lazy { DeckRepository(this) }
     val ha by lazy { HomeAssistantClient() }
+    internal val updater by lazy { com.homedeck.update.Updater(this) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val processStartMillis = System.currentTimeMillis()
@@ -108,6 +109,7 @@ open class HomeDeckApp : Application() {
         bridgeGlucoseToAlarms()
         runWebDashboard()
         syncCompanionSettings(scope)
+        updater.start(scope)
     }
 
     /** Screen brightness 0-1 as last set by the home screen, or -1 before it has. */
@@ -148,6 +150,11 @@ open class HomeDeckApp : Application() {
                 }
             }
             .launchIn(scope)
+    }
+
+    /** The update button: installs the update that is waiting, or looks for one. */
+    internal fun updateNow() {
+        scope.launch { if (updater.state.value.version != null) updater.install() else updater.check() }
     }
 
     /** Home Assistant (base URL, token) or null when either is not configured. */

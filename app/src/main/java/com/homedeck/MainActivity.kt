@@ -67,6 +67,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -328,7 +330,10 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
                         while (true) {
                             // Initial pass: observe presses without consuming them.
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.changedToDown() }) touches.intValue++
+                            if (event.changes.any { it.changedToDown() }) {
+                                touches.intValue++
+                                app.updater.lastTouch = SystemClock.elapsedRealtime()
+                            }
                         }
                     }
                 },
@@ -431,6 +436,21 @@ private fun Onboarding(app: HomeDeckApp, settings: Settings) {
         },
         onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
         onTestAlarm = { AlarmController.test(AlarmType.LOW) },
+    )
+}
+
+/** On the clock while an update is waiting; gone otherwise. */
+@Composable
+private fun UpdateButton(app: HomeDeckApp, modifier: Modifier) {
+    val p = LocalPalette.current
+    val update by app.updater.state.collectAsState()
+    if (update.version == null) return
+    Text(
+        update.message ?: "Restart to update",
+        modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(24.dp)).background(p.text.copy(alpha = .12f))
+            .clickable(enabled = !update.busy, role = Role.Button, onClickLabel = "Update HomeDeck", onClick = app::updateNow)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -544,7 +564,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                 when (page) {
                     PAGE_GAMES -> GamesPage(pcPairing, onPage = { !settingsShown && currentPage() == PAGE_GAMES })
                     PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == PAGE_PC })
-                    PAGE_CLOCK -> ClockPanel(
+                    PAGE_CLOCK -> {
+                    ClockPanel(
                         settings = settings,
                         glucose = glucose,
                         onGlucoseTap = { goTo(PAGE_GLUCOSE) },
@@ -557,6 +578,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    UpdateButton(app, Modifier.align(Alignment.TopEnd).padding(16.dp))
+                    }
                     PAGE_GLUCOSE -> GlucosePanel(
                         repo = app.glucose,
                         glucose = glucose,
