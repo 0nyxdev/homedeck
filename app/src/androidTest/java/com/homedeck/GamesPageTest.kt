@@ -35,7 +35,7 @@ import java.net.InetAddress
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
-/** The optional page left of the PC page: lists the PC's games, loads covers as they are reached and starts a game. */
+/** The optional page left of the PC page: lists the PC's games, loads covers ahead of the scroll and starts a game. */
 @RunWith(AndroidJUnit4::class)
 class GamesPageTest {
     @get:Rule
@@ -67,7 +67,7 @@ class GamesPageTest {
                         val path = request.path.orEmpty()
                         return when {
                             path == "/v1/games" -> MockResponse().setBody(
-                                (0 until 120).joinToString(",", """{"ready":true,"games":[""", "]}") {
+                                (0 until 400).joinToString(",", """{"ready":true,"games":[""", "]}") {
                                     """{"id":"steam-$it","name":"Game $it","store":"Steam","cover":true}"""
                                 },
                             )
@@ -92,11 +92,11 @@ class GamesPageTest {
                     rule.onRoot().performTouchInput { swipeRight() }
                     rule.waitUntil(5_000) { shown("panel-games") && gameShown("Game 0") }
                     rule.waitUntil(5_000) { covers.size >= 12 }
-                    assertTrue("only covers in view are fetched, not ${covers.size}", covers.size < 60)
+                    assertTrue("covers in view and a few screens ahead are fetched, not ${covers.size}", covers.size < 150)
 
-                    repeat(8) { rule.onNodeWithTag("games-grid").performTouchInput { swipeUp(durationMillis = 120) } }
-                    rule.waitUntil(5_000) { gameShown("Game 119") }
-                    repeat(8) { rule.onNodeWithTag("games-grid").performTouchInput { swipeDown(durationMillis = 120) } }
+                    repeat(25) { rule.onNodeWithTag("games-grid").performTouchInput { swipeUp(durationMillis = 120) } }
+                    rule.waitUntil(5_000) { gameShown("Game 399") }
+                    repeat(25) { rule.onNodeWithTag("games-grid").performTouchInput { swipeDown(durationMillis = 120) } }
                     rule.waitUntil(5_000) { gameShown("Game 3") }
 
                     rule.onNodeWithContentDescription("Game 3").performClick()
