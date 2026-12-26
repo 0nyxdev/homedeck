@@ -56,6 +56,27 @@ class RemoteSettingsTest {
     }
 
     @Test
+    fun numbersCarryTheLimitsTheyAreCheckedAgainst() {
+        val on = base.copy(webEnabled = true, webToken = "x", alarmPhoneBluetooth = "")
+        val numbers = remoteFields(on, emptyMap()).filter { it.type == "number" }
+        fun ok(key: String, value: Int) = applyRemoteEdits(on, mapOf(key to value.toString())).isSuccess
+        for (f in numbers) {
+            assertFalse(f.key, ok(f.key, f.min!! - 1) || ok(f.key, f.max!! + 1))
+            // The two light levels also limit each other.
+            if (f.key != "darkLux" && f.key != "fullLux") assertTrue(f.key, ok(f.key, f.min) && ok(f.key, f.max!!))
+        }
+        assertEquals(18, numbers.size)
+    }
+
+    @Test
+    fun highAndNoDataAlarmsSwitchOffAloneAndNeverTravelInAFile() {
+        val high = apply("alarmHigh" to "false").getOrThrow()
+        assertEquals(base.copy(alarmHigh = false), high)
+        assertEquals(base.copy(alarmNoData = false), apply("alarmNoData" to "false").getOrThrow())
+        assertTrue(exportSettings(high).keys.none { it == "alarmHigh" || it == "alarmNoData" })
+    }
+
+    @Test
     fun secretsAreNeverExposed() {
         val keys = remoteFields(base.copy(webToken = "secret-code"), emptyMap()).map { it.key }
         assertFalse(keys.any { it.contains("token", ignoreCase = true) || it.contains("password", ignoreCase = true) })

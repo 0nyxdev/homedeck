@@ -46,6 +46,27 @@ class AlarmEvaluatorTest {
         assertNull(result.sound)
     }
 
+    // --- alarms switched off on their own ---
+
+    @Test fun highOff_silencesOnlyHigh() {
+        val s = AlarmSettings(highEnabled = false)
+        assertNull(eval(300, s = s).sound)
+        assertEquals(AlarmType.LOW, eval(69, s = s).sound)
+        assertEquals(AlarmType.URGENT_LOW, eval(54, s = s).sound)
+        assertEquals(AlarmType.STALE, eval(null, s = s).sound)
+        // Switched off while it sounds, it stops.
+        assertNull(eval(300, eval(300).state, s = s).sound)
+    }
+
+    @Test fun noDataOff_silencesOnlyNoData() {
+        val s = AlarmSettings(staleEnabled = false)
+        assertNull(eval(null, s = s).sound)
+        assertNull(eval(120, s = s.copy(monitoringInterrupted = true)).sound)
+        assertEquals(AlarmType.HIGH, eval(300, s = s).sound)
+        assertEquals(AlarmType.LOW, eval(69, s = s).sound)
+        assertEquals(AlarmType.URGENT_LOW, eval(54, s = s.copy(monitoringInterrupted = true)).sound)
+    }
+
     // --- priority ---
 
     @Test fun overlappingUrgentAndLow_soundsUrgentOnly() {

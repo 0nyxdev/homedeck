@@ -11,7 +11,7 @@ fn installs_itself(automatic: bool, update: bool, in_use: bool) -> bool {
     updater::VERSION != "dev" && automatic && update && !in_use
 }
 
-/// The Settings tab's update rows. Checks at start and every 6 hours unless turned off, and then
+/// The App settings tab's update rows. Checks at start and every 6 hours unless turned off, and then
 /// updates the companion itself while its window is closed. The Echo Show updates only on request: it restarts the alarms.
 pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let release: Arc<Mutex<Option<updater::Release>>> = Arc::new(Mutex::new(None));
@@ -118,7 +118,7 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
             Err(e) => {
                 let message = format!("Echo Show update failed: {e}");
                 let toast = message.clone();
-                on_ui(&weak, move |ui| ui.set_toast(toast.into())); // the Configuration tab has the button but not the status
+                on_ui(&weak, move |ui| ui.set_toast(toast.into())); // the overview has the button but not the status
                 message
             }
         }));

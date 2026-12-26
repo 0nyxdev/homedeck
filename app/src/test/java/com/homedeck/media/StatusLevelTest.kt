@@ -12,4 +12,13 @@ class StatusLevelTest {
         val levels = listOf(55.0, 55.4, 55.6, 70.0, 70.4, 71.0, 179.4, 179.5, 180.0).map { statusLevel(it, s) }
         assertEquals(listOf("urgent", "urgent", "low", "low", "low", "ok", "ok", "high", "high"), levels)
     }
+
+    @Test
+    fun statusNamesTheAlarmsThatAreOff() {
+        val s = Settings()
+        assertEquals("Alarms on", alarmsOnText(s))
+        assertEquals("Alarms on, except high", alarmsOnText(s.copy(alarmHigh = false)))
+        assertEquals("Alarms on, except no data", alarmsOnText(s.copy(alarmNoData = false)))
+        assertEquals("Alarms on, except high and no data", alarmsOnText(s.copy(alarmHigh = false, alarmNoData = false)))
+    }
 }

@@ -148,6 +148,7 @@ pub fn wire(ui: &AppWindow, menu: &TrayMenu) {
                 }
             }
             "open" | "buttons" | "pair" | "updates" => {
+                ui.invoke_clear_search();
                 match what.as_str() {
                     "buttons" => ui.set_tab(1),
                     "pair" => {
