@@ -19,6 +19,20 @@ Instrumented tests (`app/src/androidTest`) cover Room, DataStore, the Keystore, 
 
 Glucose and alarm rules are plain Kotlin, tested with explicit timestamps and the synthetic fixtures in `app/src/test/resources/librelinkup`. Never add real account responses or readings.
 
+### Alarms
+
+CI runs all but the last of these. A change to an alarm should break or extend one of them.
+
+| Tests | Prove |
+|---|---|
+| `AlarmEvaluatorTest`, `StartupGatingTest` | Which alarm sounds for a reading: levels, hysteresis, priority, snooze |
+| `AlarmFeedTest` | What reaches those rules: whose reading, mute, pauses and alarm hours, missing data, offline, switching person, a jumping clock |
+| `AlarmControllerTest` | The real `AlarmController` on simulated Android 11 (Robolectric): it plays, loops, retries, survives a restart, and gives volume and wake lock back |
+| `LibreLinkUpAlarmPipelineTest` | A LibreLinkUp reply to an alarm, also with a broken database |
+| `GlucoseAlarmFlowTest`, `AlarmSoundTest` (instrumented) | The alarm screen and real playback, on a device |
+
+The first run downloads Robolectric's Android image (about 120 MB) to `~/.m2`.
+
 ## Companion
 
 On Windows: `cd companion && cargo test`, as CI does. On Linux, `scripts/companion-test.sh` builds the same tests for Windows and runs them under Wine; it lists what to install. Media, sound, tray and driver code still needs a real PC.

@@ -11,11 +11,9 @@ import android.net.ConnectivityManager
 import android.os.PowerManager
 import android.os.SystemClock
 import com.homedeck.alarm.AlarmController
-import com.homedeck.alarm.AlarmSettings
-import com.homedeck.alarm.AlarmType
+import com.homedeck.alarm.AlarmFeed
 import com.homedeck.alarm.PHONE_AWAY_AFTER_CHECKS
 import com.homedeck.alarm.bluetoothReady
-import com.homedeck.alarm.alarmsActive
 import com.homedeck.alarm.phoneAway
 import com.homedeck.alarm.phoneInRange
 import com.homedeck.deck.ActionRunner
@@ -29,16 +27,11 @@ import com.homedeck.glucose.GlucoseRepository
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.LibreLinkUpClient
 import com.homedeck.glucose.LibreLinkUpCredentials
-import com.homedeck.glucose.MonitoringIssue
-import com.homedeck.glucose.Trend
-import com.homedeck.glucose.monitoringIssue
 import com.homedeck.media.syncCompanionSettings
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
 import com.homedeck.settings.exportJson
 import com.homedeck.settings.importJson
-import com.homedeck.settings.inAlarmHours
 import com.homedeck.settings.withHeadersFrom
 import com.homedeck.web.WebApi
 import com.homedeck.web.WebDeps
@@ -64,9 +57,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.time.LocalDateTime
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
-import com.homedeck.alarm.GlucoseReading as AlarmReading
 
 /** Application-level wiring. Plain lazy singletons, no DI container. */
 open class HomeDeckApp : Application() {
@@ -83,12 +73,7 @@ open class HomeDeckApp : Application() {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val processStartMillis = System.currentTimeMillis()
     private val monitoringAudit by lazy { MonitoringAudit(this) }
-    private var offlineSince: Long? = null
-    private var monitoringSince: Long? = null
-    private var monitoredPerson: String? = null
-    private val monitoringRestarted = AtomicBoolean()
-    private var awaitingFirstAlarmInput = true
-    private var alarmSource: Pair<Boolean, String>? = null
+    private val alarmFeed = AlarmFeed()
 
     override fun onCreate() {
         super.onCreate()
@@ -173,7 +158,7 @@ open class HomeDeckApp : Application() {
      * counting afresh: nothing is overdue yet, and it would otherwise sound at full volume until the next poll.
      */
     internal suspend fun restartMonitoring(reset: suspend () -> Unit) {
-        monitoringRestarted.set(true)
+        alarmFeed.restartMonitoring()
         reset()
         GlucosePollService.pollNow()
         // A refused login ended the polling, and the reset cleared its alarm: one more try finds out again.
@@ -224,20 +209,18 @@ open class HomeDeckApp : Application() {
         val settingsAndPause = combine(settingsRepo.settings, settingsRepo.alarmsPausedUntil, ::Pair)
         // The mute button pauses alarms the same way an absent phone does.
         val held = combine(phoneAway, muteButton) { away, muted -> away || muted }
-        combine(glucose.state, settingsAndPause, GlucosePollService.health, held, ticks) { state, (settings, pausedUntil), poll, away, _ ->
-            val now = System.currentTimeMillis()
-            val quietHours = !settings.inAlarmHours(LocalDateTime.now())
-            AlarmInputs(state, settings, poll.startRefused, alarmsActive(settings.alarmEnabled, away || quietHours, pausedUntil, now))
+        combine(glucose.state, settingsAndPause, GlucosePollService.health, held, ticks) { state, (settings, pausedUntil), poll, isHeld, _ ->
+            AlarmInputs(state, settings, pausedUntil, poll.startRefused, isHeld)
         }
-            .onEach { (state, settings, startRefused, active) ->
-                GlucosePollService.setPollIntervalMs(settings.pollIntervalSeconds * 1000L)
-                glucose.historyRetentionDays = settings.historyRetentionDays
-                applyAlarms(state, settings, startRefused, active)
+            .onEach {
+                GlucosePollService.setPollIntervalMs(it.settings.pollIntervalSeconds * 1000L)
+                glucose.historyRetentionDays = it.settings.historyRetentionDays
+                applyAlarms(it)
             }
             .launchIn(scope)
     }
 
-    private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val startRefused: Boolean, val active: Boolean)
+    private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val pausedUntil: Long, val startRefused: Boolean, val held: Boolean)
 
     /** True while the paired phone has missed its last [PHONE_AWAY_AFTER_CHECKS] checks. */
     val phoneAway = MutableStateFlow(false)
@@ -359,86 +342,31 @@ open class HomeDeckApp : Application() {
         }
     }
 
-    private suspend fun applyAlarms(state: GlucoseState, settings: Settings, startRefused: Boolean, active: Boolean) {
+    private fun applyAlarms(inputs: AlarmInputs) {
         val now = System.currentTimeMillis()
-        val elapsed = SystemClock.elapsedRealtime()
-        val selected = settings.lluPatientId
-        val latest = state.latest?.takeIf { settings.glucoseEnabled && (state.demo || selected.isBlank() || it.connectionId == selected) }
-        val reading = latest?.let { AlarmReading(it.timestampMillis, it.mgdl.roundToInt()) }
-        val configured = settings.glucoseEnabled && settings.onboardingComplete && (state.demo || settings.lluEmailPresent)
-        val offline = configured && !state.demo &&
-            getSystemService(ConnectivityManager::class.java).activeNetwork == null
-        offlineSince = if (offline) offlineSince ?: elapsed else null
-        // Another person's readings aren't overdue yet either, wherever the choice was made. Decided here, in step with the
-        // settings that name them: from outside, this could run first and sound the no-data alarm.
-        if (monitoringRestarted.getAndSet(false) || monitoredPerson != selected) monitoringSince = null
-        monitoredPerson = selected
-        monitoringSince = if (configured) monitoringSince ?: elapsed else null
-        val monitoringStarted = now - (elapsed - (monitoringSince ?: elapsed))
-        val issue = if (configured) state.copy(latest = latest).monitoringIssue(
-            nowMillis = now,
-            elapsedMillis = elapsed,
-            offlineSince = offlineSince,
-            monitoringStartedMillis = monitoringStarted,
-            staleMinutes = settings.staleMinutes,
-            startRefused = startRefused,
-            credentialsUnavailable = !state.demo && state.notConfigured,
-        ) else null
-        if (!state.demo) {
-            monitoringAudit.record(
-                issue = issue ?: if (offline) MonitoringIssue.OFFLINE else state.failure,
-                configured = configured,
-                receiving = state.lastSuccessMillis != null && latest != null,
-                now = now,
-            )
-        }
-        if (awaitingFirstAlarmInput && configured && !state.demo && reading == null && issue == null) return
-        awaitingFirstAlarmInput = false
-        val source = state.demo to (latest?.connectionId ?: selected)
-        val sourceChanged = alarmSource != null && alarmSource != source
-        alarmSource = source
-        val thresholds = AlarmSettings(
-            // Off, paused or phone away: only urgent low (which ignores this flag) can sound.
-            enabled = active,
-            urgentLowMgdl = settings.urgentLowMgDl,
-            lowMgdl = settings.lowMgDl,
-            highMgdl = settings.highMgDl,
-            hysteresisMgdl = settings.hysteresisMgDl,
-            staleMinutes = settings.staleMinutes,
-            glucoseConfigured = configured,
-            monitoringStartedMillis = monitoringStarted,
-            monitoringInterrupted = issue != null,
-            snoozeMinutes = AlarmType.entries.associateWith { settings.alarmSnoozeMinutes },
+        val settings = inputs.settings
+        val decision = alarmFeed.decide(
+            state = inputs.state,
+            settings = settings,
+            held = inputs.held,
+            pausedUntil = inputs.pausedUntil,
+            startRefused = inputs.startRefused,
+            online = getSystemService(ConnectivityManager::class.java).activeNetwork != null,
+            now = now,
+            elapsed = SystemClock.elapsedRealtime(),
+            at = LocalDateTime.now(),
         )
-        // Inconsistent thresholds (e.g. low above high) fall back to the defaults rather than silencing alarms.
-        val alarmSettings = if (thresholds.thresholdsConsistent()) thresholds
-        else AlarmSettings().let { d -> thresholds.copy(urgentLowMgdl = d.urgentLowMgdl, lowMgdl = d.lowMgdl, highMgdl = d.highMgdl) }
-        val display = AlarmController.Display(
-            mmol = settings.units == GlucoseUnit.MMOL,
-            brightness = settings.alarmBrightnessPercent / 100f,
-            trend = trendLabel(latest?.trend),
-            trendDirection = latest?.trend,
-            monitoringIssue = issue,
-            snoozeMinutes = settings.alarmSnoozeMinutes,
-        )
+        if (!inputs.state.demo) monitoringAudit.record(decision.issue, decision.configured, decision.receiving, now)
+        val update = decision.update ?: return
         AlarmController.update(
-            reading,
-            alarmSettings,
+            update.reading,
+            update.settings,
             volumePercent = settings.alarmVolumePercent,
             nowMillis = now,
-            display = display,
-            resetEpisode = sourceChanged,
+            display = update.display,
+            resetEpisode = update.newEpisode,
             sounds = settings.alarmSounds,
             startFull = settings.alarmStartFull,
         )
-    }
-
-    private fun trendLabel(trend: Trend?): String? = when (trend) {
-        null -> null
-        Trend.FALLING_QUICKLY -> "Falling fast"
-        Trend.FALLING -> "Falling"
-        Trend.STABLE -> "Steady"
-        Trend.RISING -> "Rising"
-        Trend.RISING_QUICKLY -> "Rising fast"
     }
 }

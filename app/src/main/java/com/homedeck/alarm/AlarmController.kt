@@ -273,6 +273,7 @@ object AlarmController {
             if (escalate) handler.postDelayed(ramp, RAMP_STEP_MILLIS)
             true
         } catch (e: Exception) {
+            Log.w("AlarmController", "Alarm sound failed; trying again shortly", e)
             stopSound()
             false
         }

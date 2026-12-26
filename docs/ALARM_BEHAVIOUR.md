@@ -2,7 +2,7 @@
 
 HomeDeck is a **supplementary** display and alarm device. It is not a certified medical device and must never replace the primary phone, official glucose alarms, or diabetes care. Alarms depend on the LibreLinkUp data path, network, Android power management and audio routing, any of which can fail silently.
 
-Source of truth: `app/src/main/java/com/homedeck/alarm/AlarmEvaluator.kt`. Pure Kotlin, no Android dependency, unit-tested in `AlarmEvaluatorTest`.
+Source of truth: `app/src/main/java/com/homedeck/alarm/AlarmEvaluator.kt`. Pure Kotlin, no Android dependency, unit-tested in `AlarmEvaluatorTest`. `AlarmFeed` decides what it is given (whose reading, which alarms are held back, whether monitoring is in trouble), and `AlarmController` plays the result. See [TESTING.md](TESTING.md#alarms) for what is tested where.
 
 ## Glucose turned off
 
@@ -72,7 +72,7 @@ A condition raised stays raised until the value moves back past the threshold by
 
 ## Driving and state
 
-- `HomeDeckApp` calls `AlarmController.update()` on every glucose state or settings change and every 30 s, so staleness fires without a new reading.
+- `HomeDeckApp` runs `AlarmFeed` and passes its result to `AlarmController.update()` on every glucose state or settings change and every 30 s, so staleness fires without a new reading.
 - Acknowledgements and snooze deadlines are persisted. Snooze duration uses elapsed time within a running process. On startup, a restored deadline beyond the allowed remaining duration is discarded.
 - Snooze and acknowledge from `AlarmActivity` are wired through `AlarmController`; the activity is not yet verified on device.
 - UNVERIFIED on device: speaker audibility, screen wake, screen-off behaviour, reboot recovery, and Do Not Disturb interaction (OUTSTANDING).

@@ -10,7 +10,7 @@ Kotlin, Jetpack Compose, Room, DataStore, OkHttp, kotlinx.serialization. One Gra
 |---|---|
 | (root) | `HomeDeckApp`: wiring, alarm inputs, mute, phone presence, weather. `MainActivity`: brightness, screen off, and the pager (Games, PC, Clock, Glucose, Quick). `HomeOverlays`: Settings and the quick page |
 | `glucose` | `LibreLinkUpClient` (HTTP), `GlucoseRepository` (session, Room history, the one `GlucoseState`), `GlucosePollService` (foreground poll loop and backoff), `demo/` |
-| `alarm` | `AlarmEvaluator` (pure rules), `AlarmController` (sound, wake lock, notification), `AlarmActivity`, `PhonePresence` |
+| `alarm` | `AlarmFeed` (what the rules are given) and `AlarmEvaluator` (the rules), both pure; `AlarmController` (sound, wake lock, notification), `AlarmActivity`, `PhonePresence` |
 | `settings` | `Settings` and `SettingsRepository` (DataStore), `SecretStore` (Keystore), screens, `ConfigIO` (files), `RemoteSettings` (every setting the companion can edit, listed once) |
 | `media` | The companion's client: `PcClient`, `PcTls` (pinning), `PcDiscovery`, `CompanionSync`, and the PC and Games pages |
 | `web` | The LAN dashboard: `WebServer` (HTTP), `WebApi` (routes), and the page in `assets/web/index.html` |
@@ -22,7 +22,7 @@ LibreLinkUp --> GlucoseRepository.poll() --> Room history --> charts
                       |
                  GlucoseState --> screens, dashboard, companion
                       |
-    + settings, pauses, 30 s tick --> HomeDeckApp.applyAlarms --> AlarmEvaluator --> AlarmController
+    + settings, pauses, 30 s tick --> HomeDeckApp --> AlarmFeed --> AlarmController (asks AlarmEvaluator, plays)
 ```
 
 - One poll loop, serialised by a `Mutex`. The alarm bridge runs on `Dispatchers.Default` in `HomeDeckApp`; `AlarmController` is one object with one lock.
