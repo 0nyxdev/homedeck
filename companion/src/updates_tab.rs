@@ -130,6 +130,10 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let (c, weak) = (check.clone(), ui.as_weak());
     let mut last: Option<Instant> = None;
     let mut tried = false;
+    let mut last_fast = Instant::now();
+    let (show_ip, last_seen) = (shared.show_ip.clone(), shared.last_seen.clone());
+    // The version compiled last; locked while a thread is at it, which can take minutes.
+    let compiled: Arc<Mutex<Option<String>>> = Arc::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
         let due = match last {
             None => first.elapsed() > Duration::from_secs(10),
@@ -145,6 +149,20 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
         if !tried && weak.upgrade().is_some_and(ready) && release.lock().unwrap().as_ref().is_some_and(|r| r.exe.as_ref().is_some_and(|e| e.digest.is_some())) {
             tried = true;
             install(true);
+        }
+        // The Show updates itself at any time, so look every 10 minutes while it is connected.
+        if last_fast.elapsed() > Duration::from_secs(600) && weak.upgrade().is_some_and(|ui| ui.get_auto_update_check() && !ui.get_updating()) {
+            last_fast = Instant::now();
+            let connected = last_seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+            let (ip, compiled) = (*show_ip.lock().unwrap(), compiled.clone());
+            if let (true, Some(ip)) = (connected, ip) {
+                std::thread::spawn(move || {
+                    // Best effort: HomeDeck only stays slower, and the next look tries again.
+                    if let Ok(mut tried) = compiled.try_lock() {
+                        let _ = updater::keep_fast(ip, &mut tried);
+                    }
+                });
+            }
         }
     });
     std::mem::forget(timer); // lives for the whole run

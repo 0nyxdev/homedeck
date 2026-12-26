@@ -97,6 +97,11 @@
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
+        <!-- The companion asks over adb before restarting HomeDeck; DUMP keeps other apps from asking. -->
+        <receiver
+            android:name=".update.RestartReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <!-- Companion pairing over adb; DUMP keeps other apps from sending it. -->
         <receiver
             android:name=".media.PcPairReceiver"

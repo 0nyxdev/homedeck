@@ -254,6 +254,33 @@ pub fn install_on_show(ip: IpAddr, release: &Release) -> Result<(), String> {
     run_adb(&adb, &["-s", &serial, "shell", "am", "start", "-n", "com.homedeck/.MainActivity"]).map(|_| ())
 }
 
+/// Android 11 leaves a new version uncompiled, several times slower, until some idle night that a Show may never have.
+/// Compiles it while HomeDeck keeps running, then restarts it once HomeDeck says no alarm or person is in the way.
+/// `tried` is the version already compiled by this run, so one that won't compile isn't tried over and over.
+pub fn keep_fast(ip: IpAddr, tried: &mut Option<String>) -> Result<(), String> {
+    let (adb, serial) = connect(ip)?;
+    let shell = |command: &str| run_adb(&adb, &["-s", &serial, "shell", command]);
+    let package = shell("dumpsys package com.homedeck")?;
+    if !compiled(&package) {
+        let version = parse_version_name(&package);
+        if version.is_none() || *tried == version || alarm_showing(&shell("dumpsys activity activities")?) {
+            return Ok(());
+        }
+        *tried = version;
+        shell("cmd package compile -m speed -f com.homedeck")?;
+    }
+    if broadcast_result(&shell("am broadcast -n com.homedeck/.update.RestartReceiver")?) == Some(1) {
+        // One command, so losing the connection can't leave HomeDeck stopped.
+        shell("am force-stop com.homedeck; am start -n com.homedeck/.MainActivity")?;
+    }
+    Ok(())
+}
+
+/// Whether Android has compiled the package: fully, or by itself from how the app is used.
+fn compiled(dumpsys_package: &str) -> bool {
+    dumpsys_package.contains("[status=speed]") || dumpsys_package.contains("[reason=bg-dexopt]")
+}
+
 pub fn alarm_showing(dumpsys_activities: &str) -> bool {
     dumpsys_activities
         .lines()
@@ -339,6 +366,14 @@ mod tests {
         assert!(verify(b"abd", Some(&good)).is_err());
         assert!(verify(b"abc", None).is_err(), "nothing unchecked is installed");
         assert!(verify(b"", None).is_err());
+    }
+
+    #[test]
+    fn knows_whether_the_app_is_compiled() {
+        assert!(!compiled("      arm: [status=speed-profile] [reason=install]"), "installed without a profile, so nothing was compiled");
+        assert!(!compiled("      arm: [status=run-from-apk] [reason=unknown]"));
+        assert!(compiled("      arm: [status=speed] [reason=unknown]"));
+        assert!(compiled("      arm: [status=speed-profile] [reason=bg-dexopt]"));
     }
 
     #[test]
