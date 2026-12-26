@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
+import android.system.Os
 import android.util.Log
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
@@ -27,6 +29,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -61,6 +64,9 @@ internal fun newer(candidate: String, current: String): Boolean {
     val (a, b) = (parts(candidate) ?: return false) to (parts(current) ?: return false)
     return a.zip(b).firstOrNull { (x, y) -> x != y }?.let { (x, y) -> x > y } ?: false
 }
+
+/** Whether to restart for code compiled at [compiled], in a process begun at [started] (both wall time). Once per [compiled], so a clock that jumped can't cause restart after restart. */
+internal fun restartFor(compiled: Long, started: Long, restartedFor: Long): Boolean = compiled > started && compiled != restartedFor
 
 /** What the clock and Settings show. [version] is the update waiting, if any. */
 internal data class UpdateState(val version: String? = null, val busy: Boolean = false, val message: String? = null)
@@ -107,6 +113,22 @@ internal class Updater(private val app: HomeDeckApp) {
     private fun quiet(): Boolean {
         val alarm = AlarmController.status.value
         return alarm.sounding == null && alarm.state.active.isEmpty() && SystemClock.elapsedRealtime() - lastTouch >= IDLE_MS
+    }
+
+    /**
+     * The companion compiles HomeDeck over adb while it runs, and asks this before restarting it into the compiled code.
+     * Answers [RESTART] at most once per compile.
+     */
+    fun mayRestart(): Int {
+        val info = app.applicationInfo
+        // Apps can't list this folder, only open what they can name; and Android gives the file the APK's modified time, so its change time it is.
+        val code = File(info.sourceDir).resolveSibling("oat/${File(info.nativeLibraryDir).name}/base.odex")
+        val compiled = runCatching { Os.stat(code.path).st_ctime * 1000 }.getOrDefault(0L)
+        val started = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
+        if (!restartFor(compiled, started, prefs.getLong("restartedFor", 0L))) return NOTHING_NEW
+        if (!quiet() || working.isLocked) return NOT_NOW
+        prefs.edit(commit = true) { putLong("restartedFor", compiled) }
+        return RESTART
     }
 
     suspend fun check(quietly: Boolean = false) = work(quietly, "Checking…") {
@@ -174,6 +196,18 @@ internal class Updater(private val app: HomeDeckApp) {
             state.value = state.value.copy(busy = false)
             working.unlock()
         }
+    }
+}
+
+// What the companion reads as `result=N`; 0 is an older HomeDeck that doesn't know the question.
+internal const val RESTART = 1
+internal const val NOT_NOW = 2
+internal const val NOTHING_NEW = 3
+
+/** Tells the companion whether it may restart HomeDeck into freshly compiled code. */
+class RestartReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        resultCode = (context.applicationContext as HomeDeckApp).updater.mayRestart()
     }
 }
 

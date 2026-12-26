@@ -28,4 +28,13 @@ class UpdaterTest {
         assertEquals("2026.12.60", release.apk?.version)
         assertEquals("https://x/a.apk", release.apk?.url)
     }
+
+    @Test
+    fun restartsOnceForNewlyCompiledCode() {
+        assertTrue(restartFor(compiled = 200, started = 100, restartedFor = 0))
+        assertFalse("already running it", restartFor(compiled = 200, started = 300, restartedFor = 0))
+        assertFalse("never twice, even if the clock jumped", restartFor(compiled = 200, started = 100, restartedFor = 200))
+        assertTrue("a later update counts again", restartFor(compiled = 900, started = 500, restartedFor = 200))
+        assertFalse("not compiled at all", restartFor(compiled = 0, started = 100, restartedFor = 0))
+    }
 }

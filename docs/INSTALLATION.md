@@ -93,7 +93,8 @@ Open the Glucose settings to enter LibreLinkUp follower credentials (see `GLUCOS
 
 ## 7. Updating, backup, removing
 
-- Update: `adb install -r new.apk`. Settings are kept.
+- Update: HomeDeck does it by itself, or `adb install -r new.apk`. Settings are kept.
+- Android runs a freshly installed app slowly until it has compiled it. While the PC is on and automatic updates are on in the companion, the companion has the Show compile it (HomeDeck and its alarms keep running) and then restarts HomeDeck, once no alarm is active and nobody has touched the screen for 10 minutes. By hand: `adb shell cmd package compile -m speed -f com.homedeck`, then reopen HomeDeck.
 - Remove credentials: use the clear-credentials action in Settings. `adb shell pm clear com.homedeck` wipes all app data.
 - Uninstall: `adb uninstall com.homedeck`. Re-enable the original launcher first.
 - Backup and restore of settings: not implemented.
