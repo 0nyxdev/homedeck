@@ -12,6 +12,7 @@ mod keys;
 mod media;
 mod pairing;
 mod server;
+mod settings_layout;
 mod show_settings;
 mod speaker;
 mod updater;

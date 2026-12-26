@@ -1,7 +1,7 @@
 //! `--snapshot DIR`: renders each tab, the button editor and a few states to PNGs, then exits.
 //! For the README and visual checks; it runs without the server, beside the real companion.
 
-use crate::{server, AppWindow};
+use crate::{server, show_settings, AppWindow};
 use slint::ComponentHandle;
 use std::time::Duration;
 
@@ -9,22 +9,12 @@ use std::time::Duration;
 type SnapshotStep = (&'static str, Box<dyn Fn(&AppWindow)>);
 
 pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    // A sample of what the Show reports, so the Configuration tab has something to draw.
-    let sample = r#"{"fields":[
-        {"key":"themeMode","section":"Display","label":"Theme","type":"choice","value":"AUTO","options":[{"value":"AUTO","label":"Auto (quiet hours)"},{"value":"DAY","label":"Always day"}]},
-        {"key":"dayBrightnessPercent","section":"Display","label":"Day brightness","type":"number","value":"100","unit":"%"},
-        {"key":"quietDays","section":"Display","label":"Quiet hours on","type":"days","value":"1111100"},
-        {"key":"clock24h","section":"Display","label":"24-hour clock","type":"bool","value":"true"},
-        {"key":"inactivityDimMinutes","section":"Display","label":"Dim when idle after (0 = off)","type":"number","value":"5","unit":"min"},
-        {"key":"clockColorRgb","section":"Display","label":"Clock colour (hex RRGGBB, blank = theme)","type":"text","value":""},
-        {"key":"clockShowGlucose","section":"Display","label":"Glucose on clock","type":"bool","value":"true"},
-        {"key":"lowMgDl","section":"Glucose","label":"Low","type":"text","value":"3.9","unit":"mmol/L"},
-        {"key":"alarmEnabled","section":"Alarms","label":"Glucose alarms","type":"bool","value":"true"},
-        {"key":"alarmVolumePercent","section":"Alarms","label":"Alarm volume","type":"number","value":"100","unit":"%"},        {"key":"alarmSoundURGENT_LOW","section":"Alarms","label":"Urgent low sound","type":"choice","value":"","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]},
-        {"key":"alarmSoundLOW","section":"Alarms","label":"Low sound","type":"choice","value":"Libre low.mp3","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]},
-        {"key":"alarmSoundHIGH","section":"Alarms","label":"High sound","type":"choice","value":"Libre high.mp3","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]},
-        {"key":"alarmSoundSTALE","section":"Alarms","label":"No data sound","type":"choice","value":"Libre signal loss.mp3","options":[{"value":"","label":"HomeDeck beep"},{"value":"Libre high.mp3","label":"Libre high"},{"value":"Libre low.mp3","label":"Libre low"},{"value":"Libre signal loss.mp3","label":"Libre signal loss"}]}]}"#;
-    shared.settings.lock().unwrap().report(serde_json::from_str(sample)?);
+    // Every setting a Show reports, so the pages look as full as they really are.
+    let sample = include_str!("sample_show.json");
+    let report: show_settings::Report = serde_json::from_str(sample)?;
+    let keys: &'static [String] = report.fields.iter().map(|f| f.key.clone()).collect::<Vec<_>>().leak(); // for this one run
+    let at = move |key: &str| keys.iter().position(|k| k == key).unwrap_or_default() as i32;
+    shared.settings.lock().unwrap().report(report);
 
     std::fs::create_dir_all(dir)?;
     ui.window().set_size(slint::LogicalSize::new(840.0, 640.0));
@@ -58,7 +48,7 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_edit_half(true);
         })),
         ("button-colour", Box::new(|ui: &AppWindow| ui.invoke_show_wheel())),
-        ("show-settings", Box::new(|ui: &AppWindow| {
+        ("show-overview", Box::new(|ui: &AppWindow| {
             ui.set_editing(false);
             ui.set_tab(0);
             ui.set_show_connected(true);
@@ -75,22 +65,51 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_st_glucose("3.6 mmol/L ↓".into());
             ui.set_st_level("low".into());
         })),
-        ("show-settings-edited", Box::new(|ui: &AppWindow| {
-            ui.invoke_field_step(1, false);
-            ui.invoke_field_edited(3, "5x".into());
-            ui.invoke_field_edited(4, "FF9F0A".into());
+        ("show-screen", Box::new(|ui: &AppWindow| ui.set_page(0))),
+        ("show-screen-edited", Box::new(move |ui: &AppWindow| {
+            ui.invoke_field_step(at("dayBrightnessPercent"), false);
+            ui.invoke_field_edited(at("nightBrightness"), "5x".into());
+            ui.invoke_field_edited(at("clockColorRgb"), "FF9F0A".into());
         })),
-        ("show-settings-search", Box::new(|ui: &AppWindow| {
-            ui.invoke_field_edited(3, "10".into());
-            ui.set_search("clock".into());
-            ui.invoke_search_changed("clock".into());
+        ("show-quiet-hours", Box::new(move |ui: &AppWindow| {
+            ui.invoke_field_reset(at("nightBrightness"));
+            ui.set_page(1);
         })),
-        ("show-settings-alarms", Box::new(|ui: &AppWindow| {
-            ui.set_search("".into());
-            ui.invoke_search_changed("".into());
-            ui.set_section(2);
+        ("show-quiet-hours-weekend", Box::new(move |ui: &AppWindow| ui.invoke_field_edited(at("quietWeekendSeparate"), "true".into()))),
+        ("show-clock", Box::new(|ui: &AppWindow| ui.set_page(2))),
+        ("show-glucose", Box::new(|ui: &AppWindow| {
+            ui.invoke_discard_show_settings();
+            ui.set_page(3);
         })),
-        ("settings", Box::new(|ui: &AppWindow| ui.set_tab(2))),
+        ("show-refused", Box::new(move |ui: &AppWindow| {
+            ui.invoke_field_edited(at("lowMgDl"), "12.0".into());
+            ui.set_refusal("The Echo Show did not save that: Need urgent low < low < high".into());
+        })),
+        ("show-out-of-range", Box::new(move |ui: &AppWindow| {
+            ui.invoke_discard_show_settings();
+            ui.invoke_field_edited(at("pollIntervalSeconds"), "10".into());
+        })),
+        ("show-alarms", Box::new(|ui: &AppWindow| {
+            ui.invoke_discard_show_settings();
+            ui.set_page(4);
+        })),
+        ("show-connections", Box::new(|ui: &AppWindow| ui.set_page(6))),
+        ("search", Box::new(|ui: &AppWindow| {
+            ui.set_search("weekend".into());
+            ui.invoke_search_changed("weekend".into());
+        })),
+        ("search-everywhere", Box::new(|ui: &AppWindow| {
+            ui.set_search("music".into());
+            ui.invoke_search_changed("music".into());
+        })),
+        ("search-nothing", Box::new(|ui: &AppWindow| {
+            ui.set_search("toaster".into());
+            ui.invoke_search_changed("toaster".into());
+        })),
+        ("settings", Box::new(|ui: &AppWindow| {
+            ui.invoke_clear_search();
+            ui.set_tab(2);
+        })),
     ];
     let (weak, dir) = (ui.as_weak(), dir.to_path_buf());
     let step = std::cell::Cell::new(0usize);

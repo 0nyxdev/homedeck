@@ -18,6 +18,11 @@ pub struct Field {
     pub unit: String,
     #[serde(default)]
     pub options: Vec<Choice>,
+    /// What a number may be. Older Shows send neither.
+    #[serde(default)]
+    pub min: Option<i64>,
+    #[serde(default)]
+    pub max: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize, Clone, PartialEq, Debug)]
@@ -45,21 +50,26 @@ impl Field {
     }
 
     /// Why `value` can't be sent, caught here so a typo doesn't wait on a round trip to the Show.
-    pub fn problem(&self, value: &str) -> Option<&'static str> {
+    pub fn problem(&self, value: &str) -> Option<String> {
         let v = value.trim();
-        if self.kind == "number" && v.parse::<i64>().is_err() {
-            Some("Enter a whole number")
+        let problem = if self.kind == "number" {
+            let Ok(n) = v.parse::<i64>() else { return Some("Enter a whole number".into()) };
+            return match (self.min, self.max) {
+                (Some(min), Some(max)) if !(min..=max).contains(&n) => Some(format!("Enter {min} to {max}")),
+                _ => None,
+            };
         } else if self.numeric() && self.kind == "text" && v.parse::<f64>().is_err() {
             Some("Enter a number")
         } else if self.colour() && hex_rgb(v).is_none() && !v.is_empty() {
             Some("Six hex digits, like FFAA00, or blank")
         } else {
             None
-        }
+        };
+        problem.map(Into::into)
     }
 
     /// The value one step up or down: tenths for decimals, otherwise snapped to multiples of 5 for
-    /// percentages and 1 for the rest. Never below 0.
+    /// percentages and 1 for the rest. Never below 0, nor past the limits.
     pub fn step(&self, value: &str, up: bool) -> Option<String> {
         let v = value.trim();
         if v.contains('.') {
@@ -69,7 +79,7 @@ impl Field {
         }
         let (x, by) = (v.parse::<i64>().ok()?, if self.unit == "%" { 5 } else { 1 });
         let n = if up { (x.div_euclid(by) + 1) * by } else { ((x + by - 1).div_euclid(by) - 1) * by };
-        Some(n.max(0).to_string())
+        Some(n.max(self.min.unwrap_or(0)).min(self.max.unwrap_or(i64::MAX)).to_string())
     }
 }
 
@@ -180,12 +190,14 @@ impl ShowSettings {
         self.test_alarm = Some((kind.into(), Instant::now()));
     }
 
-    /// Queues edits for the Show, replacing any it has not collected yet.
+    /// Queues edits for the Show, on top of any it has not confirmed yet.
     pub fn submit(&mut self, edits: BTreeMap<String, String>) {
+        let mut all = self.pending.take().map(|p| p.edits).unwrap_or_default();
+        all.extend(edits);
         // Time-based, so ids never repeat across restarts; the Show skips ids it has already applied.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         self.next_id = now.max(self.next_id + 1);
-        self.pending = Some(Edits { id: self.next_id, edits, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false });
+        self.pending = Some(Edits { id: self.next_id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false });
         self.outcome = None;
     }
 
@@ -229,7 +241,7 @@ mod tests {
     use super::*;
 
     fn report(applied: u64, error: Option<&str>, value: &str) -> Report {
-        let field = Field { key: "clock24h".into(), section: "Display".into(), label: "24-hour".into(), kind: "bool".into(), value: value.into(), unit: String::new(), options: vec![] };
+        let field = Field { key: "clock24h".into(), section: "Display".into(), label: "24-hour".into(), kind: "bool".into(), value: value.into(), unit: String::new(), options: vec![], min: None, max: None };
         Report { fields: vec![field], applied, error: error.map(Into::into), status: None }
     }
 
@@ -268,8 +280,31 @@ mod tests {
         assert_eq!(s.outcome.as_deref(), Some("Brightness must be 1-100"));
     }
 
+    #[test]
+    fn a_second_save_keeps_the_first_while_the_show_is_away() {
+        let mut s = ShowSettings::default();
+        s.submit(BTreeMap::from([("a".into(), "1".into()), ("b".into(), "1".into())]));
+        s.submit(BTreeMap::from([("b".into(), "2".into())]));
+        let sent = s.report(report(0, None, "true"));
+        assert_eq!(sent.edits, BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())]));
+        // Once confirmed, they are done with.
+        s.report(report(sent.id, Some(""), "true"));
+        s.submit(BTreeMap::from([("c".into(), "3".into())]));
+        assert_eq!(s.report(report(0, None, "true")).edits.len(), 1);
+    }
+
+    #[test]
+    fn numbers_keep_to_the_shows_limits() {
+        let mut poll = field("pollIntervalSeconds", "number", "sec", "Check every");
+        assert_eq!(poll.problem("10"), None, "an older Show sends no limits");
+        (poll.min, poll.max) = (Some(30), Some(300));
+        assert_eq!(poll.problem("10").as_deref(), Some("Enter 30 to 300"));
+        assert!(poll.problem("30").is_none() && poll.problem("300").is_none() && poll.problem("301").is_some());
+        assert_eq!((poll.step("30", false).as_deref(), poll.step("300", true).as_deref(), poll.step("10", true).as_deref()), (Some("30"), Some("300"), Some("30")));
+    }
+
     fn field(key: &str, kind: &str, unit: &str, label: &str) -> Field {
-        Field { key: key.into(), section: "S".into(), label: label.into(), kind: kind.into(), value: String::new(), unit: unit.into(), options: vec![] }
+        Field { key: key.into(), section: "S".into(), label: label.into(), kind: kind.into(), value: String::new(), unit: unit.into(), options: vec![], min: None, max: None }
     }
 
     #[test]

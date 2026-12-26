@@ -46,11 +46,36 @@ component Card inherits Rectangle {
     border-color: Theme.stroke;
 }
 
-// A quiet section label: it names the group without competing with it.
-component Caption inherits Text {
+// Names the group of settings under it.
+component GroupTitle inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    padding-left: 2px;
+    padding-bottom: 8px;
+    spacing: 2px;
+    Text { text: root.title; font-size: 13px; font-weight: 600; color: Theme.text; }
+    if root.hint != "": Text { text: root.hint; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
+}
+
+// Names a part of the sidebar.
+component NavHeading inherits Text {
+    height: 30px;
+    x: 14px;
+    vertical-alignment: bottom;
+    font-size: 11px;
+    font-weight: 600;
     color: Theme.muted;
-    font-size: 12px;
-    font-weight: 500;
+}
+
+// How many unsaved changes, in red when one of them can't be sent.
+component CountBadge inherits Rectangle {
+    in property <int> count;
+    in property <bool> invalid;
+    width: max(16px, n.preferred-width + 8px);
+    height: 16px;
+    border-radius: 8px;
+    background: root.invalid ? Theme.danger : Theme.warn;
+    n := Text { text: root.count; font-size: 10px; font-weight: 700; color: #111113; }
 }
 
 component PillButton inherits Rectangle {
@@ -84,24 +109,26 @@ component NavItem inherits Rectangle {
     in property <string> glyph;
     in property <string> label;
     in property <bool> selected;
+    // A dot: something here wants attention.
     in property <bool> badge;
+    in property <int> changes;
+    in property <bool> invalid;
     callback clicked;
     height: 28px;
     border-radius: 4px;
-    background: root.selected ? #ffffff0e : (ta.has-hover ? #ffffff07 : transparent);
+    background: root.selected ? #ffffff12 : (ta.has-hover ? #ffffff07 : transparent);
     animate background { duration: 120ms; }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
-    Rectangle {
-        x: 0;
-        width: 3px;
-        visible: false;
-        animate height { duration: 150ms; }
-    }
     HorizontalLayout {
         padding-left: 14px;
+        padding-right: 10px;
         spacing: 12px;
         Text {
             vertical-alignment: center;
@@ -118,6 +145,7 @@ component NavItem inherits Rectangle {
             font-weight: root.selected ? 500 : 400;
             color: root.selected ? Theme.text : Theme.muted;
         }
+        if root.changes > 0: CountBadge { y: (parent.height - 16px) / 2; count: root.changes; invalid: root.invalid; }
         if root.badge: Rectangle {
             y: (parent.height - 8px) / 2;
             width: 8px;
@@ -125,14 +153,14 @@ component NavItem inherits Rectangle {
             border-radius: 4px;
             background: Theme.warn;
         }
-        Rectangle { width: 6px; }
     }
 }
 
 export struct FieldRow {
-    section: string,
+    // Which of the Show's settings this is.
+    index: int,
     label: string,
-    // The label's aside ("0 = off"), or what is wrong with the value.
+    // The label's aside ("0 = off"), what is wrong with the value, or what this setting needs.
     note: string,
     invalid: bool,
     // bool, choice, number, colour, text or days.
@@ -142,21 +170,49 @@ export struct FieldRow {
     options: [string],
     option-index: int,
     changed: bool,
-    // Matches the search box.
-    matches: bool,
+    // Drawn indented, under the setting it depends on.
+    child: bool,
+    // On its page, or found by the search. The first one has no line above it.
+    visible: bool,
+    first: bool,
     swatch: color,
     // For days fields: Monday to Sunday.
     days: [bool],
 }
 
-export struct SectionRow {
+// A titled group of settings on one of the Show's pages.
+export struct GroupRow {
+    page: int,
+    title: string,
+    hint: string,
+    visible: bool,
+    // The alarm sounds, which can be tested.
+    sounds: bool,
+    fields: [FieldRow],
+}
+
+// One of this PC's settings a search found, and the page it is on.
+export struct AppMatch {
+    page: string,
+    title: string,
+}
+
+export struct PageRow {
     name: string,
+    glyph: string,
+    about: string,
     changes: int,
+    invalid: int,
 }
 
 // A small round button showing a Segoe Fluent glyph, for steppers and undo.
 component IconButton inherits Rectangle {
     in property <string> glyph;
+    // What it does, for a screen reader.
+    in property <string> label;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
     in property <bool> enabled: true;
     callback clicked;
     width: 24px;
@@ -174,10 +230,12 @@ component SettingRow inherits Rectangle {
     in property <string> title;
     in property <string> description;
     in property <bool> divider;
-    min-height: 44px;
-    if root.divider: Rectangle { y: 0; x: 16px; width: parent.width - 32px; height: 1px; background: Theme.hairline; }
-    HorizontalLayout {
-        padding-left: 14px;
+    in property <bool> indent;
+    in property <bool> invalid;
+    height: max(44px, content.preferred-height); // grows with a description that wraps
+    if root.divider: Rectangle { y: 0; x: 14px; width: parent.width - 28px; height: 1px; background: Theme.hairline; }
+    content := HorizontalLayout {
+        padding-left: root.indent ? 32px : 14px;
         padding-right: 12px;
         padding-top: 7px;
         padding-bottom: 7px;
@@ -187,7 +245,7 @@ component SettingRow inherits Rectangle {
             horizontal-stretch: 1;
             spacing: 2px;
             Text { text: root.title; font-size: 13px; color: Theme.text; wrap: word-wrap; }
-            if root.description != "": Text { text: root.description; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
+            if root.description != "": Text { text: root.description; font-size: 11px; color: root.invalid ? Theme.danger : Theme.muted; wrap: word-wrap; }
         }
         VerticalLayout { alignment: center; HorizontalLayout { spacing: 8px; @children } }
     }
@@ -222,31 +280,149 @@ component Step inherits HorizontalLayout {
     }
 }
 
-// A chip in a row of choices, e.g. settings sections.
-component Chip inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    // Unsaved changes in this section, shown as a count.
-    in property <int> count;
-    callback clicked;
-    height: 26px;
-    horizontal-stretch: 0;
-    border-radius: 4px;
-    background: root.selected ? #ffffff10 : (ta.has-hover ? #ffffff07 : transparent);
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+// The control for one of the Show's settings. A control stops following its value once it is used, so each one is
+// told of later changes: undo, a step, or the days.
+component FieldControl inherits HorizontalLayout {
+    in property <FieldRow> f;
+    callback edited(string);
+    callback chosen(int);
+    callback step(bool);
+    callback day(int);
+    if f.kind == "bool": Switch {
+        property <bool> on: f.value == "true";
+        checked: f.value == "true";
+        changed on => { self.checked = self.on; }
+        accessible-label: f.label;
+        toggled => { root.edited(self.checked ? "true" : "false"); }
+    }
+    if f.kind == "choice": ComboBox {
+        width: 190px;
+        property <int> picked: f.option-index;
+        model: f.options;
+        current-index: f.option-index;
+        changed picked => { self.current-index = self.picked; }
+        accessible-label: f.label;
+        selected => { root.chosen(self.current-index); }
+    }
+    if f.kind == "number": HorizontalLayout {
         spacing: 6px;
-        Text { vertical-alignment: center; text: root.label; font-size: 12px; color: root.selected ? Theme.text : Theme.muted; }
-        if root.count > 0: Rectangle {
-            y: (parent.height - 16px) / 2;
-            width: max(16px, n.preferred-width + 8px);
-            height: 16px;
-            border-radius: 8px;
-            background: Theme.warn;
-            n := Text { text: root.count; font-size: 10px; font-weight: 700; color: #111113; }
+        width: 190px;
+        IconButton { y: (parent.height - 24px) / 2; glyph: "\u{E738}"; label: "Less"; clicked => { root.step(false); } }
+        // A plain field: the style's clear button would cover a short number.
+        Rectangle {
+            y: (parent.height - 28px) / 2;
+            height: 28px;
+            horizontal-stretch: 1;
+            border-radius: 4px;
+            background: #ffffff0a;
+            border-width: 1px;
+            border-color: f.invalid ? Theme.danger : num.has-focus ? Theme.accent : Theme.stroke;
+            num := TextInput {
+                x: 10px;
+                width: parent.width - 20px - unit.width;
+                property <string> value: f.value;
+                text: f.value;
+                changed value => { if self.text != self.value { self.text = self.value; } }
+                accessible-label: f.label;
+                vertical-alignment: center;
+                color: Theme.text;
+                font-size: 12px;
+                single-line: true;
+                edited => { root.edited(self.text); }
+            }
+            unit := Text {
+                x: parent.width - self.width - 10px;
+                text: f.unit;
+                font-size: 11px;
+                color: Theme.muted;
+            }
         }
+        IconButton { y: (parent.height - 24px) / 2; glyph: "\u{E710}"; label: "More"; clicked => { root.step(true); } }
+    }
+    if f.kind == "colour": HorizontalLayout {
+        spacing: 4px; // the field needs 160px
+        width: 190px;
+        Rectangle {
+            y: (parent.height - 26px) / 2;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 1px;
+            border-color: #ffffff30;
+            background: f.swatch;
+            // Blank means the theme's colour.
+            if f.value == "": Text { text: "A"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+        }
+        LineEdit {
+            horizontal-stretch: 1;
+            property <string> value: f.value;
+            text: f.value;
+            changed value => { if self.text != self.value { self.text = self.value; } }
+            accessible-label: f.label;
+            placeholder-text: "Theme colour";
+            edited(t) => { root.edited(t); }
+        }
+    }
+    if f.kind == "text": LineEdit {
+        width: 260px;
+        property <string> value: f.value;
+        text: f.value;
+        changed value => { if self.text != self.value { self.text = self.value; } }
+        accessible-label: f.label;
+        edited(t) => { root.edited(t); }
+    }
+    if f.kind == "days": HorizontalLayout {
+        spacing: 6px;
+        width: 190px;
+        for on[d] in f.days: Rectangle {
+            y: (parent.height - 22px) / 2;
+            width: 22px;
+            height: 22px;
+            border-radius: 4px;
+            background: on ? Theme.accent : (day-touch.has-hover ? #ffffff24 : #ffffff14);
+            Text {
+                text: ["M", "T", "W", "T", "F", "S", "S"][d];
+                font-size: 12px;
+                font-weight: 600;
+                color: on ? Theme.on-accent : Theme.muted;
+            }
+            day-touch := TouchArea { mouse-cursor: pointer; clicked => { root.day(d); } }
+        }
+    }
+}
+
+// A row that leads somewhere else in the window.
+component LinkRow inherits Rectangle {
+    in property <string> glyph;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> divider;
+    in property <int> changes;
+    in property <bool> invalid;
+    callback clicked;
+    min-height: 46px;
+    background: ta.has-hover ? #ffffff07 : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if root.divider: Rectangle { y: 0; x: 14px; width: parent.width - 28px; height: 1px; background: Theme.hairline; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 14px;
+        if root.glyph != "": Text { vertical-alignment: center; text: root.glyph; font-family: Theme.icons; font-size: 16px; color: Theme.muted; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.title; font-size: 13px; color: Theme.text; }
+            Text { text: root.description; font-size: 11px; color: Theme.muted; overflow: elide; }
+        }
+        if root.changes > 0: CountBadge { y: (parent.height - 16px) / 2; count: root.changes; invalid: root.invalid; }
+        Text { vertical-alignment: center; text: "\u{E76C}"; font-family: Theme.icons; font-size: 11px; color: Theme.muted; }
     }
 }
 
@@ -257,7 +433,7 @@ export component AppWindow inherits Window {
     preferred-width: 880px;
     preferred-height: 640px;
     min-width: 780px;
-    min-height: 500px;
+    min-height: 560px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
 
@@ -368,15 +544,21 @@ export component AppWindow inherits Window {
     callback update-show();
 
     // Echo Show settings
-    in property <[FieldRow]> show-fields;
-    in property <[SectionRow]> show-sections;
-    in-out property <int> section: 0;
+    in property <[GroupRow]> show-groups;
+    in property <[PageRow]> show-pages;
+    // The page of the Echo Show's settings that is open; -1 is the overview.
+    in-out property <int> page: -1;
     in property <int> draft-count;
     in property <int> invalid-count;
-    in property <int> match-count;
+    // The first page with a value that can't be sent.
+    in property <string> invalid-page;
     in property <string> show-settings-status;
+    // Why the Echo Show turned the last save down, until something is edited. The edits are unsaved again.
+    in property <string> refusal;
+    // What the search finds: how many of the Show's settings, and which of this app's.
     in-out property <string> search;
-    property <int> search-focus;
+    in property <int> match-count;
+    in property <[AppMatch]> app-matches;
     callback field-edited(int, string);
     callback field-chosen(int, int);
     callback field-step(int, bool);
@@ -386,6 +568,16 @@ export component AppWindow inherits Window {
     callback search-changed(string);
     callback apply-show-settings();
     callback discard-show-settings();
+    public function clear-search() {
+        if root.search != "" { root.search = ""; root.search-changed(""); }
+    }
+    // Opens a tab, and for the Echo Show one of its pages, from wherever the window is.
+    function go(tab: int, page: int) {
+        root.clear-search();
+        root.pair-open = false;
+        root.tab = tab;
+        root.page = page;
+    }
 
     in-out property <string> toast;
     // An Echo Show asking to pair: "" when none, else what to call it (its name and address).
@@ -394,9 +586,12 @@ export component AppWindow inherits Window {
     in-out property <int> tab: 0;
 
     // The Echo Show counts as set up once it is checking in or its settings have arrived.
-    property <bool> known: root.show-connected || root.show-fields.length > 0;
-    property <bool> setup: root.tab == 0 && (!root.known || root.pair-open);
-    property <bool> settings-form: root.tab == 0 && !root.setup && root.show-fields.length > 0;
+    property <bool> known: root.show-connected || root.show-pages.length > 0;
+    // A search shows its results over whichever tab is open.
+    property <bool> searching: root.search != "";
+    property <bool> setup: !root.searching && root.tab == 0 && (!root.known || root.pair-open);
+    property <bool> overview: !root.searching && root.tab == 0 && !root.setup && (root.page < 0 || root.page >= root.show-pages.length);
+    property <bool> settings-form: root.show-pages.length > 0 && !root.setup && !root.overview && (root.searching || root.tab == 0);
 
     // Keys nothing focused wanted: Ctrl+S saves, Ctrl+F searches, Esc backs out.
     keys := FocusScope {
@@ -404,24 +599,22 @@ export component AppWindow inherits Window {
     // Captured before the focused field sees them, so they work while typing.
     capture-key-pressed(e) => {
         if e.modifiers.control && (e.text == "s" || e.text == "S") {
-            if root.settings-form && root.draft-count > 0 && root.invalid-count == 0 { root.apply-show-settings(); }
-            if root.tab == 1 && root.editing { root.save-button(); }
+            if (root.settings-form || root.overview) && root.draft-count > 0 && root.invalid-count == 0 { root.apply-show-settings(); }
+            if !root.searching && root.tab == 1 && root.editing { root.save-button(); }
             return accept;
         }
         if e.modifiers.control && (e.text == "f" || e.text == "F") {
-            root.tab = 0;
-            root.pair-open = false;
-            if root.settings-form { root.search-focus += 1; }
+            search-box.focus();
             return accept;
         }
         reject
     }
     key-pressed(e) => {
         if e.text == Key.Escape {
+            if root.searching { root.clear-search(); return accept; }
             if root.tab == 1 && root.editing && root.wheel-open { root.wheel-open = false; return accept; }
             if root.tab == 1 && root.editing { root.editing = false; return accept; }
             if root.setup && root.known { root.pair-open = false; return accept; }
-            if root.search != "" { root.search = ""; root.search-changed(""); return accept; }
         }
         reject
     }
@@ -431,12 +624,37 @@ export component AppWindow inherits Window {
         Rectangle {
             width: 210px;
             VerticalLayout {
-                padding: 12px;
                 // No app name here: the title bar already says it.
-                padding-top: 22px;
-                spacing: 4px;
-                NavItem { glyph: "\u{E9E9}"; label: "Configuration"; selected: root.tab == 0; badge: root.show-update || root.draft-count > 0; clicked => { root.tab = 0; } }
-                NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: root.tab == 1; clicked => { root.tab = 1; } }
+                padding: 12px;
+                padding-top: 14px;
+                spacing: 2px;
+                search-box := LineEdit {
+                    height: 32px;
+                    placeholder-text: "Search settings (Ctrl+F)";
+                    text <=> root.search;
+                    edited(t) => { root.search-changed(t); }
+                }
+                NavHeading { text: "Echo Show"; }
+                Rectangle { height: 2px; }
+                NavItem {
+                    glyph: "\u{E80F}";
+                    label: root.known ? "Overview" : "Set up";
+                    selected: root.overview || root.setup;
+                    badge: root.show-update;
+                    clicked => { root.go(0, -1); }
+                }
+                for p[i] in root.show-pages: NavItem {
+                    glyph: p.glyph;
+                    label: p.name;
+                    selected: root.settings-form && !root.searching && root.page == i;
+                    changes: p.changes;
+                    invalid: p.invalid > 0;
+                    clicked => { root.go(0, i); }
+                }
+                NavHeading { text: "This PC"; }
+                Rectangle { height: 2px; }
+                NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: !root.searching && root.tab == 1; clicked => { root.go(1, root.page); } }
+                NavItem { glyph: "\u{E713}"; label: "App settings"; selected: !root.searching && root.tab == 2; badge: root.companion-update; clicked => { root.go(2, root.page); } }
                 Rectangle { vertical-stretch: 1; }
                 if root.companion-update: VerticalLayout {
                     padding-left: 12px;
@@ -461,7 +679,7 @@ export component AppWindow inherits Window {
                         mouse-cursor: root.show-connected ? default : pointer;
                         clicked => {
                             if !root.show-connected {
-                                root.tab = 0;
+                                root.go(0, -1);
                                 root.pair-open = true;
                             }
                         }
@@ -487,14 +705,13 @@ export component AppWindow inherits Window {
                                 color: Theme.text;
                             }
                         }
-                        property <string> detail: !root.serving ? "See Settings" : root.show-connected ? root.show-ip : root.known ? "Waiting for it to check in" : "Set up the Echo Show";
+                        property <string> detail: !root.serving ? "See App settings" : root.show-connected ? root.show-ip : root.known ? "Waiting for it to check in" : "Set up the Echo Show";
                         if self.detail != "": HorizontalLayout {
                             padding-left: 18px;
                             Text { text: status.detail; font-size: 11px; color: Theme.muted; }
                         }
                     }
                 }
-                NavItem { glyph: "\u{E713}"; label: "Settings"; selected: root.tab == 2; badge: root.companion-update; clicked => { root.tab = 2; } }
             }
         }
 
@@ -507,7 +724,8 @@ export component AppWindow inherits Window {
             spacing: 12px;
 
             Text {
-                text: root.setup ? "Connect your Echo Show" : (root.tab == 0 ? "Configuration" : (root.tab == 1 ? "Buttons" : "Settings"));
+                text: root.searching ? "Search results" : root.setup ? "Connect your Echo Show" : root.overview ? "Echo Show"
+                    : root.tab == 0 ? root.show-pages[root.page].name : root.tab == 1 ? "Buttons" : "App settings";
                 font-size: 18px;
                 font-weight: 600;
                 color: Theme.text;
@@ -602,7 +820,7 @@ export component AppWindow inherits Window {
                         clicked => { root.other-ways = !root.other-ways; }
                     }
                     if root.known: PillButton {
-                        label: "Back to Configuration";
+                        label: "Back";
                         clicked => { root.pair-open = false; }
                     }
                 }
@@ -623,9 +841,9 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ---- Echo Show: the device and its settings ----
-            if root.tab == 0 && !root.setup: VerticalLayout {
-                spacing: 14px;
+            // ---- Echo Show: how it is doing, and the way to its settings ----
+            if root.overview: VerticalLayout {
+                spacing: 18px;
                 vertical-stretch: 1;
                 // One flat header: the reading big, what the Show is doing beside it, and its actions.
                 HorizontalLayout {
@@ -693,245 +911,159 @@ export component AppWindow inherits Window {
                 }
                 if root.updating && root.update-status != "": Text { text: root.update-status; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
 
-                if root.show-fields.length == 0: Rectangle {
-                    height: 90px;
-                    Text {
-                        x: 18px;
-                        width: parent.width - 36px;
-                        text: "Waiting for the Echo Show to share its settings…";
-                        font-size: 13px;
-                        color: Theme.muted;
-                        wrap: word-wrap;
-                    }
+                if root.show-pages.length == 0: Text {
+                    text: "Waiting for the Echo Show to share its settings…";
+                    font-size: 13px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
                 }
-                if root.show-fields.length > 0: HorizontalLayout {
-                    spacing: 12px;
-                    Rectangle {
-                        horizontal-stretch: 0;
-                        HorizontalLayout {
-                            spacing: 2px;
-                    for s[i] in root.show-sections: Chip {
-                        label: s.name;
-                        count: s.changes;
-                        selected: root.search == "" && root.section == i;
-                        clicked => {
-                            root.section = i;
-                            if root.search != "" { root.search = ""; root.search-changed(""); }
-                        }
-                    }
-                        }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    search-box := LineEdit {
-                        width: 200px;
-                        height: 30px;
-                        placeholder-text: "Search settings (Ctrl+F)";
-                        // Ctrl+F bumps the counter; the box itself sits inside a conditional, so it focuses itself.
-                        property <int> requests: root.search-focus;
-                        changed requests => { self.focus(); }
-                        text <=> root.search;
-                        edited(t) => { root.search-changed(t); }
-                    }
-                }
-                if root.show-fields.length > 0: Card {
-                    vertical-stretch: 1;
+                if root.show-pages.length > 0: Card {
                     clip: true;
-                    if root.search != "" && root.match-count == 0: Text {
-                        x: 18px;
-                        width: parent.width - 36px;
-                        text: "No settings match \u{201c}" + root.search + "\u{201d}.";
-                        font-size: 13px;
-                        color: Theme.muted;
-                        horizontal-alignment: center;
-                    }
-                    ScrollView {
-                        VerticalLayout {
-                            alignment: start;
-                            padding-top: 4px;
-                            padding-bottom: 4px;
-                            for f[i] in root.show-fields: VerticalLayout {
-                                if (root.search == "" ? f.section == root.show-sections[root.section].name : f.matches): Rectangle {
-                                    min-height: 42px;
-                                    background: f.invalid ? #ff69611a : (f.changed ? #ff9f0a12 : (row-hover.has-hover ? #ffffff05 : transparent));
-                                    row-hover := TouchArea { enabled: false; }
-                                    Rectangle { y: parent.height - 1px; x: 18px; width: parent.width - 36px; height: 1px; background: Theme.hairline; }
-                                    animate background { duration: 150ms; }
-                                    HorizontalLayout {
-                                        padding-left: 14px;
-                                        padding-right: 12px;
-                                        padding-top: 5px;
-                                        padding-bottom: 5px;
-                                        spacing: 8px;
-                                        VerticalLayout {
-                                            alignment: center;
-                                            horizontal-stretch: 1;
-                                            spacing: 1px;
-                                            Text {
-                                                text: root.search != "" ? f.label + "  \u{00b7}  " + f.section : f.label;
-                                                font-size: 12px;
-                                                color: Theme.text;
-                                                wrap: word-wrap;
-                                            }
-                                            if f.note != "": Text {
-                                                text: f.note;
-                                                font-size: 10px;
-                                                color: f.invalid ? Theme.danger : Theme.muted;
-                                                wrap: word-wrap;
-                                            }
-                                        }
-                                        // Undo goes back to what the Echo Show has.
-                                        if f.changed: IconButton {
-                                            y: (parent.height - 24px) / 2;
-                                            glyph: "\u{E7A7}";
-                                            clicked => { root.field-reset(i); }
-                                        }
-                                        if f.kind == "bool": Switch {
-                                            checked: f.value == "true";
-                                            toggled => { root.field-edited(i, self.checked ? "true" : "false"); }
-                                        }
-                                        if f.kind == "choice": ComboBox {
-                                            width: 210px;
-                                            model: f.options;
-                                            current-index: f.option-index;
-                                            selected => { root.field-chosen(i, self.current-index); }
-                                        }
-                                        if f.kind == "number": HorizontalLayout {
-                                            spacing: 6px;
-                                            width: 210px;
-                                            IconButton { y: (parent.height - 24px) / 2; glyph: "\u{E738}"; clicked => { root.field-step(i, false); } }
-                                            // A plain field: the style's clear button would cover a short number.
-                                            Rectangle {
-                                                y: (parent.height - 26px) / 2;
-                                                width: 56px;
-                                                height: 26px;
-                                                border-radius: 4px;
-                                                background: #ffffff0a;
-                                                border-width: 1px;
-                                                border-color: num.has-focus ? Theme.accent : Theme.stroke;
-                                                num := TextInput {
-                                                    width: parent.width - 12px;
-                                                    horizontal-alignment: center;
-                                                    vertical-alignment: center;
-                                                    text: f.value;
-                                                    color: Theme.text;
-                                                    font-size: 12px;
-                                                    single-line: true;
-                                                    edited => { root.field-edited(i, self.text); }
-                                                }
-                                            }
-                                            IconButton { y: (parent.height - 24px) / 2; glyph: "\u{E710}"; clicked => { root.field-step(i, true); } }
-                                            Text { width: 46px; vertical-alignment: center; text: f.unit; font-size: 12px; color: Theme.muted; }
-                                        }
-                                        if f.kind == "colour": HorizontalLayout {
-                                            spacing: 8px;
-                                            width: 210px;
-                                            Rectangle {
-                                                y: (parent.height - 26px) / 2;
-                                                width: 26px;
-                                                height: 26px;
-                                                border-radius: 13px;
-                                                border-width: 1px;
-                                                border-color: #ffffff30;
-                                                background: f.swatch;
-                                                // Blank means the theme's colour.
-                                                if f.value == "": Text { text: "A"; font-size: 12px; font-weight: 700; color: Theme.muted; }
-                                            }
-                                            LineEdit {
-                                                horizontal-stretch: 1;
-                                                text: f.value;
-                                                placeholder-text: "Theme colour";
-                                                edited(t) => { root.field-edited(i, t); }
-                                            }
-                                        }
-                                        if f.kind == "text": LineEdit {
-                                            width: 210px;
-                                            text: f.value;
-                                            edited(t) => { root.field-edited(i, t); }
-                                        }
-                                        if f.kind == "days": HorizontalLayout {
-                                            spacing: 4px;
-                                            width: 210px;
-                                            for on[d] in f.days: Rectangle {
-                                                y: (parent.height - 22px) / 2;
-                                                width: 22px;
-                                                height: 22px;
-                                                border-radius: 4px;
-                                                background: on ? Theme.accent : (day-touch.has-hover ? #ffffff24 : #ffffff14);
-                                                Text {
-                                                    text: ["M", "T", "W", "T", "F", "S", "S"][d];
-                                                    font-size: 12px;
-                                                    font-weight: 600;
-                                                    color: on ? Theme.on-accent : Theme.muted;
-                                                }
-                                                day-touch := TouchArea { mouse-cursor: pointer; clicked => { root.field-day(i, d); } }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            // Alarm sounds can be heard from here: each plays 10 seconds on the Show with the choices above.
-                            if root.search == "" && root.show-sections[root.section].name == "Alarms": Rectangle {
-                                min-height: 42px;
-                                HorizontalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 12px;
-                                    spacing: 6px;
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        alignment: center;
-                                        Text { text: "Test the sounds"; font-size: 13px; color: Theme.text; }
-                                        Text {
-                                            text: root.show-connected ? "Hold to hear the choices above on the Echo Show." : "Connect the Echo Show to test.";
-                                            font-size: 11px;
-                                            color: Theme.muted;
-                                        }
-                                    }
-                                    for t in [{ k: "URGENT_LOW", l: "Urgent low" }, { k: "LOW", l: "Low" }, { k: "HIGH", l: "High" }, { k: "STALE", l: "No data" }]: PillButton {
-                                        y: (parent.height - 26px) / 2;
-                                        label: t.l;
-                                        enabled: root.show-connected;
-                                        changed down => { if self.down { root.test-alarm(t.k); } else { root.test-alarm-released(); } }
-                                    }
-                                }
-                            }
+                    VerticalLayout {
+                        for p[i] in root.show-pages: LinkRow {
+                            glyph: p.glyph;
+                            title: p.name;
+                            description: p.about;
+                            divider: i > 0;
+                            changes: p.changes;
+                            invalid: p.invalid > 0;
+                            clicked => { root.go(0, i); }
                         }
                     }
                 }
-                // Changes go together, so a set that only makes sense whole (units and thresholds) arrives whole.
-                if root.draft-count > 0 || root.show-settings-status != "": Rectangle {
-                    height: 52px;
-                    border-radius: Theme.radius;
-                    border-width: 1px;
-                    border-color: root.draft-count > 0 ? (root.invalid-count > 0 ? #ff696140 : #ff9f0a40) : Theme.stroke;
-                    background: root.draft-count > 0 ? (root.invalid-count > 0 ? #241617 : #221b12) : Theme.card;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 10px;
-                        spacing: 8px;
-                        Text {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: root.draft-count == 0 ? root.show-settings-status
-                                : root.invalid-count > 0 ? "Fix the value marked in red to apply."
-                                : (root.draft-count == 1 ? "1 unsaved change" : root.draft-count + " unsaved changes") + (root.show-connected ? "" : ". The Echo Show picks them up when it's back.");
-                            font-size: 13px;
-                            color: Theme.text;
-                            wrap: word-wrap;
+                Rectangle { vertical-stretch: 1; }
+            }
+
+            // ---- One page of the Echo Show's settings, or what a search found ----
+            if root.searching && root.match-count == 0 && root.app-matches.length == 0: Text {
+                text: "No settings match \u{201c}" + root.search + "\u{201d}." + (root.show-pages.length == 0 ? " The Echo Show's settings can be searched once it is connected." : "");
+                font-size: 13px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            if root.searching || root.settings-form: ScrollView {
+                vertical-stretch: 1;
+                // Each page starts at its top.
+                property <string> showing: root.page + root.search;
+                changed showing => { self.content-y = 0; }
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 6px;
+                    padding-right: 14px; // clear of the scroll bar
+                    for g in root.show-groups: VerticalLayout {
+                        if g.visible && (root.searching || g.page == root.page): VerticalLayout {
+                            padding-bottom: 20px;
+                            if !root.searching: GroupTitle { title: g.title; hint: g.hint; }
+                            // In a search, where the setting lives, which is also the way there.
+                            if root.searching: HorizontalLayout {
+                                alignment: start;
+                                padding-left: 2px;
+                                padding-bottom: 8px;
+                                place := Text {
+                                    text: root.show-pages[g.page].name + "  \u{203a}  " + g.title;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: place-touch.has-hover ? Theme.accent : Theme.muted;
+                                    accessible-role: button;
+                                    accessible-label: "Open " + root.show-pages[g.page].name;
+                                    accessible-action-default => { root.go(0, g.page); }
+                                    place-touch := TouchArea { mouse-cursor: pointer; clicked => { root.go(0, g.page); } }
+                                }
+                            }
+                            Card {
+                                clip: true;
+                                VerticalLayout {
+                                    for f in g.fields: VerticalLayout {
+                                        if f.visible: SettingRow {
+                                            background: f.invalid ? #ff69611a : (f.changed ? #ff9f0a12 : transparent);
+                                            divider: !f.first;
+                                            indent: f.child && !root.searching;
+                                            title: f.label;
+                                            description: f.note;
+                                            invalid: f.invalid;
+                                            // Undo goes back to what the Echo Show has.
+                                            if f.changed: VerticalLayout {
+                                                alignment: center;
+                                                IconButton { glyph: "\u{E7A7}"; label: "Undo"; clicked => { root.field-reset(f.index); } }
+                                            }
+                                            FieldControl {
+                                                f: f;
+                                                edited(v) => { root.field-edited(f.index, v); }
+                                                chosen(c) => { root.field-chosen(f.index, c); }
+                                                step(up) => { root.field-step(f.index, up); }
+                                                day(d) => { root.field-day(f.index, d); }
+                                            }
+                                        }
+                                    }
+                                    // Alarm sounds can be heard from here: each plays 10 seconds on the Show with the choices above.
+                                    if g.sounds && !root.searching: SettingRow {
+                                        divider: true;
+                                        title: "Test the sounds";
+                                        description: root.show-connected ? "Hold to hear them on the Echo Show." : "Connect the Echo Show to test.";
+                                        for t in [{ k: "URGENT_LOW", l: "Urgent low" }, { k: "LOW", l: "Low" }, { k: "HIGH", l: "High" }, { k: "STALE", l: "No data" }]: PillButton {
+                                            y: (parent.height - 26px) / 2;
+                                            label: t.l;
+                                            enabled: root.show-connected;
+                                            changed down => { if self.down { root.test-alarm(t.k); } else { root.test-alarm-released(); } }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        if root.draft-count > 0: PillButton { y: 10px; label: "Discard"; clicked => { root.discard-show-settings(); } }
-                        if root.draft-count > 0: PillButton {
-                            y: 10px;
-                            label: "Apply to Echo Show";
-                            primary: true;
-                            enabled: root.invalid-count == 0;
-                            clicked => { root.apply-show-settings(); }
+                    }
+                    if root.searching && root.app-matches.length > 0: VerticalLayout {
+                        Text { text: "This PC"; font-size: 12px; font-weight: 600; color: Theme.muted; }
+                        Rectangle { height: 8px; }
+                        Card {
+                            clip: true;
+                            VerticalLayout {
+                                for m[i] in root.app-matches: LinkRow {
+                                    title: m.title;
+                                    description: "On the " + m.page + " page";
+                                    divider: i > 0;
+                                    clicked => { root.go(m.page == "Buttons" ? 1 : 2, root.page); }
+                                }
+                            }
                         }
                     }
                 }
             }
 
+            // Changes go together, so a set that only makes sense whole (units and thresholds) arrives whole.
+            if (root.settings-form || root.overview) && (root.draft-count > 0 || root.show-settings-status != ""): Rectangle {
+                height: 48px;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: root.draft-count > 0 ? (root.invalid-count > 0 || root.refusal != "" ? #ff696140 : #ff9f0a40) : Theme.stroke;
+                background: root.draft-count > 0 ? (root.invalid-count > 0 || root.refusal != "" ? #241617 : #221b12) : Theme.card;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.draft-count == 0 ? root.show-settings-status
+                            : root.invalid-count > 0 ? "Fix the value marked in red on the " + root.invalid-page + " page to apply."
+                            : root.refusal != "" ? root.refusal
+                            : (root.draft-count == 1 ? "1 unsaved change" : root.draft-count + " unsaved changes") + (root.show-connected ? "" : ". The Echo Show picks them up when it's back.");
+                        font-size: 13px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    if root.draft-count > 0: PillButton { y: 11px; label: "Discard"; clicked => { root.discard-show-settings(); } }
+                    if root.draft-count > 0: PillButton {
+                        y: 11px;
+                        label: "Apply to Echo Show";
+                        primary: true;
+                        enabled: root.invalid-count == 0;
+                        clicked => { root.apply-show-settings(); }
+                    }
+                }
+            }
+
             // ---- Buttons: the Show's PC page drawn to scale, with the editor under it ----
-            if root.tab == 1: VerticalLayout {
+            if !root.searching && root.tab == 1: VerticalLayout {
                 spacing: 10px;
                 vertical-stretch: 1;
                 HorizontalLayout {
@@ -1303,115 +1435,116 @@ export component AppWindow inherits Window {
             }
 
             // ---- Companion settings ----
-            if root.tab == 2: VerticalLayout {
-                spacing: 8px;
-                Caption { text: "General"; }
-                Card {
-                    VerticalLayout {
-                        SettingRow {
-                            title: "Start with Windows";
-                            description: "Starts quietly in the tray when you sign in.";
-                            Switch {
-                                checked <=> root.autostart;
-                                toggled => { root.autostart-toggled(self.checked); }
-                            }
-                        }
-                        SettingRow {
-                            divider: true;
-                            title: "Close to tray";
-                            description: root.close-to-tray ? "Closing keeps HomeDeck running in the tray. Right-click the tray icon to quit." : "Closing quits HomeDeck, and the Echo Show loses its PC controls.";
-                            Switch {
-                                checked <=> root.close-to-tray;
-                                toggled => { root.pref-toggled("CloseToTray", self.checked); }
-                            }
-                        }
-                        SettingRow {
-                            divider: true;
-                            title: "Start in tray";
-                            description: "HomeDeck opens in the tray. Double-click the tray icon for this window.";
-                            Switch {
-                                checked <=> root.start-in-tray;
-                                toggled => { root.pref-toggled("StartInTray", self.checked); }
-                            }
-                        }
-                        SettingRow {
-                            divider: true;
-                            title: "Glucose in tray";
-                            description: root.tray-glucose ? "The tray icon shows the reading: red when low, orange when high." : "The tray icon stays the HomeDeck house.";
-                            Switch {
-                                checked <=> root.tray-glucose;
-                                toggled => { root.pref-toggled("TrayGlucose", self.checked); }
-                            }
-                        }
-                    }
-                }
-                Rectangle { height: 14px; }
-                Caption { text: "Experimental"; }
-                Card {
-                    SettingRow {
-                        title: "Play PC sound on the Echo Show";
-                        description: root.speaker-busy ? "Working… Windows may ask for permission." : "Still being tested: expect a short delay and the odd dropout. Glucose alarms always stop it. " + (root.speaker-added ? "Pick Echo Show in Windows' sound menu, for everything or for one app. Turning this off removes it again." : root.play-on-show ? "Copying what your speakers play." : "With Steam on this PC, it adds an Echo Show speaker to Windows. Otherwise it copies what your speakers play.");
-                        Switch {
-                            enabled: !root.speaker-busy;
-                            checked <=> root.play-on-show;
-                            toggled => { root.play-on-show-toggled(self.checked); }
-                        }
-                    }
-                }
-                Rectangle { height: 14px; }
-                Caption { text: "Updates"; }
-                Card {
-                    VerticalLayout {
-                        SettingRow {
-                            title: "HomeDeck Companion " + root.companion-version;
-                            description: root.companion-update ? "Version " + root.latest-version + " is ready to install." : "Latest release: " + root.latest-version;
-                            if root.companion-update: PillButton { label: "Restart to update"; primary: true; enabled: !root.updating; clicked => { root.update-companion(); } }
-                            PillButton { label: root.updating ? "Working…" : "Check now"; enabled: !root.updating; clicked => { root.check-updates(); } }
-                        }
-                        SettingRow {
-                            divider: true;
-                            title: "Update automatically";
-                            description: root.auto-update-check ? "Checks GitHub every 6 hours and updates this app while its window is closed. The Echo Show updates itself." : "Only checks when you press Check now.";
-                            Switch {
-                                checked <=> root.auto-update-check;
-                                toggled => { root.pref-toggled("AutoUpdateCheck", self.checked); }
-                            }
-                        }
-                        if root.update-status != "": SettingRow { divider: true; title: root.update-status; }
-                    }
-                }
-                Rectangle { height: 14px; }
-                Caption { text: "Connection"; }
-                Card {
-                    VerticalLayout {
-                        SettingRow {
-                            title: "This PC";
-                            description: root.server-error != "" ? root.server-error : "The Echo Show reaches the companion at " + root.address + ".";
-                        }
-                        SettingRow {
-                            divider: true;
-                            title: "Pairing code";
-                            description: "Only needed to pair by hand. A new code unpairs the Echo Show.";
-                            PillButton { label: "Copy"; clicked => { root.copy-code(); } }
-                            PillButton { label: "New code"; destructive: true; clicked => { root.reset-pairing(); } }
-                        }
-                    }
-                }
-            }
-
-            // Required by Slint's royalty-free licence.
-            if root.tab == 2: VerticalLayout {
-                spacing: 8px;
-                Rectangle { height: 14px; }
-                Caption { text: "About"; }
-                HorizontalLayout {
+            if !root.searching && root.tab == 2: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
                     alignment: start;
-                    vertical-stretch: 0;
-                    AboutSlint { width: 150px; vertical-stretch: 0; }
+                    padding-top: 6px;
+                    padding-right: 14px;
+                    GroupTitle { title: "General"; }
+                    Card {
+                        VerticalLayout {
+                            SettingRow {
+                                title: "Start with Windows";
+                                description: "Starts quietly in the tray when you sign in.";
+                                Switch {
+                                    checked <=> root.autostart;
+                                    toggled => { root.autostart-toggled(self.checked); }
+                                }
+                            }
+                            SettingRow {
+                                divider: true;
+                                title: "Close to tray";
+                                description: root.close-to-tray ? "Closing keeps HomeDeck running in the tray. Right-click the tray icon to quit." : "Closing quits HomeDeck, and the Echo Show loses its PC controls.";
+                                Switch {
+                                    checked <=> root.close-to-tray;
+                                    toggled => { root.pref-toggled("CloseToTray", self.checked); }
+                                }
+                            }
+                            SettingRow {
+                                divider: true;
+                                title: "Start in tray";
+                                description: "HomeDeck opens in the tray. Double-click the tray icon for this window.";
+                                Switch {
+                                    checked <=> root.start-in-tray;
+                                    toggled => { root.pref-toggled("StartInTray", self.checked); }
+                                }
+                            }
+                            SettingRow {
+                                divider: true;
+                                title: "Glucose in tray";
+                                description: root.tray-glucose ? "The tray icon shows the reading: red when low, orange when high." : "The tray icon stays the HomeDeck house.";
+                                Switch {
+                                    checked <=> root.tray-glucose;
+                                    toggled => { root.pref-toggled("TrayGlucose", self.checked); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    GroupTitle { title: "Experimental"; }
+                    Card {
+                        SettingRow {
+                            title: "Play PC sound on the Echo Show";
+                            description: root.speaker-busy ? "Working… Windows may ask for permission." : "Still being tested: expect a short delay and the odd dropout. Glucose alarms always stop it. " + (root.speaker-added ? "Pick Echo Show in Windows' sound menu, for everything or for one app. Turning this off removes it again." : root.play-on-show ? "Copying what your speakers play." : "With Steam on this PC, it adds an Echo Show speaker to Windows. Otherwise it copies what your speakers play.");
+                            Switch {
+                                enabled: !root.speaker-busy;
+                                checked <=> root.play-on-show;
+                                toggled => { root.play-on-show-toggled(self.checked); }
+                            }
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    GroupTitle { title: "Updates"; }
+                    Card {
+                        VerticalLayout {
+                            SettingRow {
+                                title: "HomeDeck Companion " + root.companion-version;
+                                description: root.companion-update ? "Version " + root.latest-version + " is ready to install." : "Latest release: " + root.latest-version;
+                                if root.companion-update: PillButton { label: "Restart to update"; primary: true; enabled: !root.updating; clicked => { root.update-companion(); } }
+                                PillButton { label: root.updating ? "Working…" : "Check now"; enabled: !root.updating; clicked => { root.check-updates(); } }
+                            }
+                            SettingRow {
+                                divider: true;
+                                title: "Update automatically";
+                                description: root.auto-update-check ? "Checks GitHub every 6 hours and updates this app while its window is closed. The Echo Show updates itself." : "Only checks when you press Check now.";
+                                Switch {
+                                    checked <=> root.auto-update-check;
+                                    toggled => { root.pref-toggled("AutoUpdateCheck", self.checked); }
+                                }
+                            }
+                            if root.update-status != "": SettingRow { divider: true; title: root.update-status; }
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    GroupTitle { title: "Connection"; }
+                    Card {
+                        VerticalLayout {
+                            SettingRow {
+                                title: "This PC";
+                                description: root.server-error != "" ? root.server-error : "The Echo Show reaches the companion at " + root.address + ".";
+                            }
+                            SettingRow {
+                                divider: true;
+                                title: "Pairing code";
+                                description: "Only needed to pair by hand. A new code unpairs the Echo Show.";
+                                PillButton { label: "Copy"; clicked => { root.copy-code(); } }
+                                PillButton { label: "New code"; destructive: true; clicked => { root.reset-pairing(); } }
+                            }
+                        }
+                    }
+                    // Required by Slint's royalty-free licence.
+                    Rectangle { height: 20px; }
+                    GroupTitle { title: "About"; }
+                    HorizontalLayout {
+                        alignment: start;
+                        vertical-stretch: 0;
+                        AboutSlint { width: 150px; vertical-stretch: 0; }
+                    }
                 }
             }
 
-            if root.tab == 2 || root.setup: Rectangle { vertical-stretch: 1; }
+            if root.setup: Rectangle { vertical-stretch: 1; }
         }
     }
 
@@ -1453,7 +1586,7 @@ export component AppWindow inherits Window {
     }
 
     // Colour wheel for the button being edited, over the preview so its tile shows the colour as you drag.
-    if root.wheel-open && root.editing && root.tab == 1: Rectangle {
+    if root.wheel-open && root.editing && root.tab == 1 && !root.searching: Rectangle {
         TouchArea { clicked => { root.wheel-open = false; } }
         wheel-card := Rectangle {
             property <{hue: float, saturation: float, value: float, alpha: float}> tone: root.edit-color.to-hsv();

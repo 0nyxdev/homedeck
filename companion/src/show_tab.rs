@@ -1,163 +1,297 @@
-//! The Configuration tab: the Show's settings as a form, edited here and collected by the Show.
+//! The Echo Show's pages: its settings as forms, edited here and collected by the Show.
 
-use crate::{hex_color, server, show_settings, AppWindow, FieldRow, SectionRow};
+use crate::{hex_color, server, settings_layout, show_settings, AppMatch, AppWindow, FieldRow, GroupRow, PageRow};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 /// One drawn settings row: the Show's field with the value being edited.
-fn field_row(f: &show_settings::Field, value: &str, changed: bool, query: &str) -> FieldRow {
+fn field_row(i: usize, f: &show_settings::Field, value: &str, changed: bool) -> FieldRow {
     let (title, note) = f.title_and_note();
     let problem = f.problem(value);
-    let q = query.trim().to_lowercase();
     FieldRow {
-        section: f.section.as_str().into(),
+        index: i as i32,
         label: title.into(),
-        note: problem.unwrap_or(note).into(),
         invalid: problem.is_some(),
+        note: problem.unwrap_or_else(|| note.into()).into(),
         kind: if f.numeric() { "number" } else if f.colour() { "colour" } else { f.kind.as_str() }.into(),
         value: value.into(),
         unit: f.unit.as_str().into(),
         options: ModelRc::new(VecModel::from(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
         option_index: f.options.iter().position(|o| o.value == value).map_or(-1, |p| p as i32),
         changed,
-        matches: !q.is_empty() && (f.label.to_lowercase().contains(&q) || f.section.to_lowercase().contains(&q)),
+        child: settings_layout::is_child(&f.key),
+        visible: true,
+        first: false,
         swatch: show_settings::hex_rgb(value).map_or(slint::Color::from_argb_u8(0, 0, 0, 0), |v| hex_color(&format!("{v:06x}"))),
         days: ModelRc::new(VecModel::from(if f.kind == "days" { (0..7).map(|d| value.as_bytes().get(d) == Some(&b'1')).collect() } else { Vec::new() })),
     }
 }
 
-/// The Configuration tab: a form built from the fields the Show reports. Edits collect here
+/// What to do for a setting that `parent` keeps from doing anything.
+fn needs_note(parent: &show_settings::Field) -> String {
+    let title = parent.title_and_note().0;
+    match parent.options.iter().find(|o| o.value == "SET_HOURS") {
+        _ if parent.kind == "bool" => format!("Only used when \u{201c}{title}\u{201d} is on"),
+        Some(hours) => format!("Only used when \u{201c}{title}\u{201d} is \u{201c}{}\u{201d}", hours.label),
+        None => format!("Only used with \u{201c}{title}\u{201d}"),
+    }
+}
+
+/// The Echo Show's settings as the window draws them, and the edits not sent yet.
+#[derive(Default)]
+struct Form {
+    /// Fields as last drawn, so edits can be compared with the Show's value.
+    fields: Vec<show_settings::Field>,
+    placed: Vec<settings_layout::Placed>,
+    drafts: BTreeMap<String, String>,
+    /// Edits applied here that the Show has yet to confirm. The form shows them as saved; a refusal makes them drafts again.
+    sent: BTreeMap<String, String>,
+    query: String,
+}
+
+impl Form {
+    fn value(&self, i: usize) -> Option<String> {
+        let f = self.fields.get(i)?;
+        Some(self.drafts.get(&f.key).cloned().unwrap_or(self.saved(i)?))
+    }
+
+    /// What undo goes back to: the value on its way to the Show, else the Show's own.
+    fn saved(&self, i: usize) -> Option<String> {
+        let f = self.fields.get(i)?;
+        Some(self.sent.get(&f.key).unwrap_or(&f.value).clone())
+    }
+
+    /// Records one edit; setting a field back to its saved value drops it.
+    fn edit(&mut self, i: usize, value: String) {
+        let (Some(saved), Some(field)) = (self.saved(i), self.fields.get(i)) else { return };
+        let key = field.key.clone();
+        if value != saved {
+            self.drafts.insert(key, value);
+        } else {
+            self.drafts.remove(&key);
+        }
+    }
+
+    /// Everything the Show doesn't have yet, sent or not.
+    fn unsaved(&self) -> BTreeMap<String, String> {
+        let mut all = self.sent.clone();
+        all.extend(self.drafts.clone());
+        all
+    }
+
+    /// Hands the drafts over to be sent.
+    fn apply(&mut self) -> BTreeMap<String, String> {
+        let edits = std::mem::take(&mut self.drafts);
+        self.sent.extend(edits.clone());
+        edits
+    }
+
+    /// The Show has answered. What it refused is a draft again, so nothing has to be typed twice; anything edited
+    /// since wins. What it saved is its value now.
+    fn answered(&mut self, refused: bool) {
+        for (key, value) in std::mem::take(&mut self.sent) {
+            if refused {
+                self.drafts.entry(key).or_insert(value);
+            } else if let Some(f) = self.fields.iter_mut().find(|f| f.key == key) {
+                f.value = value;
+            }
+        }
+        let fields = &self.fields;
+        self.drafts.retain(|key, value| fields.iter().any(|f| f.key == *key && f.value != *value));
+    }
+
+    fn value_of(&self, key: &str) -> Option<String> {
+        self.value(self.fields.iter().position(|f| f.key == key)?)
+    }
+
+    /// The groups to draw, for the page being read or the search. A setting that does nothing at the moment is left
+    /// off its page, unless it has an unsaved edit; a search still finds it, and says what it needs.
+    fn groups(&self) -> Vec<(GroupRow, Vec<FieldRow>)> {
+        let searching = !self.query.trim().is_empty();
+        let hits = settings_layout::search(&self.query, &self.fields, &self.placed);
+        self.placed
+            .iter()
+            .map(|g| {
+                let mut any = false;
+                let rows: Vec<FieldRow> = g
+                    .fields
+                    .iter()
+                    .map(|&i| {
+                        let f = &self.fields[i];
+                        let mut row = field_row(i, f, &self.value(i).unwrap_or_default(), self.drafts.contains_key(&f.key));
+                        let needs = settings_layout::idle_because(&f.key, |k| self.value_of(k));
+                        row.visible = if searching { hits[i] } else { needs.is_none() || row.changed };
+                        if let Some(parent) = needs.and_then(|k| self.fields.iter().find(|f| f.key == k)).filter(|_| !row.invalid) {
+                            row.note = needs_note(parent).into();
+                        }
+                        row.first = row.visible && !any;
+                        any |= row.visible;
+                        row
+                    })
+                    .collect();
+                let group = GroupRow {
+                    page: g.page as i32,
+                    title: g.title.into(),
+                    hint: g.hint.into(),
+                    visible: any,
+                    sounds: g.title == settings_layout::SOUNDS,
+                    fields: ModelRc::default(),
+                };
+                (group, rows)
+            })
+            .collect()
+    }
+}
+
+/// The Echo Show's pages: forms built from the fields the Show reports. Edits collect here
 /// until Apply, then wait in the server for the Show to collect and acknowledge them.
 pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
-    use std::collections::BTreeMap;
-    let rows: Rc<VecModel<FieldRow>> = Rc::new(VecModel::default());
-    ui.set_show_fields(ModelRc::from(rows.clone()));
-    let drafts: Rc<RefCell<BTreeMap<String, String>>> = Rc::default();
-    // Fields as last drawn, so edits can be compared with the Show's value.
-    let drawn: Rc<RefCell<Vec<show_settings::Field>>> = Rc::default();
-    let query: Rc<RefCell<String>> = Rc::default();
+    let form: Rc<RefCell<Form>> = Rc::default();
+    let groups: Rc<VecModel<GroupRow>> = Rc::default();
+    ui.set_show_groups(ModelRc::from(groups.clone()));
 
-    // Section chips with how many unsaved changes each holds, plus the totals for the save bar.
+    // The sidebar's pages with how many unsaved changes each holds, plus the totals for the save bar.
     let tally = {
-        let (rows, drawn, drafts, weak) = (rows.clone(), drawn.clone(), drafts.clone(), ui.as_weak());
+        let (form, weak) = (form.clone(), ui.as_weak());
         Rc::new(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let (drawn, drafts) = (drawn.borrow(), drafts.borrow());
-            let mut sections: Vec<SectionRow> = Vec::new();
-            for f in drawn.iter() {
-                if sections.last().is_none_or(|s| s.name.as_str() != f.section) {
-                    sections.push(SectionRow { name: f.section.as_str().into(), changes: 0 });
-                }
-                if drafts.contains_key(&f.key) {
-                    sections.last_mut().unwrap().changes += 1;
+            let form = form.borrow();
+            let mut pages: Vec<PageRow> = settings_layout::PAGES
+                .iter()
+                .map(|p| PageRow { name: p.name.into(), glyph: p.glyph.into(), about: p.about.into(), changes: 0, invalid: 0 })
+                .collect();
+            for g in &form.placed {
+                for f in g.fields.iter().map(|&i| &form.fields[i]) {
+                    if let Some(v) = form.drafts.get(&f.key) {
+                        pages[g.page].changes += 1;
+                        pages[g.page].invalid += f.problem(v).is_some() as i32;
+                    }
                 }
             }
-            ui.set_show_sections(ModelRc::new(VecModel::from(sections)));
-            ui.set_draft_count(drafts.len() as i32);
-            ui.set_invalid_count(rows.iter().filter(|r| r.invalid).count() as i32);
-            ui.set_match_count(rows.iter().filter(|r| r.matches).count() as i32);
+            ui.set_draft_count(form.drafts.len() as i32);
+            ui.set_invalid_count(pages.iter().map(|p| p.invalid).sum());
+            ui.set_invalid_page(pages.iter().find(|p| p.invalid > 0).map(|p| p.name.clone()).unwrap_or_default());
+            ui.set_show_pages(ModelRc::new(VecModel::from(if form.fields.is_empty() { Vec::new() } else { pages })));
+            let found = settings_layout::search(&form.query, &form.fields, &form.placed).iter().filter(|h| **h).count();
+            ui.set_match_count(found as i32);
         })
     };
 
+    // Draws everything anew, for new fields or dropped edits.
     let redraw = {
-        let (rows, drawn, drafts, query, store, tally) = (rows.clone(), drawn.clone(), drafts.clone(), query.clone(), shared.settings.clone(), tally.clone());
+        let (form, groups, tally, store) = (form.clone(), groups.clone(), tally.clone(), shared.settings.clone());
         Rc::new(move || {
-            let fields = store.lock().unwrap().fields.clone();
             {
-                let (drafts, q) = (drafts.borrow(), query.borrow());
-                rows.set_vec(
-                    fields
-                        .iter()
-                        .map(|f| match drafts.get(&f.key) {
-                            Some(v) => field_row(f, v, true, &q),
-                            None => field_row(f, &f.value, false, &q),
-                        })
-                        .collect::<Vec<_>>(),
-                );
+                let mut form = form.borrow_mut();
+                form.fields = store.lock().unwrap().fields.clone();
+                form.placed = settings_layout::place(&form.fields);
             }
-            *drawn.borrow_mut() = fields;
+            let drawn = form.borrow().groups();
+            groups.set_vec(drawn.into_iter().map(|(g, rows)| GroupRow { fields: ModelRc::new(VecModel::from(rows)), ..g }).collect::<Vec<_>>());
             tally();
         })
     };
 
-    // Records one edit; setting a field back to the Show's value drops it.
-    let edit = {
-        let (rows, drawn, drafts, query, tally) = (rows.clone(), drawn.clone(), drafts.clone(), query.clone(), tally.clone());
-        Rc::new(move |i: usize, value: String| {
-            let Some(field) = drawn.borrow().get(i).cloned() else { return };
-            let changed = value != field.value;
-            if changed {
-                drafts.borrow_mut().insert(field.key.clone(), value.clone());
-            } else {
-                drafts.borrow_mut().remove(&field.key);
+    // Updates the rows and groups that look different now, in place, so what is being typed in keeps its focus.
+    let update = {
+        let (form, groups, tally) = (form.clone(), groups.clone(), tally.clone());
+        Rc::new(move || {
+            let drawn = form.borrow().groups();
+            for (n, (group, rows)) in drawn.into_iter().enumerate() {
+                let Some(old) = groups.row_data(n) else { continue };
+                for (r, row) in rows.into_iter().enumerate() {
+                    let same = old.fields.row_data(r).is_some_and(|o| {
+                        (&o.value, &o.note, o.changed, o.visible, o.first) == (&row.value, &row.note, row.changed, row.visible, row.first)
+                    });
+                    if !same {
+                        old.fields.set_row_data(r, row);
+                    }
+                }
+                if old.visible != group.visible {
+                    groups.set_row_data(n, GroupRow { fields: old.fields.clone(), ..group });
+                }
             }
-            rows.set_row_data(i, field_row(&field, &value, changed, &query.borrow()));
             tally();
+        })
+    };
+
+    let edit = {
+        let (form, update, weak) = (form.clone(), update.clone(), ui.as_weak());
+        Rc::new(move |i: usize, value: String| {
+            form.borrow_mut().edit(i, value);
+            if let Some(ui) = weak.upgrade() {
+                ui.set_refusal("".into()); // it was about the values before this edit
+            }
+            update();
         })
     };
     let e = edit.clone();
     ui.on_field_edited(move |i, value| e(i as usize, value.to_string()));
-    let (e, d) = (edit.clone(), drawn.clone());
+    let (e, f) = (edit.clone(), form.clone());
     ui.on_field_chosen(move |i, choice| {
-        let value = d.borrow().get(i as usize).and_then(|f| f.options.get(choice as usize)).map(|o| o.value.clone());
+        let value = f.borrow().fields.get(i as usize).and_then(|f| f.options.get(choice as usize)).map(|o| o.value.clone());
         if let Some(value) = value {
             e(i as usize, value);
         }
     });
-    let (e, d) = (edit.clone(), drawn.clone());
+    let (e, f) = (edit.clone(), form.clone());
     ui.on_field_reset(move |i| {
-        let value = d.borrow().get(i as usize).map(|f| f.value.clone());
+        let value = f.borrow().saved(i as usize);
         if let Some(value) = value {
             e(i as usize, value);
         }
     });
-    let (e, d, r) = (edit.clone(), drawn.clone(), rows.clone());
+    let (e, f) = (edit.clone(), form.clone());
     ui.on_field_step(move |i, up| {
-        let next = match (d.borrow().get(i as usize), r.row_data(i as usize)) {
-            (Some(f), Some(row)) => f.step(&row.value, up),
-            _ => None,
+        let next = {
+            let form = f.borrow();
+            form.value(i as usize).and_then(|v| form.fields[i as usize].step(&v, up))
         };
         if let Some(value) = next {
             e(i as usize, value);
         }
     });
-    let (e, r) = (edit.clone(), rows.clone());
+    let (e, f) = (edit.clone(), form.clone());
     ui.on_field_day(move |i, day| {
-        if let Some(row) = r.row_data(i as usize) {
-            e(i as usize, show_settings::flip_day(&row.value, day as usize));
+        let value = f.borrow().value(i as usize);
+        if let Some(value) = value {
+            e(i as usize, show_settings::flip_day(&value, day as usize));
         }
     });
-    let (r, d, q, t) = (rows.clone(), drawn.clone(), query.clone(), tally.clone());
+    let (weak, f, u) = (ui.as_weak(), form.clone(), update.clone());
     ui.on_search_changed(move |text| {
-        *q.borrow_mut() = text.to_string();
-        for (i, f) in d.borrow().iter().enumerate() {
-            if let Some(mut row) = r.row_data(i) {
-                row.matches = field_row(f, &row.value, row.changed, &text).matches;
-                r.set_row_data(i, row);
-            }
+        f.borrow_mut().query = text.to_string();
+        u();
+        if let Some(ui) = weak.upgrade() {
+            let app: Vec<AppMatch> = settings_layout::search_app(&text).into_iter().map(|(page, title)| AppMatch { page: page.into(), title: title.into() }).collect();
+            ui.set_app_matches(ModelRc::new(VecModel::from(app)));
         }
-        t();
     });
 
-    let (drafts2, store) = (drafts.clone(), shared.settings.clone());
-    ui.on_test_alarm(move |kind| store.lock().unwrap().start_test(&kind, &drafts2.borrow()));
+    let (f, store) = (form.clone(), shared.settings.clone());
+    ui.on_test_alarm(move |kind| store.lock().unwrap().start_test(&kind, &f.borrow().unsaved()));
 
-    let (weak, drafts2, store) = (ui.as_weak(), drafts.clone(), shared.settings.clone());
+    let (weak, f, u, store) = (ui.as_weak(), form.clone(), update.clone(), shared.settings.clone());
     ui.on_apply_show_settings(move || {
         let Some(ui) = weak.upgrade() else { return };
         if ui.get_invalid_count() > 0 {
             return;
         }
-        let edits = std::mem::take(&mut *drafts2.borrow_mut());
+        let edits = f.borrow_mut().apply();
         store.lock().unwrap().submit(edits);
-        ui.set_draft_count(0);
+        u();
+        ui.set_refusal("".into());
         ui.set_show_settings_status("Sending to the Echo Show…".into());
     });
-    let (drafts2, r) = (drafts.clone(), redraw.clone());
+    let (weak, f, r) = (ui.as_weak(), form.clone(), redraw.clone());
     ui.on_discard_show_settings(move || {
-        drafts2.borrow_mut().clear();
+        f.borrow_mut().drafts.clear();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_refusal("".into());
+        }
         r();
     });
 
@@ -171,11 +305,19 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
             let s = store.lock().unwrap();
             (s.revision, s.waiting(), s.outcome.clone())
         };
-        if revision != seen && drafts.borrow().is_empty() && !waiting {
+        if !waiting && !form.borrow().sent.is_empty() {
+            let reason = outcome.as_deref().unwrap_or_default();
+            form.borrow_mut().answered(!reason.is_empty());
+            update();
+            if !reason.is_empty() {
+                ui.set_refusal(format!("The Echo Show did not save that: {reason}").into());
+            }
+        }
+        if revision != seen && form.borrow().drafts.is_empty() && !waiting {
             seen = revision;
             redraw();
         }
-        // A save is announced once and then gets out of the way; a refusal stays until the next edit.
+        // A save is announced once and then gets out of the way.
         if waiting || outcome.is_none() {
             announced = false;
         }
@@ -189,10 +331,74 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
                 }
                 String::new()
             }
-            (false, Some(reason)) => format!("The Echo Show did not save that: {reason}"),
-            (false, None) => String::new(),
+            (false, _) => String::new(),
         };
         ui.set_show_settings_status(status.into());
     });
     std::mem::forget(timer); // lives for the whole run
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn form() -> Form {
+        let fields = serde_json::from_str::<show_settings::Report>(include_str!("sample_show.json")).unwrap().fields;
+        Form { placed: settings_layout::place(&fields), fields, ..Default::default() }
+    }
+
+    fn at(f: &Form, key: &str) -> usize {
+        f.fields.iter().position(|x| x.key == key).unwrap()
+    }
+
+    fn drafts(f: &Form) -> Vec<(&str, &str)> {
+        f.drafts.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
+    }
+
+    #[test]
+    fn a_refusal_gives_every_edit_back() {
+        let mut f = form();
+        let (low, high, bold) = (at(&f, "lowMgDl"), at(&f, "highMgDl"), at(&f, "clockBold"));
+        f.edit(low, "12.0".into());
+        f.edit(bold, "false".into());
+        assert_eq!(f.apply().len(), 2);
+        assert!(f.drafts.is_empty());
+        assert_eq!(f.value(low).as_deref(), Some("12.0"), "shown as saved while it is on its way");
+        // Edited while waiting: the newer value wins.
+        f.edit(bold, "true".into());
+        f.edit(high, "13.0".into());
+        f.answered(true);
+        assert_eq!(drafts(&f), [("highMgDl", "13.0"), ("lowMgDl", "12.0")], "back to the Show's own value is no edit");
+        assert!(f.sent.is_empty());
+    }
+
+    #[test]
+    fn a_save_leaves_only_what_was_edited_since() {
+        let mut f = form();
+        let (low, bold) = (at(&f, "lowMgDl"), at(&f, "clockBold"));
+        f.edit(low, "4.0".into());
+        f.apply();
+        // Undo while waiting goes back to the value being sent.
+        f.edit(low, "4.2".into());
+        f.edit(low, f.saved(low).unwrap());
+        assert!(f.drafts.is_empty());
+        f.edit(bold, "false".into());
+        f.answered(false);
+        assert_eq!(f.fields[low].value, "4.0");
+        assert_eq!(drafts(&f), [("clockBold", "false")]);
+    }
+
+    #[test]
+    fn settings_that_do_nothing_are_hidden_until_they_do() {
+        let mut f = form();
+        let shown = |f: &Form, key: &str| f.groups().iter().flat_map(|(_, rows)| rows).any(|r| r.visible && f.fields[r.index as usize].key == key);
+        assert!(shown(&f, "alarmHigh") && !shown(&f, "webPort"));
+        f.edit(at(&f, "alarmEnabled"), "false".into());
+        f.edit(at(&f, "webEnabled"), "true".into());
+        assert!(!shown(&f, "alarmHigh") && shown(&f, "webPort"));
+        // An edited one stays in sight, or a bad value could block saving from nowhere.
+        f.edit(at(&f, "webPort"), "x".into());
+        f.edit(at(&f, "webEnabled"), "false".into());
+        assert!(shown(&f, "webPort"));
+    }
 }
