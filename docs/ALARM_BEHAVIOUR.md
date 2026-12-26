@@ -29,8 +29,10 @@ Alarm audio priority is **URGENT_LOW > LOW > HIGH > STALE**.
 
 - URGENT_LOW: reading <= urgent-low threshold. Cannot be disabled.
 - LOW: reading <= low threshold. Suppressed while URGENT_LOW is active.
-- HIGH: reading >= high threshold. Only when alarms are enabled.
-- STALE: missing data or a monitoring interruption. Only when alarms are enabled.
+- HIGH: reading >= high threshold. Only when alarms are enabled, and the high alarm itself is on.
+- STALE: missing data or a monitoring interruption. Only when alarms are enabled, and the no-data alarm itself is on. With it off nothing sounds when readings stop, so a low can go unnoticed until they return; the warning on the clock and glucose pages still shows.
+
+High and no-data are on by default, and like all alarm behaviour never travel in an exported config. The companion's status names any that are off ("Alarms on, except no data").
 
 Only one sound plays: the highest-priority active type that is not acknowledged.
 

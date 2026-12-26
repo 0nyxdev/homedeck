@@ -85,6 +85,8 @@ internal class AlarmFeed {
         val thresholds = AlarmSettings(
             // Off, paused, muted, phone away or outside the alarm hours: only urgent low (which ignores this) can sound.
             enabled = alarmsActive(settings.alarmEnabled, held || !settings.inAlarmHours(at), pausedUntil, now),
+            highEnabled = settings.alarmHigh,
+            staleEnabled = settings.alarmNoData,
             urgentLowMgdl = settings.urgentLowMgDl,
             lowMgdl = settings.lowMgDl,
             highMgdl = settings.highMgDl,

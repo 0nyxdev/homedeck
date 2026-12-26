@@ -17,6 +17,10 @@ data class GlucoseReading(val timestampMillis: Long, val mgdl: Int)
 
 data class AlarmSettings(
     val enabled: Boolean = true,
+    /** The high alarm on its own; it needs [enabled] too. */
+    val highEnabled: Boolean = true,
+    /** The no-data alarm on its own; it needs [enabled] too. The on-screen warning doesn't depend on it. */
+    val staleEnabled: Boolean = true,
     val urgentLowMgdl: Int = 55,
     val lowMgdl: Int = 70,
     val highMgdl: Int = 250,
@@ -114,7 +118,7 @@ object AlarmEvaluator {
             (nowMillis - reading.timestampMillis) in -FUTURE_TOLERANCE_MILLIS..staleLimitMillis
         // No reading yet: STALE waits out a grace period from monitoring start. A reading that is present but old is stale at once.
         val graceOver = reading != null || nowMillis - settings.monitoringStartedMillis >= staleLimitMillis
-        if (settings.enabled && (settings.monitoringInterrupted || (!fresh && graceOver))) {
+        if (settings.enabled && settings.staleEnabled && (settings.monitoringInterrupted || (!fresh && graceOver))) {
             raised += AlarmType.STALE
         }
         if (fresh) {
@@ -128,7 +132,7 @@ object AlarmEvaluator {
             ) {
                 raised += AlarmType.LOW
             }
-            if (settings.enabled &&
+            if (settings.enabled && settings.highEnabled &&
                 (v >= settings.highMgdl || (AlarmType.HIGH in wasActive && v > settings.highMgdl - h))
             ) {
                 raised += AlarmType.HIGH

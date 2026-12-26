@@ -27,6 +27,9 @@ internal data class RemoteField(
     val value: String,
     val unit: String = "",
     val options: List<RemoteOption> = emptyList(),
+    /** What a number may be, so the companion can say so before sending it. */
+    val min: Int? = null,
+    val max: Int? = null,
 )
 
 @Serializable
@@ -40,6 +43,7 @@ private class Spec(
     val unit: (Settings) -> String = { "" },
     val options: (Settings, Map<String, String>, List<String>) -> List<RemoteOption> = { _, _, _ -> emptyList() },
     val get: (Settings) -> String,
+    val limits: IntRange? = null,
     val set: (Settings, String) -> Settings,
 )
 
@@ -48,8 +52,8 @@ private fun bool(key: String, section: String, label: String, get: (Settings) ->
         s.set(v.toBooleanStrictOrNull() ?: throw IllegalArgumentException("$label must be on or off"))
     })
 
-private fun number(key: String, section: String, label: String, unit: String, get: (Settings) -> Int, set: Settings.(Int) -> Settings) =
-    Spec(key, section, label, "number", unit = { unit }, get = { get(it).toString() }, set = { s, v ->
+private fun number(key: String, section: String, label: String, unit: String, limits: IntRange, get: (Settings) -> Int, set: Settings.(Int) -> Settings) =
+    Spec(key, section, label, "number", unit = { unit }, limits = limits, get = { get(it).toString() }, set = { s, v ->
         s.set(v.trim().toIntOrNull() ?: throw IllegalArgumentException("$label must be a whole number"))
     })
 
@@ -84,8 +88,8 @@ private val specs: List<Spec> = listOf(
     choice<ThemeMode>("themeMode", "Display", "Theme", ::themeLabel, { it.themeMode }) { copy(themeMode = it) },
     choice<NightStyle>("nightStyle", "Display", "Night look", { if (it == NightStyle.RED) "Red" else "Dimmed colour" },
         { it.nightStyle }) { copy(nightStyle = it) },
-    number("dayBrightnessPercent", "Display", "Day brightness", "%", { it.dayBrightnessPercent }) { copy(dayBrightnessPercent = it) },
-    number("nightBrightness", "Display", "Night brightness", "%", { it.nightBrightness }) { copy(nightBrightness = it) },
+    number("dayBrightnessPercent", "Display", "Day brightness", "%", SettingsLimits.BRIGHTNESS, { it.dayBrightnessPercent }) { copy(dayBrightnessPercent = it) },
+    number("nightBrightness", "Display", "Night brightness", "%", SettingsLimits.PERCENT, { it.nightBrightness }) { copy(nightBrightness = it) },
     hour("nightDimStartHour", "Display", "Quiet hours start", { it.nightDimStartHour }) { copy(nightDimStartHour = it) },
     hour("nightDimEndHour", "Display", "Quiet hours end", { it.nightDimEndHour }) { copy(nightDimEndHour = it) },
     Spec("quietDays", "Display", "Quiet hours on", "days",
@@ -102,11 +106,11 @@ private val specs: List<Spec> = listOf(
     bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
     bool("litRoomOverridesNight", "Display", "Lit room overrides night dimming", { it.litRoomOverridesNight }) { copy(litRoomOverridesNight = it) },
     bool("darkScreenOff", "Display", "Screen off in the dark", { it.darkScreenOff }) { copy(darkScreenOff = it) },
-    number("darkScreenOffMinutes", "Display", "In the dark, screen off after", "min", { it.darkScreenOffMinutes }) { copy(darkScreenOffMinutes = it) },
-    number("darkLux", "Display", "Dark below", "lux", { it.darkLux }) { copy(darkLux = it) },
-    number("fullLux", "Display", "Full brightness from", "lux", { it.fullLux }) { copy(fullLux = it) },
-    number("inactivityDimMinutes", "Display", "Dim when idle after (0 = off)", "min", { it.inactivityDimMinutes }) { copy(inactivityDimMinutes = it) },
-    number("screenTimeoutMinutes", "Display", "Screen off when idle after (0 = off)", "min", { it.screenTimeoutMinutes }) { copy(screenTimeoutMinutes = it) },
+    number("darkScreenOffMinutes", "Display", "In the dark, screen off after", "min", SettingsLimits.DARK_OFF_MINUTES, { it.darkScreenOffMinutes }) { copy(darkScreenOffMinutes = it) },
+    number("darkLux", "Display", "Dark below", "lux", SettingsLimits.DARK_LUX, { it.darkLux }) { copy(darkLux = it) },
+    number("fullLux", "Display", "Full brightness from", "lux", SettingsLimits.FULL_LUX, { it.fullLux }) { copy(fullLux = it) },
+    number("inactivityDimMinutes", "Display", "Dim when idle after (0 = off)", "min", SettingsLimits.INACTIVITY_MINUTES, { it.inactivityDimMinutes }) { copy(inactivityDimMinutes = it) },
+    number("screenTimeoutMinutes", "Display", "Screen off when idle after (0 = off)", "min", SettingsLimits.SCREEN_TIMEOUT_MINUTES, { it.screenTimeoutMinutes }) { copy(screenTimeoutMinutes = it) },
     bool("clock24h", "Display", "24-hour clock", { it.clock24h }) { copy(clock24h = it) },
     bool("clockShowSeconds", "Display", "Clock seconds", { it.clockShowSeconds }) { copy(clockShowSeconds = it) },
     bool("clockLeadingZero", "Display", "Clock leading zero", { it.clockLeadingZero }) { copy(clockLeadingZero = it) },
@@ -132,12 +136,14 @@ private val specs: List<Spec> = listOf(
     threshold("highMgDl", "High", { it.highMgDl }) { copy(highMgDl = it) },
     Spec("lluPatientId", "Glucose", "Patient ID (blank = first connection)", "text",
         get = { it.lluPatientId }, set = { s, v -> s.copy(lluPatientId = v.trim()) }),
-    number("staleMinutes", "Glucose", "Stale after", "min", { it.staleMinutes }) { copy(staleMinutes = it) },
-    number("hysteresisMgDl", "Glucose", "Hysteresis", "mg/dL", { it.hysteresisMgDl }) { copy(hysteresisMgDl = it) },
-    number("pollIntervalSeconds", "Glucose", "Check every", "sec", { it.pollIntervalSeconds }) { copy(pollIntervalSeconds = it) },
-    number("historyRetentionDays", "Glucose", "Keep history", "days", { it.historyRetentionDays }) { copy(historyRetentionDays = it) },
+    number("staleMinutes", "Glucose", "Stale after", "min", SettingsLimits.STALE_MINUTES, { it.staleMinutes }) { copy(staleMinutes = it) },
+    number("hysteresisMgDl", "Glucose", "Hysteresis", "mg/dL", SettingsLimits.HYSTERESIS_MGDL, { it.hysteresisMgDl }) { copy(hysteresisMgDl = it) },
+    number("pollIntervalSeconds", "Glucose", "Check every", "sec", SettingsLimits.POLL_SECONDS, { it.pollIntervalSeconds }) { copy(pollIntervalSeconds = it) },
+    number("historyRetentionDays", "Glucose", "Keep history", "days", SettingsLimits.HISTORY_DAYS, { it.historyRetentionDays }) { copy(historyRetentionDays = it) },
 
     bool("alarmEnabled", "Alarms", "Glucose alarms", { it.alarmEnabled }) { copy(alarmEnabled = it) },
+    bool("alarmHigh", "Alarms", "High alarm", { it.alarmHigh }) { copy(alarmHigh = it) },
+    bool("alarmNoData", "Alarms", "No-data alarm (off = nothing sounds when readings stop, so a low can go unnoticed)", { it.alarmNoData }) { copy(alarmNoData = it) },
     Spec("alarmHoursMode", "Alarms", "Alarms sound (urgent low always sounds)", "choice",
         options = { _, _, _ -> AlarmHoursMode.entries.map { RemoteOption(it.name, it.label) } },
         get = { it.alarmHoursMode.name },
@@ -151,7 +157,7 @@ private val specs: List<Spec> = listOf(
         options = { _, _, _ -> MUTE_HOUR_CHOICES.map { RemoteOption(it.toString(), muteLengthLabel(it)) } },
         get = { it.muteHours.toString() },
         set = { s, v -> s.copy(muteHours = v.toIntOrNull()?.takeIf { it in MUTE_HOUR_CHOICES } ?: throw IllegalArgumentException("Unknown mute length")) }),
-    number("mutedBrightnessPercent", "Alarms", "Screen brightness while muted (100 = unchanged)", "%", { it.mutedBrightnessPercent }) { copy(mutedBrightnessPercent = it) },
+    number("mutedBrightnessPercent", "Alarms", "Screen brightness while muted (100 = unchanged)", "%", SettingsLimits.BRIGHTNESS, { it.mutedBrightnessPercent }) { copy(mutedBrightnessPercent = it) },
     Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
         options = { s, paired, _ ->
             listOf(RemoteOption("", "Off (always alarm)")) +
@@ -159,25 +165,25 @@ private val specs: List<Spec> = listOf(
                     .distinct().map { RemoteOption(it, paired[it] ?: it) }
         },
         get = { it.alarmPhoneBluetooth }, set = { s, v -> s.copy(alarmPhoneBluetooth = v.trim()) }),
-    number("alarmPhoneCheckSeconds", "Alarms", "Check phone every (two missed checks pause alarms)", "sec", { it.alarmPhoneCheckSeconds }) { copy(alarmPhoneCheckSeconds = it) },
-    number("alarmVolumePercent", "Alarms", "Alarm volume", "%", { it.alarmVolumePercent }) { copy(alarmVolumePercent = it) },
+    number("alarmPhoneCheckSeconds", "Alarms", "Check phone every (two missed checks pause alarms)", "sec", SettingsLimits.PHONE_CHECK_SECONDS, { it.alarmPhoneCheckSeconds }) { copy(alarmPhoneCheckSeconds = it) },
+    number("alarmVolumePercent", "Alarms", "Alarm volume", "%", SettingsLimits.PERCENT, { it.alarmVolumePercent }) { copy(alarmVolumePercent = it) },
     bool("alarmStartFull", "Alarms", "Start at full volume (off = builds up over a minute)", { it.alarmStartFull }) { copy(alarmStartFull = it) },
     sound(AlarmType.URGENT_LOW, "Urgent low sound"),
     sound(AlarmType.LOW, "Low sound"),
     sound(AlarmType.HIGH, "High sound"),
     sound(AlarmType.STALE, "No data sound"),
-    number("alarmBrightnessPercent", "Alarms", "Alarm screen brightness", "%", { it.alarmBrightnessPercent }) { copy(alarmBrightnessPercent = it) },
-    number("alarmSnoozeMinutes", "Alarms", "Snooze", "min", { it.alarmSnoozeMinutes }) { copy(alarmSnoozeMinutes = it) },
+    number("alarmBrightnessPercent", "Alarms", "Alarm screen brightness", "%", SettingsLimits.BRIGHTNESS, { it.alarmBrightnessPercent }) { copy(alarmBrightnessPercent = it) },
+    number("alarmSnoozeMinutes", "Alarms", "Snooze", "min", SettingsLimits.SNOOZE_MINUTES, { it.alarmSnoozeMinutes }) { copy(alarmSnoozeMinutes = it) },
 
     Spec("defaultPanel", "Screens", "Start on", "choice",
         options = { _, _, _ -> Panel.entries.map { RemoteOption(it.name, panelLabel(it)) } },
         get = { it.defaultPanel.name },
         set = { s, v -> s.copy(defaultPanel = Panel.entries.firstOrNull { it.name == v }
             ?: throw IllegalArgumentException("Unknown start screen")) }),
-    number("autoReturnMinutes", "Screens", "Return to start after (0 = off)", "min", { it.autoReturnMinutes }) { copy(autoReturnMinutes = it) },
+    number("autoReturnMinutes", "Screens", "Return to start after (0 = off)", "min", SettingsLimits.AUTO_RETURN_MINUTES, { it.autoReturnMinutes }) { copy(autoReturnMinutes = it) },
 
     bool("webEnabled", "Connections", "Web dashboard", { it.webEnabled }) { copy(webEnabled = it) },
-    number("webPort", "Connections", "Web dashboard port", "", { it.webPort }) { copy(webPort = it) },
+    number("webPort", "Connections", "Web dashboard port", "", SettingsLimits.WEB_PORT, { it.webPort }) { copy(webPort = it) },
     Spec("haBaseUrl", "Connections", "Home Assistant URL (a new one needs its token entered on the Show)", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
     Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
         get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
@@ -200,7 +206,7 @@ internal fun remoteFields(
     soundFiles: List<String> = emptyList(),
 ): List<RemoteField> =
     specs.filter { remoteSupport || it.key != "remoteSupport" }.map {
-    RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), it.options(s, pairedPhones, soundFiles))
+    RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), it.options(s, pairedPhones, soundFiles), it.limits?.first, it.limits?.last)
 }
 
 /**

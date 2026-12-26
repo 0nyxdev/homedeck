@@ -36,6 +36,8 @@ class SettingsRepositoryTest {
             highMgDl = 200,
             staleMinutes = 30,
             alarmVolumePercent = 40,
+            alarmHigh = false,
+            alarmNoData = false,
         )
         repo.save(saved)
         assertEquals(saved, repo.settings.first())

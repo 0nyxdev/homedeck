@@ -450,9 +450,19 @@ internal fun SettingsScreen(
                             }
                         }
                         SettingsPage.ALARMS -> {
-                            Group("Alarms", footer = if (settings.glucoseEnabled) null else "Glucose is off, so no alarms sound. Turn it on under Glucose.") {
+                            Group("Alarms", footer = when {
+                                !settings.glucoseEnabled -> "Glucose is off, so no alarms sound. Turn it on under Glucose."
+                                d.alarmEnabled && !d.alarmNoData -> "If readings stop, no alarm sounds: only the warning on the screen shows it."
+                                else -> null
+                            }) {
                                 ToggleRow("Glucose alarms", d.alarmEnabled) { on ->
                                     if (on) d = d.copy(alarmEnabled = true) else confirm = Confirm.DISABLE_ALARMS
+                                }
+                                if (d.alarmEnabled) {
+                                    ToggleRow("High alarm", d.alarmHigh) { d = d.copy(alarmHigh = it) }
+                                    ToggleRow("No-data alarm", d.alarmNoData) { on ->
+                                        if (on) d = d.copy(alarmNoData = true) else confirm = Confirm.DISABLE_NO_DATA
+                                    }
                                 }
                             }
                             Group(
@@ -624,6 +634,7 @@ internal fun SettingsScreen(
                         when (c) {
                             Confirm.DISABLE_GLUCOSE -> d = d.copy(glucoseEnabled = false)
                             Confirm.DISABLE_ALARMS -> d = d.copy(alarmEnabled = false)
+                            Confirm.DISABLE_NO_DATA -> d = d.copy(alarmNoData = false)
                             Confirm.DELETE_CREDENTIALS -> onClearCredentials()
                             Confirm.CLEAR_HISTORY -> onClearHistory?.invoke()
                         }
@@ -644,6 +655,10 @@ private enum class Confirm(val title: String, val body: String) {
     DISABLE_ALARMS(
         "Turn off glucose alarms?",
         "No low, high or stale-data alarms will sound until you turn them back on.",
+    ),
+    DISABLE_NO_DATA(
+        "Turn off the no-data alarm?",
+        "If readings stop, nothing will sound, and a low can't be noticed until they come back. The screen still shows a warning.",
     ),
     DELETE_CREDENTIALS(
         "Delete stored credentials?",

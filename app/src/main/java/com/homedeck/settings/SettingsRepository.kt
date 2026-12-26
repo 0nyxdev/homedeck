@@ -74,6 +74,7 @@ object SettingsLimits {
     val SCREEN_TIMEOUT_MINUTES = 0..120
     val HOURS = 0..23
     val RGB = 0..0xFFFFFF
+    val WEB_PORT = 1024..65535
 }
 
 /**
@@ -172,6 +173,9 @@ data class Settings(
     val pollIntervalSeconds: Int = 60,
     val historyRetentionDays: Int = 30,
     val alarmEnabled: Boolean = true,
+    /** The high and no-data alarms, each on its own while [alarmEnabled]. */
+    val alarmHigh: Boolean = true,
+    val alarmNoData: Boolean = true,
     val alarmSnoozeMinutes: Int = 15,
     val alarmVolumePercent: Int = 100,
     /** Alarms start at the full alarm volume; off, they build up to it over a minute. */
@@ -227,7 +231,7 @@ fun Settings.validationError(): String? = when {
         alarmWeekendFromHour !in SettingsLimits.HOURS || alarmWeekendToHour !in SettingsLimits.HOURS -> "Alarm hours must be 0-23"
     muteHours !in MUTE_HOUR_CHOICES -> "Mute length must be one of ${MUTE_HOUR_CHOICES.joinToString()} hours"
     nightBrightness !in SettingsLimits.PERCENT -> "Night brightness must be 0-100"
-    webEnabled && webPort !in 1024..65535 -> "Web port must be 1024-65535"
+    webEnabled && webPort !in SettingsLimits.WEB_PORT -> "Web port must be 1024-65535"
     dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ||
         mutedBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
         "Brightness must be 1-100"
@@ -340,6 +344,8 @@ class SettingsRepository(context: Context) {
             it[POLL_SECONDS] = s.pollIntervalSeconds
             it[HISTORY_DAYS] = s.historyRetentionDays
             it[ALARM_ENABLED] = s.alarmEnabled
+            it[ALARM_HIGH] = s.alarmHigh
+            it[ALARM_NO_DATA] = s.alarmNoData
             it[SNOOZE] = s.alarmSnoozeMinutes
             it[ALARM_VOLUME] = s.alarmVolumePercent
             it[ALARM_START_FULL] = s.alarmStartFull
@@ -434,7 +440,7 @@ class SettingsRepository(context: Context) {
             themeMode = enumOr(this[THEME], d.themeMode),
             nightStyle = enumOr(this[NIGHT_STYLE], d.nightStyle),
             webEnabled = this[WEB_ENABLED] ?: d.webEnabled,
-            webPort = this[WEB_PORT]?.takeIf { it in 1024..65535 } ?: d.webPort,
+            webPort = this[WEB_PORT]?.takeIf { it in L.WEB_PORT } ?: d.webPort,
             webToken = this[WEB_TOKEN] ?: d.webToken,
             defaultPanel = enumOr(this[DEFAULT_PANEL], d.defaultPanel),
             autoReturnMinutes = this[AUTO_RETURN]?.coerceIn(L.AUTO_RETURN_MINUTES) ?: d.autoReturnMinutes,
@@ -474,6 +480,8 @@ class SettingsRepository(context: Context) {
             pollIntervalSeconds = this[POLL_SECONDS]?.coerceIn(L.POLL_SECONDS) ?: d.pollIntervalSeconds,
             historyRetentionDays = this[HISTORY_DAYS]?.coerceIn(L.HISTORY_DAYS) ?: d.historyRetentionDays,
             alarmEnabled = this[ALARM_ENABLED] ?: d.alarmEnabled,
+            alarmHigh = this[ALARM_HIGH] ?: d.alarmHigh,
+            alarmNoData = this[ALARM_NO_DATA] ?: d.alarmNoData,
             alarmSnoozeMinutes = this[SNOOZE]?.coerceIn(L.SNOOZE_MINUTES) ?: d.alarmSnoozeMinutes,
             alarmSounds = AlarmType.entries.mapNotNull { type ->
                 this[alarmSoundKey(type)]?.takeIf { it != BUILT_IN_SOUND && validSoundName(it) }?.let { type to it }
@@ -555,6 +563,8 @@ class SettingsRepository(context: Context) {
         val POLL_SECONDS = intPreferencesKey("poll_interval_seconds")
         val HISTORY_DAYS = intPreferencesKey("history_retention_days")
         val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
+        val ALARM_HIGH = booleanPreferencesKey("alarm_high")
+        val ALARM_NO_DATA = booleanPreferencesKey("alarm_no_data")
         val SNOOZE = intPreferencesKey("alarm_snooze_minutes")
         val ALARM_VOLUME = intPreferencesKey("alarm_volume_percent")
         val ALARM_START_FULL = booleanPreferencesKey("alarm_start_full")

@@ -91,6 +91,24 @@ class AlarmFeedTest {
         }
     }
 
+    @Test
+    fun highAndNoDataSwitchOffOnTheirOwn() {
+        val noHigh = watching.copy(alarmHigh = false)
+        assertNull(sound(decide(reading(300.0), noHigh)))
+        assertEquals(AlarmType.LOW, sound(decide(reading(65.0), noHigh)))
+        assertEquals(AlarmType.STALE, sound(decide(reading(120.0, ageMinutes = 60), noHigh)))
+
+        feed = AlarmFeed()
+        alarms = AlarmState()
+        val noData = watching.copy(alarmNoData = false)
+        val old = decide(reading(120.0, ageMinutes = 60), noData)
+        assertNull(sound(old))
+        assertNotNull("the screen still warns", old.update!!.display.monitoringIssue)
+        assertEquals(AlarmType.HIGH, sound(decide(reading(300.0), noData)))
+        alarms = AlarmState()
+        assertEquals(AlarmType.URGENT_LOW, sound(decide(reading(50.0), noData.copy(alarmHigh = false), startRefused = true)))
+    }
+
     /** Settings refuse such levels, but a damaged or older file can hold them. */
     @Test
     fun levelsThatMakeNoSenseFallBackToTheDefaults() {

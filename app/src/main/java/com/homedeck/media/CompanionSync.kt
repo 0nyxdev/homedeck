@@ -107,7 +107,7 @@ private suspend fun HomeDeckApp.showStatus(): ShowStatus {
         until > now -> "Alarms paused · urgent low still sounds"
         paused > now -> "Paused until ${mutedUntilText(paused)} · urgent low still sounds"
         phoneAway.value -> "Phone away · urgent low still sounds"
-        else -> s.alarmsQuietUntil(LocalDateTime.now())?.let { "Quiet until $it · urgent low still sounds" } ?: "Alarms on"
+        else -> s.alarmsQuietUntil(LocalDateTime.now())?.let { "Quiet until $it · urgent low still sounds" } ?: alarmsOnText(s)
     }
     return ShowStatus(
         glucose = r?.let { formatGlucose(it.mgdl, s.units) } ?: "",
@@ -120,6 +120,14 @@ private suspend fun HomeDeckApp.showStatus(): ShowStatus {
         brightness = if (screenBrightness < 0) -1 else (screenBrightness * 100).roundToInt(),
         lux = roomLux.value,
     )
+}
+
+/** "Alarms on", naming any that are switched off on their own. */
+internal fun alarmsOnText(s: Settings): String = when {
+    s.alarmHigh && s.alarmNoData -> "Alarms on"
+    s.alarmNoData -> "Alarms on, except high"
+    s.alarmHigh -> "Alarms on, except no data"
+    else -> "Alarms on, except high and no data"
 }
 
 /** Judged like the alarms: whole mg/dL, and a reading exactly on a threshold has crossed it. */
