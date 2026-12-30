@@ -97,7 +97,6 @@ import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.inQuietHours
 import com.homedeck.ui.DayPalette
-import com.homedeck.ui.DimNightPalette
 import com.homedeck.ui.InterTypography
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
@@ -294,9 +293,8 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val night = resolveNight(settings.themeMode, quiet && !litRoom)
     val palette: Palette = rememberAnimatedPalette(
         when {
-            !night -> DayPalette
-            settings.nightStyle == NightStyle.RED -> NightPalette
-            else -> DimNightPalette
+            night && settings.nightStyle == NightStyle.RED -> NightPalette
+            else -> DayPalette
         },
         if (settings.animationsEnabled) 1500 else 0,
     )

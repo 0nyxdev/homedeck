@@ -386,6 +386,22 @@ impl Wheel {
 
     /// Moves rounds along and writes changes down, for as long as the companion runs.
     pub fn run(self: &Arc<Self>) {
+        // Repair the spelling and store link on older imported wheel entries.
+        self.edit(|inner| {
+            let mut changed = false;
+            for game in inner.saved.doc.games.values_mut() {
+                if !game.gone && (game.name.eq_ignore_ascii_case("Bro Force") || game.name.eq_ignore_ascii_case("Broforce"))
+                    && (game.name != "Broforce" || game.steam != Some(274190))
+                {
+                    game.name = "Broforce".into();
+                    game.steam = Some(274190);
+                    game.rev += 1;
+                    game.by = inner.me.clone();
+                    changed = true;
+                }
+            }
+            changed
+        });
         // Those added while Steam couldn't be reached.
         self.look_up(self.list().into_iter().filter(|g| g.steam.is_none()).map(|g| (g.id, g.name)).collect());
         let wheel = self.clone();
@@ -470,6 +486,7 @@ impl Wheel {
             let round = &i.saved.doc.round;
             match (round.players.is_empty(), round.outcome()) {
                 (true, _) => i.draw(BTreeSet::new()),
+                // Only rejected games sit out. A game voted in stays eligible for the next spin.
                 (_, Some(true)) => i.draw(round.out.clone()),
                 _ => false,
             }
