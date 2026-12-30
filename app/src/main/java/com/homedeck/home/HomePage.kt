@@ -60,6 +60,7 @@ import com.homedeck.settings.entityIds
 import com.homedeck.ui.LocalPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.roundToInt
 
 private val Corner = RoundedCornerShape(24.dp)
 private val Gap = 12.dp
@@ -144,6 +145,9 @@ private fun Tile(tile: HomeTile, modifier: Modifier, onClick: (HomeTile) -> Unit
     val animatedFill by animateFloatAsState(target, tween(200), label = "Home tile fill")
     var draggedLevel by remember { mutableStateOf<Float?>(null) }
     val adjusts = tile.level != null
+    val displayedLevel = draggedLevel ?: target
+    val percentage = (displayedLevel * 100).roundToInt()
+        .takeIf { adjusts && tile.id.startsWith("light.") && it in 1..99 }
     Box(
         modifier.fillMaxHeight().clip(Corner).background(p.text.copy(alpha = 0.07f))
             .clickable(enabled = tile.action != TileAction.None, role = Role.Button) { onClick(now) }
@@ -170,23 +174,26 @@ private fun Tile(tile: HomeTile, modifier: Modifier, onClick: (HomeTile) -> Unit
                     }
                 }),
     ) {
-        TileText(tile, p.text, if (tile.failed) p.warn else p.muted)
+        TileText(tile, p.text, if (tile.failed) p.warn else p.muted, percentage)
         // The same again in the other colours, seen only where it is filled, so the text reads on both sides of the edge.
         Box(Modifier.matchParentSize().clearAndSetSemantics {}.drawWithContent {
             clipRect(top = size.height * (1 - (draggedLevel ?: animatedFill))) {
-                drawRect(p.text)
+                drawRect(if (adjusts) Color.White else p.text)
                 this@drawWithContent.drawContent()
             }
-        }) { TileText(tile, p.background, p.background.copy(alpha = 0.65f)) }
+        }) { TileText(tile, p.background, p.background.copy(alpha = 0.65f), percentage) }
     }
 }
 
 @Composable
-private fun TileText(tile: HomeTile, name: Color, status: Color) {
+private fun TileText(tile: HomeTile, name: Color, status: Color, percentage: Int?) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
         Text(tile.name, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = name, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
-        Text(tile.status, fontSize = 16.sp, lineHeight = 20.sp, color = status, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tile.status, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 20.sp, color = status, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (percentage != null) Text("$percentage%", fontSize = 16.sp, lineHeight = 20.sp, color = status, maxLines = 1)
+        }
     }
 }
 
