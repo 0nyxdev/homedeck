@@ -56,7 +56,8 @@ internal fun homeTile(id: String, json: JsonObject): HomeTile {
     fun number(key: String) = text(key)?.toDoubleOrNull()
     val state = (json["state"] as? JsonPrimitive)?.contentOrNull ?: "unknown"
     val domain = id.substringBefore('.')
-    val name = text("friendly_name") ?: text("name") ?: readable(id.substringAfter('.'))
+    val name = if (id == "climate.wiser_whole_house") "Heating"
+    else text("friendly_name") ?: text("name") ?: readable(id.substringAfter('.'))
     if (state == "unavailable") return HomeTile(id, name, "Unavailable")
     val on = state == "on"
     return when (domain) {
