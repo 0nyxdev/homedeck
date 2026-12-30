@@ -96,8 +96,7 @@ import com.homedeck.alarm.alarmSoundFiles
 import com.homedeck.alarm.AlarmController
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import com.homedeck.web.localIpv4
-import com.homedeck.web.newAccessCode
+import com.homedeck.home.HaSignIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -180,6 +179,9 @@ internal fun SettingsScreen(
     onSave: (Settings) -> Unit,
     onSaveLluCredentials: (email: String, password: String) -> Unit,
     onSaveHaToken: (token: String) -> Unit,
+    haStatus: String,
+    /** Finishes signing in to Home Assistant at an address, with the one-time code from its sign-in page. */
+    onHaSignIn: (baseUrl: String, code: String) -> Unit,
     onClearCredentials: () -> Unit,
     onBack: () -> Unit,
     onOpenDiagnostics: () -> Unit,
@@ -216,6 +218,7 @@ internal fun SettingsScreen(
     var lluEmail by remember { mutableStateOf("") }
     var lluPassword by remember { mutableStateOf("") }
     var haToken by remember { mutableStateOf("") }
+    var haSigningIn by remember { mutableStateOf<String?>(null) }
 
     val unitLabel = if (d.units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL"
 
@@ -229,6 +232,8 @@ internal fun SettingsScreen(
         lluPatientId = d.lluPatientId.trim(),
         haBaseUrl = d.haBaseUrl.trim(),
         haWeatherEntity = d.haWeatherEntity.trim(),
+        homeEntities = d.homeEntities.trim(),
+        kumaUrl = d.kumaUrl.trim(),
         alarmPhoneBluetooth = d.alarmPhoneBluetooth.trim(),
     )
     // Compare against the untouched form, not [settings]: unit rounding (mmol/L) would otherwise read as a change.
@@ -255,6 +260,19 @@ internal fun SettingsScreen(
             confirmButton = { Button(onClick = { confirmLeave = false; if (save()) onBack() }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { confirmLeave = false; onBack() }) { Text("Discard") } },
         )
+    }
+
+    haSigningIn?.let { address ->
+        Column(modifier.fillMaxSize().padding(top = 8.dp)) {
+            TextButton(onClick = { haSigningIn = null }, modifier = Modifier.padding(start = 12.dp).heightIn(min = 48.dp)) {
+                Text("Cancel sign-in", fontSize = BodySize)
+            }
+            HaSignIn(address) { code ->
+                haSigningIn = null
+                if (code != null) onHaSignIn(address, code)
+            }
+        }
+        return
     }
 
     Column(modifier = modifier.fillMaxSize().padding(start = 12.dp, end = 24.dp, top = 8.dp)) {
@@ -564,24 +582,13 @@ internal fun SettingsScreen(
                             ) {
                                 ToggleRow("Remote support", d.remoteSupport) { d = d.copy(remoteSupport = it) }
                             }
-                            Group(
-                                "Web dashboard",
-                                footer = "Use from a browser on your home network. Plain HTTP, so never forward this port to the internet.",
-                            ) {
-                                ToggleRow("Enable web dashboard", d.webEnabled) { on ->
-                                    d = d.copy(webEnabled = on, webToken = d.webToken.ifEmpty { if (on) newAccessCode() else "" })
-                                }
-                                if (d.webEnabled) {
-                                    IntRow("Port", d.webPort, "") { d = d.copy(webPort = it) }
-                                    val ip = localIpv4(LocalContext.current)
-                                    InfoRow("Address", "http://${ip ?: "device-ip"}:${d.webPort}")
-                                    InfoRow("Access code", d.webToken, mono = true)
-                                    ActionRow("New code", trailing = "signs out browsers") { d = d.copy(webToken = newAccessCode()) }
-                                }
-                            }
                             Group("Home Assistant") {
                                 TextRow("URL", d.haBaseUrl, placeholder = "https://ha.local:8123", keyboard = KeyboardType.Uri) { d = d.copy(haBaseUrl = it) }
-                                TextRow("Token", haToken, placeholder = "Long-lived access token", password = true) { haToken = it }
+                                // An edited address is saved first: the token is only good there.
+                                ActionRow("Sign in", trailing = haStatus, enabled = d.haBaseUrl.isNotBlank()) {
+                                    if (!dirty || save()) haSigningIn = d.haBaseUrl.trim()
+                                }
+                                TextRow("Token", haToken, placeholder = "Or paste a long-lived access token", password = true) { haToken = it }
                                 TextRow("Weather", d.haWeatherEntity, placeholder = "weather.home (shown on the clock)") { d = d.copy(haWeatherEntity = it) }
                                 ActionRow("Save token", enabled = haToken.isNotBlank()) {
                                     onSaveHaToken(haToken.trim()); haToken = ""
@@ -594,6 +601,13 @@ internal fun SettingsScreen(
                                     fontSize = CaptionSize,
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
+                            }
+                            Group("Home page", footer = "A page right of the clock. Uptime Kuma needs a published status page, not a login.") {
+                                ToggleRow("Home page, with Home Assistant and Uptime Kuma", d.homePage) { d = d.copy(homePage = it) }
+                                if (d.homePage) {
+                                    TextRow("Entities", d.homeEntities, placeholder = "light.desk, climate.home, script.goodnight") { d = d.copy(homeEntities = it) }
+                                    TextRow("Uptime Kuma", d.kumaUrl, placeholder = "http://host:3001/status/main", keyboard = KeyboardType.Uri) { d = d.copy(kumaUrl = it) }
+                                }
                             }
                             Group("PC companion", footer = "Controls whatever is playing on the PC: Spotify, browsers, VLC and more.") {
                                 ToggleRow("Media controls on clock", d.clockMediaControls) { d = d.copy(clockMediaControls = it) }
@@ -612,7 +626,7 @@ internal fun SettingsScreen(
                                     enabled = !update.busy, trailing = update.message, onClick = onUpdate,
                                 )
                             }
-                            Group("Configuration", footer = "Export or import settings and deck buttons as JSON. Logins are never exported.") {
+                            Group("Configuration", footer = "Export or import settings as JSON. Logins are never exported.") {
                                 Box(Modifier.padding(16.dp)) { configuration() }
                             }
                             Group("Diagnostics", footer = "Version, network, polling and alarm status. Reports never include glucose values.") {
@@ -789,14 +803,12 @@ private fun DaysRow(label: String, days: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, mono: Boolean = false) {
+private fun InfoRow(label: String, value: String) {
     RowShell {
         Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Text(
             value,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (mono) 1f else .6f),
-            fontFamily = if (mono) FontFamily.Monospace else null,
-            letterSpacing = if (mono) 2.sp else 0.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f),
         )
     }
 }

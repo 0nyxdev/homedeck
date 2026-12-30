@@ -8,7 +8,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.homedeck.deck.DeckButton
 import com.homedeck.glucose.GlucoseReading
 import com.homedeck.glucose.Trend
 import com.homedeck.settings.GlucoseUnit
@@ -33,7 +32,6 @@ class GlucoseColourTest {
         val record = InstrumentationRegistry.getArguments().getString("colourVideo") == "true"
         val signals = File(app.filesDir, "colour-video")
         val original = runBlocking { app.settingsRepo.settings.first() }
-        val originalDeck = runBlocking { app.deckRepo.buttons.first() }
         val initialTime = System.currentTimeMillis() - 17 * 60_000
         fun ingest(reading: GlucoseReading) = runBlocking { app.glucose.ingestDemo(listOf(reading)) }
         fun reading(minutes: Int, value: Int, trend: Trend) =
@@ -88,10 +86,6 @@ class GlucoseColourTest {
                     reading(-15, 132, Trend.STABLE), reading(-10, 127, Trend.FALLING),
                     reading(-5, 114, Trend.FALLING), reading(0, 120, Trend.STABLE),
                 ))
-                if (record) app.deckRepo.save(listOf(
-                    DeckButton(id = "colour-demo-lights", label = "Bedroom light", entityId = "light.bedroom", service = "light.toggle", icon = "star"),
-                    DeckButton(id = "colour-demo-fan", label = "Fan", entityId = "fan.bedroom", service = "fan.toggle", icon = "refresh"),
-                ))
             }
             ActivityScenario.launch(MainActivity::class.java).use {
                 if (record) {
@@ -106,7 +100,7 @@ class GlucoseColourTest {
                     expect("3h")
                     SystemClock.sleep(2_000)
                     device.swipe(850, 240, 110, 240, 25)
-                    expect("Bedroom light")
+                    expect("Settings")
                     SystemClock.sleep(2_500)
                     device.swipe(110, 240, 850, 240, 25)
                 }
@@ -138,7 +132,6 @@ class GlucoseColourTest {
             runBlocking {
                 app.glucose.exitDemo()
                 app.settingsRepo.save(original)
-                if (record) app.deckRepo.save(originalDeck)
             }
         }
     }

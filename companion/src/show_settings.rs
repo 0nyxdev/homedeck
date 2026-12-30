@@ -107,6 +107,22 @@ pub struct Report {
     /// Older Shows send none.
     #[serde(default)]
     pub status: Option<Status>,
+    #[serde(rename = "haEntities")]
+    pub ha_entities: Option<HaEntities>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct HomeEntity {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+pub struct HaEntities {
+    pub request: u64,
+    #[serde(default)]
+    pub devices: Vec<HomeEntity>,
+    pub error: Option<String>,
 }
 
 /// What the Show is doing right now, for the device card and the tray icon.
@@ -126,6 +142,8 @@ pub struct Status {
     /// 0-100, or -1 when unknown.
     pub brightness: i32,
     pub lux: Option<f32>,
+    /// How signing in to Home Assistant stands, e.g. "Signed in". Blank from older Shows, which can't be signed in from here.
+    pub ha: String,
 }
 
 #[derive(Serialize, PartialEq, Debug)]
@@ -147,6 +165,21 @@ pub struct Edits {
     /// The Show should play this PC's sound.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub audio: bool,
+    /// Home Assistant's one-time code; sent in one reply only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ha_sign_in: Option<HaCode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ha_entities: Option<u64>,
+}
+
+/// From Home Assistant's sign-in page, and the address that page was opened for. The Show turns it into a token, which
+/// never comes here.
+#[derive(Serialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct HaCode {
+    pub code: String,
+    pub client_id: String,
+    pub base_url: String,
 }
 
 #[derive(Default)]
@@ -167,6 +200,11 @@ pub struct ShowSettings {
     /// Unsaved volume and sound to go with [`Self::test_alarm`].
     test_volume: Option<i64>,
     test_sound: Option<String>,
+    /// For the Show's next reply, once.
+    pub ha_sign_in: Option<HaCode>,
+    ha_request: Option<(u64, Instant)>,
+    pub ha_devices: Option<Result<Vec<HomeEntity>, String>>,
+    pub ha_revision: u64,
 }
 
 /// How long a mute or alarm test waits for the Show. Collected hours later, back from a power cut, it would silence
@@ -174,6 +212,20 @@ pub struct ShowSettings {
 const ASK_WAIT: Duration = Duration::from_secs(30);
 
 impl ShowSettings {
+    pub fn ask_ha_devices(&mut self) {
+        self.ha_revision += 1;
+        self.ha_request = Some((self.next_request_id(), Instant::now()));
+        self.ha_devices = None;
+    }
+
+    pub fn expire_ha_request(&mut self) {
+        if self.ha_request.is_some_and(|(_, asked)| asked.elapsed() >= ASK_WAIT) {
+            self.ha_request = None;
+            self.ha_devices = Some(Err("The Echo Show did not return devices. Try again.".into()));
+            self.ha_revision += 1;
+        }
+    }
+
     pub fn ask_mute(&mut self, on: bool) {
         self.mute = Some((on, Instant::now()));
     }
@@ -194,11 +246,16 @@ impl ShowSettings {
     pub fn submit(&mut self, edits: BTreeMap<String, String>) {
         let mut all = self.pending.take().map(|p| p.edits).unwrap_or_default();
         all.extend(edits);
-        // Time-based, so ids never repeat across restarts; the Show skips ids it has already applied.
+        let id = self.next_request_id();
+        self.pending = Some(Edits { id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false, ha_sign_in: None, ha_entities: None });
+        self.outcome = None;
+    }
+
+    fn next_request_id(&mut self) -> u64 {
+        // Time-based, so the Show can still distinguish requests after the companion restarts.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         self.next_id = now.max(self.next_id + 1);
-        self.pending = Some(Edits { id: self.next_id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false });
-        self.outcome = None;
+        self.next_id
     }
 
     /// Ends a held test. A click too quick for the Show to have collected the test leaves it to play its 10 seconds.
@@ -219,6 +276,20 @@ impl ShowSettings {
             self.outcome = Some(report.error.unwrap_or_default());
             self.revision += 1;
         }
+        self.expire_ha_request();
+        fn base_url(fields: &[Field]) -> Option<&str> {
+            fields.iter().find(|f| f.key == "haBaseUrl").map(|f| f.value.as_str())
+        }
+        if base_url(&report.fields) != base_url(&self.fields) {
+            self.ha_request = None;
+            self.ha_devices = None;
+            self.ha_revision += 1;
+        }
+        if let Some(reply) = report.ha_entities.filter(|reply| self.ha_request.is_some_and(|(id, _)| reply.request == id)) {
+            self.ha_request = None;
+            self.ha_devices = Some(reply.error.map_or(Ok(reply.devices), Err));
+            self.ha_revision += 1;
+        }
         if report.fields != self.fields {
             self.fields = report.fields;
             self.revision += 1;
@@ -232,7 +303,7 @@ impl ShowSettings {
             None => (0, BTreeMap::new()),
         };
         let test_alarm = self.test_alarm.take().filter(|(_, asked)| asked.elapsed() < ASK_WAIT).map(|(kind, _)| kind);
-        Edits { id, edits, mute: self.mute(), test_alarm, test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false }
+        Edits { id, edits, mute: self.mute(), test_alarm, test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false, ha_sign_in: self.ha_sign_in.take(), ha_entities: self.ha_request.map(|(id, _)| id) }
     }
 }
 
@@ -240,9 +311,31 @@ impl ShowSettings {
 mod tests {
     use super::*;
 
+    #[test]
+    fn device_catalog_waits_for_the_matching_show_response() {
+        let mut store = ShowSettings::default();
+        store.report(report(0, None, "true"));
+        store.ask_ha_devices();
+        let old = store.report(report(0, None, "true")).ha_entities.unwrap();
+        store.ask_ha_devices();
+        let requested = store.report(report(0, None, "true")).ha_entities.unwrap();
+        let mut stale = report(0, None, "true");
+        stale.ha_entities = Some(HaEntities { request: old, devices: vec![], error: Some("old error".into()) });
+        assert_eq!(store.report(stale).ha_entities, Some(requested));
+        assert!(store.ha_devices.is_none());
+
+        let mut answer = report(0, None, "true");
+        answer.ha_entities = Some(serde_json::from_str(&format!(
+            r#"{{"request":{requested},"devices":[{{"id":"light.desk","name":"Desk"}}]}}"#
+        )).unwrap());
+        assert_eq!(store.report(answer).ha_entities, None);
+        let devices = store.ha_devices.unwrap().unwrap();
+        assert_eq!(devices[0].id, "light.desk");
+    }
+
     fn report(applied: u64, error: Option<&str>, value: &str) -> Report {
         let field = Field { key: "clock24h".into(), section: "Display".into(), label: "24-hour".into(), kind: "bool".into(), value: value.into(), unit: String::new(), options: vec![], min: None, max: None };
-        Report { fields: vec![field], applied, error: error.map(Into::into), status: None }
+        Report { fields: vec![field], applied, error: error.map(Into::into), status: None, ha_entities: None }
     }
 
     #[test]

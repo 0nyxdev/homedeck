@@ -10,6 +10,7 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 
 - [x] Clock glance, mmol/L value and chart share configured alarm thresholds. The emulator checks the rendered green, red and amber states.
 - [x] Windows companion (Rust, Slint): media controls for any player on the clock and a dedicated screen. See [companion](../companion/README.md).
+- [x] Home page (off by default): Home Assistant tiles, drag-to-dim lights, heating with boost, and an Uptime Kuma line. Sign in on the Show or from the companion, then choose tiles in the companion. - `HomeStateTest`
 - [x] Game wheel page: friends, each with their own PC and Echo Show, spin and vote for what to play. UNVERIFIED: companions in separate homes (tested on one network, and with iroh forced through its relay).
 
 - [x] Distinct missing-data and connection warnings, repeat reminders and a bounded persistent monitoring audit. See [alarm behavior](ALARM_BEHAVIOUR.md#monitoring-interruptions).
@@ -25,7 +26,6 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 - [x] Stale-data threshold and reading age - `GlucoseStateTest`
 - [x] LibreLinkUp login, regional redirect (and rejection of repeated redirect), graph parsing, connections, UTC timestamp parsing, trend arrow mapping - `LibreLinkUpClientTest` (MockWebServer, synthetic JSON fixtures)
 - [x] Home Assistant service request building, base URL validation - `HomeAssistantClientTest`
-- [x] Deck button JSON round-trip, `domain.service` split - `DeckButtonTest`
 - [x] Night window wrap-around past midnight - `NightModeTest`
 
 ## Wired into the app (code exists; device run still OUTSTANDING)

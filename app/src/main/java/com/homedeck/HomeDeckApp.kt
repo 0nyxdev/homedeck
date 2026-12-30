@@ -16,10 +16,8 @@ import com.homedeck.alarm.PHONE_AWAY_AFTER_CHECKS
 import com.homedeck.alarm.bluetoothReady
 import com.homedeck.alarm.phoneAway
 import com.homedeck.alarm.phoneInRange
-import com.homedeck.deck.ActionRunner
-import com.homedeck.deck.DeckRepository
-import com.homedeck.deck.HomeAssistantClient
-import com.homedeck.deck.HomeAssistantException
+import com.homedeck.home.HomeAssistantClient
+import com.homedeck.home.HomeAssistantException
 import com.homedeck.device.roomLux
 import com.homedeck.diagnostics.MonitoringAudit
 import com.homedeck.glucose.GlucosePollService
@@ -32,10 +30,6 @@ import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
 import com.homedeck.settings.exportJson
 import com.homedeck.settings.importJson
-import com.homedeck.settings.withHeadersFrom
-import com.homedeck.web.WebApi
-import com.homedeck.web.WebDeps
-import com.homedeck.web.WebServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,12 +59,12 @@ open class HomeDeckApp : Application() {
 
     val settingsRepo by lazy { SettingsRepository(this) }
     val glucose: GlucoseRepository by lazy { GlucosePollService.repository(this) }
-    val deckRepo by lazy { DeckRepository(this) }
     val ha by lazy { HomeAssistantClient() }
     internal val updater by lazy { com.homedeck.update.Updater(this) }
 
     /** Lives as long as the app: saves started from a screen finish even when that screen closes straight after. */
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val home by lazy { com.homedeck.home.HomeState(ha, ::haConfig, CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate)) }
     val processStartMillis = System.currentTimeMillis()
     private val monitoringAudit by lazy { MonitoringAudit(this) }
     private val alarmFeed = AlarmFeed()
@@ -103,50 +97,16 @@ open class HomeDeckApp : Application() {
         watchMuteButton()
         watchWeather()
         bridgeGlucoseToAlarms()
-        runWebDashboard()
+        // Remote support follows its setting; a no-op unless HomeDeck is device owner.
+        settingsRepo.settings.map { it.remoteSupport }.distinctUntilChanged()
+            .onEach { com.homedeck.admin.RemoteSupport.apply(this, it) }
+            .launchIn(scope)
         syncCompanionSettings(scope)
         updater.start(scope)
     }
 
     /** Screen brightness 0-1 as last set by the home screen, or -1 before it has. */
     @Volatile var screenBrightness = -1f
-
-    /** Starts, restarts or stops the LAN dashboard whenever its settings change. */
-    private fun runWebDashboard() {
-        val api = WebApi(
-            WebDeps(
-                settings = { settingsRepo.settings.first() },
-                glucose = { glucose.state.value },
-                history = { from -> glucose.history(from, Long.MAX_VALUE).first() },
-                buttons = { deckRepo.buttons.first() },
-                exportConfig = { exportJson(settingsRepo.settings.first(), deckRepo.buttons.first()) },
-                importConfig = { importJson(it, settingsRepo.settings.first()) },
-                saveConfig = { settingsRepo.saveFromOutside(it.settings); deckRepo.save(it.deckButtons.withHeadersFrom(deckRepo.buttons.first())) },
-                press = { ActionRunner(haConfig = { haConfig() }, ha = ha).run(it) },
-                page = { assets.open("web/index.html").use { it.readBytes() } },
-            ),
-        )
-        // Remote support follows its setting; a no-op unless HomeDeck is device owner.
-        settingsRepo.settings.map { it.remoteSupport }.distinctUntilChanged()
-            .onEach { com.homedeck.admin.RemoteSupport.apply(this, it) }
-            .launchIn(scope)
-        var server: WebServer? = null
-        settingsRepo.settings
-            .map { s -> if (s.webEnabled && s.webToken.isNotEmpty()) s.webPort else null }
-            .distinctUntilChanged()
-            .onEach { port ->
-                server?.stop()
-                server = port?.let { p ->
-                    try {
-                        WebServer(p, handler = api::handle).also { it.start(scope) }
-                    } catch (e: IOException) {
-                        android.util.Log.w("HomeDeckApp", "Web dashboard could not bind port $p", e)
-                        null
-                    }
-                }
-            }
-            .launchIn(scope)
-    }
 
     /** The update button: installs the update that is waiting, or looks for one. */
     internal fun updateNow() {
@@ -171,6 +131,31 @@ open class HomeDeckApp : Application() {
         val base = settingsRepo.settings.first().haBaseUrl.takeIf { it.isNotBlank() } ?: return null
         val token = settingsRepo.haToken() ?: return null
         return base to token
+    }
+
+    private val haSigningIn = MutableStateFlow<String?>(null)
+
+    /** "Signed in" and the like, for Settings here and in the companion. */
+    val haSignInStatus: Flow<String> by lazy {
+        combine(haSigningIn, settingsRepo.haTokenSaved) { now, saved -> now ?: if (saved) "Signed in" else "Not signed in" }
+    }
+
+    /** Finishes sign-in in the app scope so closing Settings does not interrupt the one-time exchange. */
+    internal fun signInToHa(code: com.homedeck.media.HaCode) = scope.launch {
+        val base = code.baseUrl
+        val changed = "The Home Assistant address changed. Sign in again."
+        if (base.isBlank() || !com.homedeck.settings.sameServer(base, settingsRepo.settings.first().haBaseUrl)) {
+            haSigningIn.value = changed
+            return@launch
+        }
+        haSigningIn.value = "Signing in…"
+        // Home Assistant wants a name it hasn't seen.
+        val name = "HomeDeck ${java.time.LocalDateTime.now().withNano(0)}"
+        val token = ha.enrol(base, code.code, name, code.clientId)
+        haSigningIn.value = token.fold(
+            onSuccess = { if (settingsRepo.saveEnrolledHaToken(base, it)) null else changed },
+            onFailure = { it.message ?: "Sign-in failed" },
+        )
     }
 
     /** Settings "Test connection": one LibreLinkUp fetch and one Home Assistant ping. Returns a user-facing report. */

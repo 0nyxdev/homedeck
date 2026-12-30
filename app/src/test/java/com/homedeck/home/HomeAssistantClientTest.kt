@@ -1,4 +1,4 @@
-package com.homedeck.deck
+package com.homedeck.home
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

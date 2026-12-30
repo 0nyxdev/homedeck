@@ -18,6 +18,7 @@ import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.HourWindow
 import com.homedeck.alarm.MGDL_PER_MMOL
 import com.homedeck.alarm.validSoundName
+import com.homedeck.home.kumaApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,7 +75,6 @@ object SettingsLimits {
     val SCREEN_TIMEOUT_MINUTES = 0..120
     val HOURS = 0..23
     val RGB = 0..0xFFFFFF
-    val WEB_PORT = 1024..65535
 }
 
 /**
@@ -100,6 +100,12 @@ data class Settings(
     val gamesPage: Boolean = false,
     /** Adds the game wheel, shared with friends through the PC companion. */
     val wheelPage: Boolean = false,
+    /** Adds a page right of the clock with [homeEntities] from Home Assistant and the state of [kumaUrl]. */
+    val homePage: Boolean = false,
+    /** Home Assistant entity ids, in the order shown; see [entityIds]. */
+    val homeEntities: String = "",
+    /** A public Uptime Kuma status page, http://host:3001/status/name; blank shows none. */
+    val kumaUrl: String = "",
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
     val alarmPhoneBluetooth: String = "",
     /** How often to page the phone; longer saves phone battery. */
@@ -120,10 +126,6 @@ data class Settings(
     val animationsEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val nightStyle: NightStyle = NightStyle.DIM_COLOUR,
-    /** LAN web dashboard. Off by default; [webToken] is the access code the browser must send. */
-    val webEnabled: Boolean = false,
-    val webPort: Int = 8080,
-    val webToken: String = "",
     val defaultPanel: Panel = Panel.CLOCK,
     val autoReturnMinutes: Int = 0,
     val nightDimStartHour: Int = 22,
@@ -204,6 +206,12 @@ internal fun typedThreshold(text: String, stored: Int, units: GlucoseUnit): Int?
 /** Whether two base URLs are the same address, however they were typed. */
 internal fun sameServer(a: String, b: String): Boolean = a.trim().trimEnd('/').equals(b.trim().trimEnd('/'), ignoreCase = true)
 
+/** The ids in a list typed with commas, spaces or new lines. */
+internal fun entityIds(text: String): List<String> = text.split(',', ' ', '\n').map(String::trim).filter(String::isNotEmpty).distinct()
+
+private val ENTITY_ID = Regex("[a-z0-9_]+\\.[a-z0-9_]+")
+private const val MAX_ENTITIES = 24
+
 /** Null when the three thresholds are in range and ordered urgent low < low < high. */
 fun thresholdsError(urgentLowMgDl: Int, lowMgDl: Int, highMgDl: Int): String? = when {
     urgentLowMgDl !in SettingsLimits.THRESHOLD_MGDL || lowMgDl !in SettingsLimits.THRESHOLD_MGDL ||
@@ -222,6 +230,10 @@ fun Settings.validationError(): String? = when {
         "Choose the phone from the paired Bluetooth devices"
     haBaseUrl.isNotBlank() && !haBaseUrl.startsWith("http://", true) && !haBaseUrl.startsWith("https://", true) ->
         "HA URL must start with http:// or https://"
+    entityIds(homeEntities).any { !ENTITY_ID.matches(it) } ->
+        "\"${entityIds(homeEntities).first { !ENTITY_ID.matches(it) }.take(40)}\" isn't a Home Assistant entity id, such as light.desk"
+    entityIds(homeEntities).size > MAX_ENTITIES -> "The Home page shows up to $MAX_ENTITIES entities"
+    kumaUrl.isNotBlank() && kumaApi(kumaUrl) == null -> "The Uptime Kuma address must be a status page, such as http://host:3001/status/main"
     thresholdsError(urgentLowMgDl, lowMgDl, highMgDl) != null -> thresholdsError(urgentLowMgDl, lowMgDl, highMgDl)
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"
     hysteresisMgDl !in SettingsLimits.HYSTERESIS_MGDL -> "Hysteresis must be 0-30 mg/dL"
@@ -233,7 +245,6 @@ fun Settings.validationError(): String? = when {
         alarmWeekendFromHour !in SettingsLimits.HOURS || alarmWeekendToHour !in SettingsLimits.HOURS -> "Alarm hours must be 0-23"
     muteHours !in MUTE_HOUR_CHOICES -> "Mute length must be one of ${MUTE_HOUR_CHOICES.joinToString()} hours"
     nightBrightness !in SettingsLimits.PERCENT -> "Night brightness must be 0-100"
-    webEnabled && webPort !in SettingsLimits.WEB_PORT -> "Web port must be 1024-65535"
     dayBrightnessPercent !in SettingsLimits.BRIGHTNESS || alarmBrightnessPercent !in SettingsLimits.BRIGHTNESS ||
         mutedBrightnessPercent !in SettingsLimits.BRIGHTNESS ->
         "Brightness must be 1-100"
@@ -291,6 +302,9 @@ class SettingsRepository(context: Context) {
             it[AUTO_UPDATE] = s.autoUpdate
             it[GAMES_PAGE] = s.gamesPage
             it[WHEEL_PAGE] = s.wheelPage
+            it[HOME_PAGE] = s.homePage
+            it[HOME_ENTITIES] = s.homeEntities.trim()
+            it[KUMA_URL] = s.kumaUrl.trim()
             it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
             it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckSeconds
             it[CLOCK_24H] = s.clock24h
@@ -306,9 +320,6 @@ class SettingsRepository(context: Context) {
             it[ANIMATIONS] = s.animationsEnabled
             it[THEME] = s.themeMode.name
             it[NIGHT_STYLE] = s.nightStyle.name
-            it[WEB_ENABLED] = s.webEnabled
-            it[WEB_PORT] = s.webPort
-            it[WEB_TOKEN] = s.webToken
             it[DEFAULT_PANEL] = s.defaultPanel.name
             it[AUTO_RETURN] = s.autoReturnMinutes
             it[NIGHT_START] = s.nightDimStartHour
@@ -357,7 +368,7 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * Saves settings that weren't typed on the Show: the companion, the web dashboard or a file. If they point
+     * Saves settings that weren't typed on the Show: the companion or a file. If they point
      * Home Assistant somewhere else, its token is forgotten; otherwise whoever sent them could have it sent to their own server.
      */
     suspend fun saveFromOutside(s: Settings) = save(s, fromOutside = true)
@@ -398,6 +409,19 @@ class SettingsRepository(context: Context) {
         store.edit { it[HA_TOKEN] = SecretStore.encrypt(token.trim()) }
     }
 
+    internal suspend fun saveEnrolledHaToken(baseUrl: String, token: String): Boolean {
+        var saved = false
+        store.edit {
+            if (sameServer(it[HA_BASE_URL].orEmpty(), baseUrl)) {
+                it[HA_TOKEN] = SecretStore.encrypt(token)
+                saved = true
+            }
+        }
+        return saved
+    }
+
+    val haTokenSaved: Flow<Boolean> = store.data.map { HA_TOKEN in it }.distinctUntilChanged()
+
     suspend fun haToken(): String? {
         val enc = store.data.first()[HA_TOKEN] ?: return null
         return runCatching { SecretStore.decrypt(enc) }.getOrNull()
@@ -428,6 +452,9 @@ class SettingsRepository(context: Context) {
             autoUpdate = this[AUTO_UPDATE] ?: d.autoUpdate,
             gamesPage = this[GAMES_PAGE] ?: d.gamesPage,
             wheelPage = this[WHEEL_PAGE] ?: d.wheelPage,
+            homePage = this[HOME_PAGE] ?: d.homePage,
+            homeEntities = this[HOME_ENTITIES] ?: d.homeEntities,
+            kumaUrl = this[KUMA_URL] ?: d.kumaUrl,
             alarmPhoneBluetooth = this[ALARM_PHONE_BLUETOOTH] ?: d.alarmPhoneBluetooth,
             alarmPhoneCheckSeconds = this[ALARM_PHONE_CHECK]?.coerceIn(L.PHONE_CHECK_SECONDS) ?: d.alarmPhoneCheckSeconds,
             clock24h = this[CLOCK_24H] ?: d.clock24h,
@@ -443,9 +470,6 @@ class SettingsRepository(context: Context) {
             animationsEnabled = this[ANIMATIONS] ?: d.animationsEnabled,
             themeMode = enumOr(this[THEME], d.themeMode),
             nightStyle = enumOr(this[NIGHT_STYLE], d.nightStyle),
-            webEnabled = this[WEB_ENABLED] ?: d.webEnabled,
-            webPort = this[WEB_PORT]?.takeIf { it in L.WEB_PORT } ?: d.webPort,
-            webToken = this[WEB_TOKEN] ?: d.webToken,
             defaultPanel = enumOr(this[DEFAULT_PANEL], d.defaultPanel),
             autoReturnMinutes = this[AUTO_RETURN]?.coerceIn(L.AUTO_RETURN_MINUTES) ?: d.autoReturnMinutes,
             nightDimStartHour = this[NIGHT_START]?.coerceIn(L.HOURS) ?: d.nightDimStartHour,
@@ -514,6 +538,9 @@ class SettingsRepository(context: Context) {
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
         val GAMES_PAGE = booleanPreferencesKey("games_page")
         val WHEEL_PAGE = booleanPreferencesKey("wheel_page")
+        val HOME_PAGE = booleanPreferencesKey("home_page")
+        val HOME_ENTITIES = stringPreferencesKey("home_entities")
+        val KUMA_URL = stringPreferencesKey("kuma_url")
         val ALARM_WEEKEND = booleanPreferencesKey("alarm_weekend_separate")
         val ALARM_WEEKEND_FROM = intPreferencesKey("alarm_weekend_from_hour")
         val ALARM_WEEKEND_TO = intPreferencesKey("alarm_weekend_to_hour")
@@ -532,9 +559,6 @@ class SettingsRepository(context: Context) {
         val ANIMATIONS = booleanPreferencesKey("animations_enabled")
         val THEME = stringPreferencesKey("theme_mode")
         val NIGHT_STYLE = stringPreferencesKey("night_style")
-        val WEB_ENABLED = booleanPreferencesKey("web_enabled")
-        val WEB_PORT = intPreferencesKey("web_port")
-        val WEB_TOKEN = stringPreferencesKey("web_token")
         val DEFAULT_PANEL = stringPreferencesKey("default_panel")
         val AUTO_RETURN = intPreferencesKey("auto_return_minutes")
         val NIGHT_START = intPreferencesKey("night_start")

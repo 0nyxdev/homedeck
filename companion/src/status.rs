@@ -32,6 +32,7 @@ pub fn follow(ui: &AppWindow, menu: &TrayMenu, handle: TrayIcon, shared: &server
             ui.set_st_level(s.level.clone().into());
             ui.set_st_alarms(s.alarms.clone().into());
             ui.set_st_mute(s.mute.clone().into());
+            ui.set_st_ha(s.ha.clone().into());
             // A mute asked for here shows straight away; the Show confirms within a few seconds.
             ui.set_st_muted(asked.unwrap_or(s.muted));
             let screen = match s.brightness {

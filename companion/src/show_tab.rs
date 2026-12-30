@@ -1,6 +1,6 @@
 //! The Echo Show's pages: its settings as forms, edited here and collected by the Show.
 
-use crate::{hex_color, server, settings_layout, show_settings, AppMatch, AppWindow, FieldRow, GroupRow, PageRow};
+use crate::{hex_color, server, settings_layout, show_settings, AppMatch, AppWindow, FieldRow, GroupRow, HaDeviceRow, PageRow};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -138,6 +138,7 @@ impl Form {
                     hint: g.hint.into(),
                     visible: any,
                     sounds: g.title == settings_layout::SOUNDS,
+                    ha: g.title == settings_layout::HOME_ASSISTANT,
                     fields: ModelRc::default(),
                 };
                 (group, rows)
@@ -274,6 +275,41 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
     let (f, store) = (form.clone(), shared.settings.clone());
     ui.on_test_alarm(move |kind| store.lock().unwrap().start_test(&kind, &f.borrow().unsaved()));
 
+    let (weak, store) = (ui.as_weak(), shared.settings.clone());
+    ui.on_ha_sign_in(move || {
+        // The Show signs in at the address it has, so one still being edited here has to be applied first.
+        let base = store.lock().unwrap().fields.iter().find(|f| f.key == "haBaseUrl").map(|f| f.value.clone()).unwrap_or_default();
+        let said = match crate::ha_sign_in::start(&base, store.clone()) {
+            Ok(()) => "Sign in to Home Assistant in your browser.".into(),
+            Err(e) => e,
+        };
+        if let Some(ui) = weak.upgrade() {
+            ui.set_toast(said.into());
+        }
+    });
+
+    let (f, e) = (form.clone(), edit.clone());
+    ui.on_ha_device_toggle(move |id| {
+        let edit = {
+            let form = f.borrow();
+            form.fields.iter().position(|field| field.key == "homeEntities").and_then(|i| {
+                let mut ids = device_ids(&form.value(i).unwrap_or_default());
+                let id = id.to_string();
+                if let Some(at) = ids.iter().position(|other| other == &id) {
+                    ids.remove(at);
+                } else if ids.len() < HOME_TILE_LIMIT {
+                    ids.push(id);
+                }
+                Some((i, ids.join(", ")))
+            })
+        };
+        if let Some((i, value)) = edit {
+            e(i, value);
+        }
+    });
+    let store = shared.settings.clone();
+    ui.on_ha_load_devices(move || store.lock().unwrap().ask_ha_devices());
+
     let (weak, f, u, store) = (ui.as_weak(), form.clone(), update.clone(), shared.settings.clone());
     ui.on_apply_show_settings(move || {
         let Some(ui) = weak.upgrade() else { return };
@@ -298,6 +334,7 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
     // Redraws when the Show reports something new, unless that would throw away edits in progress.
     let (weak, store) = (ui.as_weak(), shared.settings.clone());
     let (mut seen, mut announced) = (0, false);
+    let mut last_picker = None;
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
         let Some(ui) = weak.upgrade() else { return };
@@ -316,6 +353,17 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         if revision != seen && form.borrow().drafts.is_empty() && !waiting {
             seen = revision;
             redraw();
+        }
+        if ui.get_ha_picker_open() {
+            let selected = device_ids(&form.borrow().value_of("homeEntities").unwrap_or_default());
+            let query = ui.get_ha_device_query().trim().to_lowercase();
+            let mut store = store.lock().unwrap();
+            store.expire_ha_request();
+            let basis = (store.ha_revision, selected, query);
+            if last_picker.as_ref() != Some(&basis) {
+                draw_device_picker(&ui, store.ha_devices.as_ref(), &basis.1, &basis.2);
+                last_picker = Some(basis);
+            }
         }
         // A save is announced once and then gets out of the way.
         if waiting || outcome.is_none() {
@@ -336,6 +384,45 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         ui.set_show_settings_status(status.into());
     });
     std::mem::forget(timer); // lives for the whole run
+}
+
+// The Show accepts up to 24 tiles, across multiple pages.
+const HOME_TILE_LIMIT: usize = 24;
+const DEVICE_RESULTS: usize = 12;
+
+fn device_ids(value: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for id in value.split(|c: char| c == ',' || c.is_ascii_whitespace()).filter(|s| !s.is_empty()) {
+        let id = id.to_owned();
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+fn draw_device_picker(ui: &AppWindow, catalog: Option<&Result<Vec<show_settings::HomeEntity>, String>>, selected: &[String], query: &str) {
+    let devices = catalog.and_then(|result| result.as_ref().ok()).map(Vec::as_slice).unwrap_or_default();
+    let row = |id: &str, name: &str, selected| HaDeviceRow { id: id.into(), name: name.into(), selected };
+    ui.set_ha_selected_devices(ModelRc::new(VecModel::from(selected.iter().map(|id| {
+        let name = devices.iter().find(|device| &device.id == id).map_or(id.as_str(), |device| device.name.as_str());
+        row(id, name, true)
+    }).collect::<Vec<_>>())));
+    let mut matches = devices.iter().filter(|device| {
+        !selected.contains(&device.id) && (device.name.to_lowercase().contains(query) || device.id.contains(query))
+    });
+    let available: Vec<_> = matches.by_ref().take(DEVICE_RESULTS).map(|device| row(&device.id, &device.name, false)).collect();
+    let message = match catalog {
+        None => "Loading devices from the Echo Show…",
+        Some(Err(error)) => error,
+        Some(Ok(devices)) if devices.is_empty() => "Home Assistant returned no supported devices.",
+        Some(Ok(_)) if available.is_empty() => "No other devices match.",
+        Some(Ok(_)) if matches.next().is_some() => "Showing the first 12 matches. Search by name or entity ID to find more.",
+        Some(Ok(_)) => "",
+    };
+    ui.set_ha_devices_message(message.into());
+    ui.set_ha_available_devices(ModelRc::new(VecModel::from(available)));
+    ui.set_ha_can_add_device(selected.len() < HOME_TILE_LIMIT);
 }
 
 #[cfg(test)]
@@ -392,13 +479,12 @@ mod tests {
     fn settings_that_do_nothing_are_hidden_until_they_do() {
         let mut f = form();
         let shown = |f: &Form, key: &str| f.groups().iter().flat_map(|(_, rows)| rows).any(|r| r.visible && f.fields[r.index as usize].key == key);
-        assert!(shown(&f, "alarmHigh") && !shown(&f, "webPort"));
+        assert!(shown(&f, "alarmHigh") && shown(&f, "homeEntities"));
         f.edit(at(&f, "alarmEnabled"), "false".into());
-        f.edit(at(&f, "webEnabled"), "true".into());
-        assert!(!shown(&f, "alarmHigh") && shown(&f, "webPort"));
+        f.edit(at(&f, "homePage"), "false".into());
+        assert!(!shown(&f, "alarmHigh") && !shown(&f, "homeEntities"));
         // An edited one stays in sight, or a bad value could block saving from nowhere.
-        f.edit(at(&f, "webPort"), "x".into());
-        f.edit(at(&f, "webEnabled"), "false".into());
-        assert!(shown(&f, "webPort"));
+        f.edit(at(&f, "homeEntities"), "x".into());
+        assert!(shown(&f, "homeEntities"));
     }
 }

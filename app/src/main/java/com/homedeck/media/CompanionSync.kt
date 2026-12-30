@@ -7,6 +7,7 @@ import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.alarmSoundFiles
 import com.homedeck.alarm.pairedDevices
+import com.homedeck.home.HomeAssistantException
 import com.homedeck.mutedUntilText
 import com.homedeck.settings.Settings
 import com.homedeck.settings.alarmsQuietUntil
@@ -15,9 +16,10 @@ import com.homedeck.settings.remoteFields
 import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.trendArrow
 import com.homedeck.ui.unitLabel
-import com.homedeck.web.localIpv4
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -45,6 +47,8 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
             val client = PcClient(pairing ?: return@collectLatest)
             var applied = 0L
             var error: String? = null
+            var entityRequest: Long? = null
+            var entityLookup: Deferred<HaEntities>? = null
             var failures = 0
             var searchGap = PC_SEARCH_MIN_MS
             var nextSearch = 0L
@@ -54,7 +58,8 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 var unreachable = false
                 val reply = try {
                     val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings), alarmSoundFiles(this@syncCompanionSettings))
-                    client.syncSettings(SettingsReport(fields, applied, error, showStatus()))
+                    val entities = entityLookup?.takeIf { it.isCompleted }?.await()
+                    client.syncSettings(SettingsReport(fields, applied, error, showStatus(), entities))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -83,6 +88,14 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                     if (name == "STOP") AlarmController.stopTest()
                     else AlarmType.entries.firstOrNull { it.name == name }?.let { AlarmController.test(it, reply.testVolume, sound = reply.testSound) }
                 }
+                if (reply != null && reply.haEntities != entityRequest) {
+                    entityRequest = reply.haEntities
+                    entityLookup?.cancel()
+                    entityLookup = reply.haEntities?.let { request ->
+                        CoroutineScope(currentCoroutineContext()).async { fetchHomeEntities(request) }
+                    }
+                }
+                reply?.haSignIn?.let { signInToHa(it) }
                 if (reply != null && reply.id != 0L && reply.id != applied) {
                     val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
                     result.getOrNull()?.let { settingsRepo.saveFromOutside(it) }
@@ -94,6 +107,17 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
             }
         }
     }
+}
+
+private suspend fun HomeDeckApp.fetchHomeEntities(request: Long): HaEntities {
+    val (base, token) = haConfig()
+        ?: return HaEntities(request, error = "Sign in to Home Assistant on this Echo Show first.")
+    return ha.entities(base, token).fold(
+        onSuccess = { HaEntities(request, devices = it) },
+        onFailure = {
+            HaEntities(request, error = (it as? HomeAssistantException)?.message ?: "Could not read Home Assistant devices.")
+        },
+    )
 }
 
 /** What the Show is doing, for the companion's status card and tray icon. */
@@ -122,6 +146,7 @@ private suspend fun HomeDeckApp.showStatus(): ShowStatus {
         alarms = alarms,
         brightness = if (screenBrightness < 0) -1 else (screenBrightness * 100).roundToInt(),
         lux = roomLux.value,
+        ha = haSignInStatus.first(),
     )
 }
 

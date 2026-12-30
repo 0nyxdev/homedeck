@@ -8,6 +8,7 @@ mod audio;
 mod buttons;
 mod dial;
 mod games;
+mod ha_sign_in;
 mod http;
 mod keys;
 mod media;

@@ -1,6 +1,7 @@
 package com.homedeck.media
 
 import com.homedeck.settings.RemoteField
+import com.homedeck.home.HomeEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -97,7 +98,13 @@ internal data class ShowStatus(
     /** Screen brightness 0-100, or -1 when unknown. */
     val brightness: Int = -1,
     val lux: Float? = null,
+    /** How signing in to Home Assistant stands, e.g. "Signed in". */
+    val ha: String = "",
 )
+
+/** Home Assistant's one-time code from its sign-in page, and the address that page was opened for. */
+@Serializable
+internal data class HaCode(val code: String, val clientId: String, val baseUrl: String = "")
 
 /** What the Show posts to the companion: its editable settings, and how the last edits went. */
 @Serializable
@@ -106,7 +113,12 @@ internal data class SettingsReport(
     val applied: Long = 0,
     val error: String? = null,
     val status: ShowStatus? = null,
+    /** What the Home page can show, once after the companion asks. */
+    val haEntities: HaEntities? = null,
 )
+
+@Serializable
+internal data class HaEntities(val request: Long, val devices: List<HomeEntity> = emptyList(), val error: String? = null)
 
 /** Edits waiting in the companion; id 0 means none. */
 @Serializable
@@ -122,6 +134,10 @@ internal data class SettingsEdits(
     val testSound: String? = null,
     /** Play the PC's sound here; see [PcAudio]. */
     val audio: Boolean = false,
+    /** Someone signed in to Home Assistant on the PC, for this Show. */
+    val haSignIn: HaCode? = null,
+    /** The companion wants to list what the Home page can show. */
+    val haEntities: Long? = null,
 )
 
 @Serializable
