@@ -61,14 +61,15 @@
 {"key": "alarmSnoozeMinutes", "section": "Alarms", "label": "Snooze", "value": "15", "type": "number", "unit": "min", "min": 1, "max": 120},
 {"key": "defaultPanel", "section": "Screens", "label": "Start on", "value": "CLOCK", "type": "choice", "options": [{"value": "CLOCK", "label": "Clock"}, {"value": "GLUCOSE", "label": "Glucose"}]},
 {"key": "autoReturnMinutes", "section": "Screens", "label": "Return to start after (0 = off)", "value": "5", "type": "number", "unit": "min", "min": 0, "max": 60},
-{"key": "webEnabled", "section": "Connections", "label": "Web dashboard", "value": "false", "type": "bool"},
-{"key": "webPort", "section": "Connections", "label": "Web dashboard port", "value": "8080", "type": "number", "unit": "", "min": 1024, "max": 65535},
-{"key": "haBaseUrl", "section": "Connections", "label": "Home Assistant URL (a new one needs its token entered on the Show)", "value": "https://ha.example:8123", "type": "text"},
+{"key": "haBaseUrl", "section": "Connections", "label": "Home Assistant URL (a new one needs signing in again)", "value": "https://ha.example:8123", "type": "text"},
 {"key": "haWeatherEntity", "section": "Connections", "label": "Weather on clock (e.g. weather.home, blank = off)", "value": "weather.home", "type": "text"},
 {"key": "clockMediaControls", "section": "Connections", "label": "PC media controls on clock", "value": "true", "type": "bool"},
 {"key": "remoteSupport", "section": "Connections", "label": "Remote support (Tailscale)", "value": "false", "type": "bool"},
 {"key": "volumeKeysPc", "section": "Connections", "label": "Volume buttons control the PC while its music shows", "value": "true", "type": "bool"},
 {"key": "autoUpdate", "section": "Connections", "label": "Update the Echo Show by itself (when no alarm is on and nobody is using it)", "value": "true", "type": "bool"},
 {"key": "gamesPage", "section": "Connections", "label": "Games page, left of the PC page", "value": "false", "type": "bool"},
-{"key": "wheelPage", "section": "Connections", "label": "Game wheel page, for picking a game with friends", "value": "false", "type": "bool"}
+{"key": "wheelPage", "section": "Connections", "label": "Game wheel page, for picking a game with friends", "value": "false", "type": "bool"},
+{"key": "homePage", "section": "Connections", "label": "Home page, right of the clock, with Home Assistant and Uptime Kuma", "value": "true", "type": "bool"},
+{"key": "homeEntities", "section": "Connections", "label": "Home Assistant entities to show (e.g. light.desk, climate.home)", "value": "climate.home, light.desk", "type": "text"},
+{"key": "kumaUrl", "section": "Connections", "label": "Uptime Kuma status page (e.g. http://host:3001/status/main, blank = off)", "value": "", "type": "text"}
 ]}

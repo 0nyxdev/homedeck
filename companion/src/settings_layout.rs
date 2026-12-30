@@ -56,15 +56,21 @@ pub const PAGES: &[Page] = &[
     Page { name: "Pages", glyph: "\u{E7C3}", about: "The start page, and moving between pages", groups: &[
         group("Navigation", "", &["defaultPanel", "autoReturnMinutes", "showPageIndicators"]),
         group("Extra pages", "", &["gamesPage", "wheelPage"]),
+        group("Home page", "Right of the clock. Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
+            &["homePage", "homeEntities", "kumaUrl"]),
     ] },
-    Page { name: "Connections", glyph: "\u{E71B}", about: "This PC, Home Assistant, the web dashboard and updates", groups: &[
+    Page { name: CONNECTIONS, glyph: "\u{E71B}", about: "This PC, Home Assistant and updates", groups: &[
         group("This PC", "", &["volumeKeysPc"]),
-        group("Home Assistant", "", &["haBaseUrl"]),
-        group("Web dashboard", "For a browser on your home network. Its address and access code are on the Echo Show, under Connections.", &["webEnabled", "webPort"]),
+        group(HOME_ASSISTANT, "", &["haBaseUrl"]),
         group("Updates", "", &["autoUpdate"]),
         group("Remote support", "", &["remoteSupport"]),
     ] },
 ];
+
+pub const CONNECTIONS: &str = "Connections";
+
+/// The group the window adds signing in to.
+pub const HOME_ASSISTANT: &str = "Home Assistant";
 
 /// The group the window adds its sound tests to.
 pub const SOUNDS: &str = "Alarm sounds";
@@ -122,7 +128,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
         "alarmWeekendFromHour" | "alarmWeekendToHour" if off("alarmWeekendSeparate") => Some("alarmWeekendSeparate"),
         "alarmPhoneCheckSeconds" if value("alarmPhoneBluetooth").is_some_and(|v| v.is_empty()) => Some("alarmPhoneBluetooth"),
         "alarmHigh" | "alarmNoData" if off("alarmEnabled") => Some("alarmEnabled"),
-        "webPort" if off("webEnabled") => Some("webEnabled"),
+        "homeEntities" | "kumaUrl" if off("homePage") => Some("homePage"),
         _ => None,
     }
 }
@@ -130,7 +136,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
     matches!(key, "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
-        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "webPort")
+        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "kumaUrl")
 }
 
 /// Words people look for that the label doesn't use.
@@ -153,7 +159,8 @@ fn also_called(key: &str) -> &'static str {
         "alarmPhoneBluetooth" => "bluetooth nearby away",
         "defaultPanel" => "home page default",
         "haBaseUrl" => "ha smart home token",
-        "webEnabled" | "webPort" => "browser access code address",
+        "homePage" | "homeEntities" => "ha smart home lights heating",
+        "kumaUrl" => "monitor services down",
         _ => "",
     }
 }
@@ -283,9 +290,9 @@ mod tests {
             let values: BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
             move |k: &str| values.get(k).cloned()
         };
-        assert_eq!(idle_because("webPort", with(&[("webEnabled", "false")])), Some("webEnabled"));
-        assert_eq!(idle_because("webPort", with(&[("webEnabled", "true")])), None);
-        assert_eq!(idle_because("webPort", with(&[])), None, "an older Show may not report it");
+        assert_eq!(idle_because("kumaUrl", with(&[("homePage", "false")])), Some("homePage"));
+        assert_eq!(idle_because("kumaUrl", with(&[("homePage", "true")])), None);
+        assert_eq!(idle_because("kumaUrl", with(&[])), None, "an older Show may not report it");
         // The light levels matter to any of the three.
         let light = |a, b, c| idle_because("darkLux", with(&[("ambientDim", a), ("darkScreenOff", b), ("litRoomOverridesNight", c)]));
         assert_eq!((light("false", "false", "false"), light("false", "true", "false"), light("false", "false", "true")), (Some("ambientDim"), None, None));
@@ -314,7 +321,7 @@ mod tests {
         assert_eq!(found("aurora"), ["clockBackdrop"], "a choice's name finds the setting");
         assert_eq!(found("22"), Vec::<String>::new(), "hours in a list are not");
         assert_eq!(found("  "), Vec::<String>::new());
-        assert_eq!(found("connections").len(), 6, "a page's name finds the page");
+        assert_eq!(found("connections").len(), 4, "a page's name finds the page");
         assert_eq!(search_app("startup"), [(APP, "Start with Windows"), (APP, "Start in tray")]);
         assert_eq!(search_app("music card"), [(BUTTONS, "Music card")]);
     }

@@ -196,6 +196,11 @@ export struct FieldRow {
 }
 
 // A titled group of settings on one of the Show's pages.
+export struct HaDeviceRow {
+    id: string,
+    name: string,
+}
+
 export struct GroupRow {
     page: int,
     title: string,
@@ -203,6 +208,8 @@ export struct GroupRow {
     visible: bool,
     // The alarm sounds, which can be tested.
     sounds: bool,
+    // Home Assistant, which can be signed in to.
+    ha: bool,
     fields: [FieldRow],
 }
 
@@ -470,6 +477,18 @@ export component AppWindow inherits Window {
     in property <string> st-screen;
     in property <bool> st-muted;
     callback toggle-mute();
+    // How signing in to Home Assistant stands; blank when the Show can't be signed in from here.
+    in property <string> st-ha;
+    callback ha-sign-in();
+    callback ha-load-devices();
+    callback ha-device-toggle(string);
+    in-out property <bool> ha-picker-open;
+    in property <int> ha-settings-page: -1;
+    in-out property <string> ha-device-query;
+    in property <[HaDeviceRow]> ha-selected-devices;
+    in property <[HaDeviceRow]> ha-available-devices;
+    in property <string> ha-devices-message;
+    in property <bool> ha-can-add-device;
     callback test-alarm(string);
     callback test-alarm-released();
     in property <bool> pairing;
@@ -1022,12 +1041,78 @@ export component AppWindow inherits Window {
                                                 alignment: center;
                                                 IconButton { glyph: "\u{E7A7}"; label: "Undo"; clicked => { root.field-reset(f.index); } }
                                             }
-                                            FieldControl {
+                                            if f.kind == "ha-devices": PillButton {
+                                                label: "Choose devices";
+                                                enabled: root.show-connected && root.ha-settings-page >= 0;
+                                                clicked => {
+                                                    root.go(0, root.ha-settings-page);
+                                                    root.ha-picker-open = true;
+                                                    root.ha-load-devices();
+                                                }
+                                            }
+                                            if f.kind != "ha-devices": FieldControl {
                                                 f: f;
                                                 edited(v) => { root.field-edited(f.index, v); }
                                                 chosen(c) => { root.field-chosen(f.index, c); }
                                                 step(up) => { root.field-step(f.index, up); }
                                                 day(d) => { root.field-day(f.index, d); }
+                                            }
+                                        }
+                                    }
+                                    if g.ha && root.st-ha != "" && !root.searching: SettingRow {
+                                        divider: true;
+                                        title: "Account";
+                                        description: root.st-ha + ". Opens Home Assistant in your browser; the Echo Show keeps the token.";
+                                        PillButton {
+                                            label: root.st-ha == "Signed in" ? "Sign in again" : "Sign in";
+                                            enabled: root.show-connected;
+                                            clicked => { root.ha-sign-in(); }
+                                        }
+                                    }
+                                    if g.ha && root.st-ha != "" && !root.searching: VerticalLayout {
+                                        SettingRow {
+                                            divider: true;
+                                            title: "Home panel devices";
+                                            description: "Choose which tiles appear on this Echo Show. Use Apply to save.";
+                                            PillButton {
+                                                label: root.ha-picker-open ? "Close picker" : "Choose devices";
+                                                enabled: root.ha-picker-open || root.show-connected;
+                                                clicked => {
+                                                    root.ha-picker-open = !root.ha-picker-open;
+                                                    if root.ha-picker-open { root.ha-load-devices(); }
+                                                }
+                                            }
+                                        }
+                                        if root.ha-picker-open: VerticalLayout {
+                                            for device in root.ha-selected-devices: SettingRow {
+                                                indent: true;
+                                                title: device.name;
+                                                PillButton { label: "Remove"; clicked => { root.ha-device-toggle(device.id); } }
+                                            }
+                                            SettingRow {
+                                                indent: true;
+                                                title: "Find devices";
+                                                description: root.ha-can-add-device ? root.ha-devices-message : "This panel shows up to 24 devices.";
+                                                LineEdit {
+                                                    width: 124px;
+                                                    placeholder-text: "Device name";
+                                                    accessible-label: "Find Home Assistant devices";
+                                                    text <=> root.ha-device-query;
+                                                }
+                                                PillButton {
+                                                    label: "Refresh";
+                                                    enabled: root.show-connected;
+                                                    clicked => { root.ha-load-devices(); }
+                                                }
+                                            }
+                                            for device in root.ha-available-devices: SettingRow {
+                                                indent: true;
+                                                title: device.name;
+                                                PillButton {
+                                                    label: "Add";
+                                                    enabled: root.ha-can-add-device;
+                                                    clicked => { root.ha-device-toggle(device.id); }
+                                                }
                                             }
                                         }
                                     }

@@ -84,6 +84,7 @@ import com.homedeck.device.nextDark
 import com.homedeck.device.roomScale
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
+import com.homedeck.home.HomePage
 import com.homedeck.media.ClockPcMedia
 import com.homedeck.media.PcMediaAction
 import com.homedeck.media.GamesPage
@@ -124,10 +125,14 @@ private const val PAGE_QUICK = 3
 private const val PAGE_GAMES = 4
 /** Only with the game wheel turned on. The furthest left. */
 private const val PAGE_WHEEL = 5
+/** Only with the Home page turned on. Between the clock (or glucose) and the quick page. */
+private const val PAGE_HOME = 6
 
 /** Page numbers in the order they are swiped through. */
-private fun pagesShown(wheel: Boolean, games: Boolean, glucose: Boolean) =
-    listOfNotNull(PAGE_WHEEL.takeIf { wheel }, PAGE_GAMES.takeIf { games }, PAGE_PC, PAGE_CLOCK, PAGE_GLUCOSE.takeIf { glucose }, PAGE_QUICK)
+private fun pagesShown(s: Settings) = listOfNotNull(
+    PAGE_WHEEL.takeIf { s.wheelPage }, PAGE_GAMES.takeIf { s.gamesPage }, PAGE_PC, PAGE_CLOCK,
+    PAGE_GLUCOSE.takeIf { s.glucoseEnabled }, PAGE_HOME.takeIf { s.homePage }, PAGE_QUICK,
+)
 
 /** Easter egg: seven quick taps on the clock, or the page dots last, first, last, first. */
 private const val CLOCK_TAP = -1
@@ -475,9 +480,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
-    val pages by rememberUpdatedState(remember(settings.wheelPage, settings.gamesPage, settings.glucoseEnabled) {
-        pagesShown(settings.wheelPage, settings.gamesPage, settings.glucoseEnabled)
-    })
+    val pages by rememberUpdatedState(remember(settings.wheelPage, settings.gamesPage, settings.glucoseEnabled, settings.homePage) { pagesShown(settings) })
     val pagerState = rememberPagerState(
         initialPage = pages.indexOf(listOf(lastPage, pageOf(settings.defaultPanel), PAGE_CLOCK).first { it in pages }),
         pageCount = { pages.size },
@@ -571,6 +574,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         silent = { app.muteButton.value },
                         onTurning = { wheelTurning = it },
                     )
+                    PAGE_HOME -> HomePage(app, settings, onPage = { !covered && !settingsShown && currentPage() == PAGE_HOME })
                     PAGE_GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == PAGE_GAMES })
                     PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == PAGE_PC })
                     PAGE_CLOCK -> {
@@ -667,6 +671,7 @@ private fun Pongus(onClose: () -> Unit) {
 internal fun pageTag(page: Int): String = when (page) {
     PAGE_WHEEL -> "panel-wheel"
     PAGE_GAMES -> "panel-games"
+    PAGE_HOME -> "panel-home"
     PAGE_PC -> "panel-pc"
     PAGE_CLOCK -> "panel-clock"
     PAGE_GLUCOSE -> "panel-glucose"

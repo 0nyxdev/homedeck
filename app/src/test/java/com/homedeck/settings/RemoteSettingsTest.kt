@@ -57,7 +57,7 @@ class RemoteSettingsTest {
 
     @Test
     fun numbersCarryTheLimitsTheyAreCheckedAgainst() {
-        val on = base.copy(webEnabled = true, webToken = "x", alarmPhoneBluetooth = "")
+        val on = base.copy(alarmPhoneBluetooth = "")
         val numbers = remoteFields(on, emptyMap()).filter { it.type == "number" }
         fun ok(key: String, value: Int) = applyRemoteEdits(on, mapOf(key to value.toString())).isSuccess
         for (f in numbers) {
@@ -65,7 +65,7 @@ class RemoteSettingsTest {
             // The two light levels also limit each other.
             if (f.key != "darkLux" && f.key != "fullLux") assertTrue(f.key, ok(f.key, f.min) && ok(f.key, f.max!!))
         }
-        assertEquals(18, numbers.size)
+        assertEquals(17, numbers.size)
     }
 
     @Test
@@ -78,9 +78,8 @@ class RemoteSettingsTest {
 
     @Test
     fun secretsAreNeverExposed() {
-        val keys = remoteFields(base.copy(webToken = "secret-code"), emptyMap()).map { it.key }
+        val keys = remoteFields(base, emptyMap()).map { it.key }
         assertFalse(keys.any { it.contains("token", ignoreCase = true) || it.contains("password", ignoreCase = true) })
-        assertFalse(remoteFields(base.copy(webToken = "secret-code"), emptyMap()).any { it.value == "secret-code" })
     }
 
     @Test
@@ -98,8 +97,6 @@ class RemoteSettingsTest {
         val mgdl = apply("units" to "MG_DL", "lowMgDl" to "80").getOrThrow()
         assertEquals(80, mgdl.lowMgDl)
         assertEquals(72, apply("lowMgDl" to "4.0").getOrThrow().lowMgDl)
-        // Turning the dashboard on mints an access code, like the settings screen.
-        assertTrue(apply("webEnabled" to "true").getOrThrow().webToken.isNotEmpty())
 
         for (bad in listOf(
             "nope" to "1",

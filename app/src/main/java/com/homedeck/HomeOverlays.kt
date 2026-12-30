@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.homedeck.media.HaCode
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.diagnostics.DiagnosticsScreen
@@ -29,7 +30,6 @@ import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inQuietHours
 import com.homedeck.settings.sameServer
-import com.homedeck.settings.withHeadersFrom
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.quick.QuickPanel
@@ -47,7 +47,6 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val deckButtons by app.deckRepo.buttons.collectAsState(emptyList())
     var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize().background(p.background)) {
         if (diagnosticsOpen) {
@@ -60,6 +59,7 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
+            val haStatus by app.haSignInStatus.collectAsState("")
             SettingsScreen(
                 settings = settings,
                 onSave = { s -> app.scope.launch { app.settingsRepo.save(s) } },
@@ -70,6 +70,8 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                     }
                 },
                 onSaveHaToken = { token -> app.scope.launch { app.settingsRepo.setHaToken(token) } },
+                haStatus = haStatus,
+                onHaSignIn = { base, code -> app.signInToHa(HaCode(code, "${base.trimEnd('/')}/", base)) },
                 onClearCredentials = {
                     app.scope.launch {
                         app.settingsRepo.clearCredentials()
@@ -108,15 +110,11 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                 configuration = {
                     ConfigIOSection(
                         settings = settings,
-                        deckButtons = deckButtons,
-                        onImport = { c ->
-                            if (settings.haBaseUrl.isNotBlank() && !sameServer(c.settings.haBaseUrl, settings.haBaseUrl)) {
-                                Toast.makeText(context, "Imported. The Home Assistant address changed, so enter its token again.", Toast.LENGTH_LONG).show()
+                        onImport = { imported ->
+                            if (settings.haBaseUrl.isNotBlank() && !sameServer(imported.haBaseUrl, settings.haBaseUrl)) {
+                                Toast.makeText(context, "Imported. The Home Assistant address changed, so sign in to it again.", Toast.LENGTH_LONG).show()
                             }
-                            app.scope.launch {
-                                app.settingsRepo.saveFromOutside(c.settings)
-                                app.deckRepo.save(c.deckButtons.withHeadersFrom(app.deckRepo.buttons.first()))
-                            }
+                            app.scope.launch { app.settingsRepo.saveFromOutside(imported) }
                         },
                         onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
                     )

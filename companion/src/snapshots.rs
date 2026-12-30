@@ -93,7 +93,11 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.invoke_discard_show_settings();
             ui.set_page(4);
         })),
-        ("show-connections", Box::new(|ui: &AppWindow| ui.set_page(6))),
+        ("show-pages", Box::new(|ui: &AppWindow| ui.set_page(5))),
+        ("show-connections", Box::new(|ui: &AppWindow| {
+            ui.set_st_ha("Not signed in".into());
+            ui.set_page(6);
+        })),
         ("search", Box::new(|ui: &AppWindow| {
             ui.set_search("weekend".into());
             ui.invoke_search_changed("weekend".into());

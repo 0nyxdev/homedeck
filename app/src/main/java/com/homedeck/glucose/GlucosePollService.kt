@@ -55,6 +55,7 @@ class GlucosePollService : Service() {
             .setOngoing(true)
             .build()
         startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        up = true
         // ponytail: a stale wake from registration may skip one backoff; bounded to one extra try.
         network = NetworkMonitor(this) { wake.trySend(Unit) }.also { it.start() }
     }
@@ -67,6 +68,7 @@ class GlucosePollService : Service() {
     }
 
     override fun onDestroy() {
+        up = false
         network?.stop()
         scope.cancel()
         _health.value = PollHealth()
@@ -204,8 +206,15 @@ class GlucosePollService : Service() {
             }
         }
 
+        /** In the foreground, so stopping it is safe. */
+        @Volatile private var up = false
+
+        /**
+         * One still starting is left to stop itself, which it does with glucose off or no login: Android ends the whole
+         * app if a service is stopped between startForegroundService and startForeground, as after every update.
+         */
         fun stop(context: Context) {
-            context.stopService(Intent(context, GlucosePollService::class.java))
+            if (up) context.stopService(Intent(context, GlucosePollService::class.java))
         }
 
         internal fun backoffMs(failures: Int, jitter: Double = Random.nextDouble(0.8, 1.2)): Long {

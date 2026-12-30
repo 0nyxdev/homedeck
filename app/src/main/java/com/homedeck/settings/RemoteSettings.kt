@@ -4,7 +4,6 @@ import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.soundChoices
 import com.homedeck.alarm.soundLabel
-import com.homedeck.web.newAccessCode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -182,9 +181,7 @@ private val specs: List<Spec> = listOf(
             ?: throw IllegalArgumentException("Unknown start screen")) }),
     number("autoReturnMinutes", "Screens", "Return to start after (0 = off)", "min", SettingsLimits.AUTO_RETURN_MINUTES, { it.autoReturnMinutes }) { copy(autoReturnMinutes = it) },
 
-    bool("webEnabled", "Connections", "Web dashboard", { it.webEnabled }) { copy(webEnabled = it) },
-    number("webPort", "Connections", "Web dashboard port", "", SettingsLimits.WEB_PORT, { it.webPort }) { copy(webPort = it) },
-    Spec("haBaseUrl", "Connections", "Home Assistant URL (a new one needs its token entered on the Show)", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
+    Spec("haBaseUrl", "Connections", "Home Assistant URL (a new one needs signing in again)", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
     Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
         get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
     bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },
@@ -193,6 +190,11 @@ private val specs: List<Spec> = listOf(
     bool("autoUpdate", "Connections", "Update the Echo Show by itself (when no alarm is on and nobody is using it)", { it.autoUpdate }) { copy(autoUpdate = it) },
     bool("gamesPage", "Connections", "Games page, left of the PC page", { it.gamesPage }) { copy(gamesPage = it) },
     bool("wheelPage", "Connections", "Game wheel page, for picking a game with friends", { it.wheelPage }) { copy(wheelPage = it) },
+    bool("homePage", "Connections", "Home page, right of the clock, with Home Assistant and Uptime Kuma", { it.homePage }) { copy(homePage = it) },
+    Spec("homeEntities", "Connections", "Home Assistant entities to show (e.g. light.desk, climate.home)", "text",
+        get = { it.homeEntities }, set = { s, v -> s.copy(homeEntities = v.trim()) }),
+    Spec("kumaUrl", "Connections", "Uptime Kuma status page (e.g. http://host:3001/status/main, blank = off)", "text",
+        get = { it.kumaUrl }, set = { s, v -> s.copy(kumaUrl = v.trim()) }),
 )
 
 /**
@@ -222,6 +224,7 @@ private val exportKeys = setOf(
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
     "ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
+    "homePage", "homeEntities", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 )
 
@@ -260,7 +263,6 @@ internal fun applyRemoteEdits(current: Settings, edits: Map<String, String>): Re
     edits.keys.firstOrNull { key -> specs.none { it.key == key } }?.let { throw IllegalArgumentException("Unknown setting $it") }
     var s = current
     for (spec in specs) edits[spec.key]?.let { s = spec.set(s, it) }
-    if (s.webEnabled && s.webToken.isEmpty()) s = s.copy(webToken = newAccessCode())
     s.validationError()?.let { throw IllegalArgumentException(it) }
     s.glucoseSetupAfter(current)
 }

@@ -9,8 +9,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.homedeck.deck.DeckAction
-import com.homedeck.deck.DeckButton
 import com.homedeck.glucose.demo.DemoScenario
 import com.homedeck.glucose.demo.disableDemo
 import com.homedeck.glucose.demo.enableDemo
@@ -59,17 +57,15 @@ class MediaTourTest {
             onboarding()
             homeTour()
             alarmTour()
-            leaveWebDashboardRunning()
         } finally {
             scenario.close()
         }
     }
 
-    // Clean slate: settings, credentials, deck, glucose history and alarm state.
+    // Clean slate: settings, credentials, glucose history and alarm state.
     private fun resetState() = runBlocking {
         val _ = runCatching { disableDemo(target) }
         app.glucose.deleteAll()
-        app.deckRepo.save(emptyList())
         app.settingsRepo.clearCredentials()
         app.settingsRepo.save(Settings())
         target.getSharedPreferences("alarm_state", 0).edit().clear().commit()
@@ -123,10 +119,7 @@ class MediaTourTest {
 
         swipeLeft()
         SystemClock.sleep(500)
-        shot("deck-empty", 500)
-        runBlocking { app.deckRepo.save(sampleButtons()) }
-        SystemClock.sleep(800)
-        shot("deck-buttons", 800)
+        shot("quick", 500)
 
         swipeRight()
         swipeRight()
@@ -150,14 +143,6 @@ class MediaTourTest {
         }
         SystemClock.sleep(1_800) // palette cross-fade
         shot("clock-night", 500)
-    }
-
-    /** Leaves demo data and the LAN dashboard on (fixed test code) so capture-media.sh can screenshot it from the PC. */
-    private fun leaveWebDashboardRunning() = runBlocking {
-        enableDemo(target, DemoScenario.NORMAL)
-        val current = app.settingsRepo.settings.first()
-        app.settingsRepo.save(current.copy(webEnabled = true, webPort = 8080, webToken = "HDTOURTEST"))
-        SystemClock.sleep(1_500)
     }
 
     private fun alarmTour() {
@@ -226,18 +211,6 @@ class MediaTourTest {
         inst.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x0 + 240f, y, 0))
         SystemClock.sleep(400)
     }
-
-    private fun sampleButtons(): List<DeckButton> = listOf(
-        DeckButton(id = "sample-bedroom-light", label = "Bedroom light", entityId = "light.bedroom", service = "light.toggle", icon = "star"),
-        DeckButton(id = "sample-fan", label = "Fan", entityId = "fan.bedroom_fan", service = "fan.toggle", icon = "refresh"),
-        DeckButton(id = "sample-heater", label = "Heater", entityId = "switch.heater", service = "switch.toggle", icon = "favorite"),
-        DeckButton(id = "sample-good-night", label = "Good night scene", entityId = "scene.good_night", service = "scene.turn_on", icon = "home"),
-        DeckButton(
-            id = "sample-wake-pc", label = "Wake PC", entityId = "", service = "", icon = "notification",
-            action = DeckAction.WakeOnLan(mac = "00:11:22:33:44:55", name = "Desktop"),
-        ),
-        DeckButton(id = "sample-dnd", label = "Do not disturb", entityId = "input_boolean.do_not_disturb", service = "input_boolean.toggle", icon = "lock"),
-    )
 
     private fun shot(name: String, settleMs: Long = 600) {
         SystemClock.sleep(settleMs)
