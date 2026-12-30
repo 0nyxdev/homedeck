@@ -13,6 +13,7 @@
 //! GET  /v1/wheel                 -> the game wheel as this Show should draw it; asking means its page is open
 //! POST /v1/wheel/{start|spin|yes|no|finish|leave}  -> the same, after doing that; 409 when it can't be done now
 //! POST /v1/wheel/name            -> {name}: what the others see this player as
+//! POST /v1/wheel/games/{id}      -> adds an installed Steam game (204, 404 unknown, 409 already listed or full)
 //! GET  /v1/wheel/cover           -> a picture of the game it landed on (404 if none)
 //! POST /v1/wheel/launch          -> starts that game here, or opens its Steam page (204, 404 neither, 500 {error})
 //! GET  /v1/audio                 -> what the PC is playing, as endless PCM (404 while turned off)
@@ -267,12 +268,24 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[
 
 /// The game wheel, apart from starting a game: asked for several times a second, and nothing to do with Windows, so it
 /// never queues behind the media controls.
-fn wheel_route(wheel: &crate::wheel::Wheel, method: &Method, path: &str, body: &[u8]) -> Option<Reply> {
+fn wheel_route(wheel: &Arc<crate::wheel::Wheel>, method: &Method, path: &str, body: &[u8]) -> Option<Reply> {
     let done = match (method, path.strip_prefix("/v1/wheel")?) {
         (Method::Get, "") => true,
         (Method::Get, "/cover") => {
             let cover = wheel.picked().and_then(|s| games::wheel_cover(&s.name, s.steam));
             return Some(cover.map_or_else(|| Reply::empty(404), |body| Reply { status: 200, body, content_type: "image/jpeg".into() }));
+        }
+        (Method::Post, game) if game.starts_with("/games/") => {
+            let Some(game) = games::find(&game["/games/".len()..]).filter(|g| g.store == "Steam") else {
+                return Some(Reply::empty(404));
+            };
+            return Some(if wheel.add([game.name]) > 0 {
+                Reply::empty(204)
+            } else {
+                Reply { status: 409, ..Reply::json(&serde_json::json!({
+                    "error": "The game is already on the wheel or the wheel is full."
+                })) }
+            });
         }
         (Method::Post, "/start") => wheel.start(),
         (Method::Post, "/spin") => wheel.spin(),

@@ -187,6 +187,9 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
 
     suspend fun wheelCover(): ByteArray? = image(authorized(pairing.url.resolve("v1/wheel/cover")!!).get().build())
 
+    suspend fun addWheelGame(id: String) =
+        run("v1/wheel/games", id, "Couldn't add the game. Check that your PC is running the latest HomeDeck Companion.")
+
     /** Starts the game the wheel landed on, or opens its Steam page. */
     suspend fun wheelLaunch() = run("v1/wheel", "launch", "The PC could not open it.")
 

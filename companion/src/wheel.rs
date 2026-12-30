@@ -470,6 +470,7 @@ impl Wheel {
             let round = &i.saved.doc.round;
             match (round.players.is_empty(), round.outcome()) {
                 (true, _) => i.draw(BTreeSet::new()),
+                // Only rejected games sit out. A game voted in stays eligible for the next spin.
                 (_, Some(true)) => i.draw(round.out.clone()),
                 _ => false,
             }

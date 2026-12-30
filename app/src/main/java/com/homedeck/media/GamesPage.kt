@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +54,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.homedeck.ui.LocalPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
@@ -115,26 +119,67 @@ internal class GameLayout(width: Int, val gap: Int, private val count: Int) {
 @Composable
 internal fun GamesPage(code: String?, onPage: () -> Boolean) {
     val folder = File(LocalContext.current.cacheDir, "game-covers")
-    val state = remember(code) { code?.let(PcPairing::parse)?.let { GamesState(PcClient(it), folder) } }
-    GamesPage(state, onPage)
+    val client = remember(code) { code?.let(PcPairing::parse)?.let(::PcClient) }
+    val state = remember(client, folder) { client?.let { GamesState(it, folder) } }
+    GamesPage(state, addGame = client?.let { it::addWheelGame }, onPage = onPage)
 }
 
 @Composable
-internal fun GamesPage(state: GamesState?, onPage: () -> Boolean) {
+internal fun GamesPage(state: GamesState?, onPage: () -> Boolean) = GamesPage(state, null, onPage)
+
+@Composable
+private fun GamesPage(state: GamesState?, addGame: (suspend (String) -> Unit)?, onPage: () -> Boolean) {
+    val scope = rememberCoroutineScope()
+    var selected by remember(state) { mutableStateOf<PcGame?>(null) }
+    var result by remember(state) { mutableStateOf<String?>(null) }
+    var adding by remember(state) { mutableStateOf(false) }
+    selected?.let { game ->
+        AlertDialog(
+            onDismissRequest = { if (!adding) selected = null },
+            title = { Text("Add to Game Night Wheel?") },
+            text = { Text(game.name) },
+            confirmButton = {
+                TextButton(enabled = !adding, onClick = {
+                    adding = true
+                    scope.launch {
+                        try {
+                            addGame?.invoke(game.id)
+                            result = "Added to Game Night Wheel."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            result = if (e is PcRefused) e.message else "Couldn't reach HomeDeck Companion."
+                        } finally {
+                            adding = false
+                            selected = null
+                        }
+                    }
+                }) { Text(if (adding) "Adding…" else "Add") }
+            },
+            dismissButton = {
+                TextButton(enabled = !adding, onClick = { selected = null }) { Text("Cancel") }
+            },
+        )
+    }
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.background).padding(start = 32.dp, end = 32.dp, top = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
             Text("Games", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-            Message(state)
+            Message(state, result)
         }
-        if (state != null) GameGrid(state, onPage)
+        if (state != null) GameGrid(state, onPage, onLongPress = addGame?.let {
+            { game ->
+                result = null
+                selected = game
+            }
+        })
     }
 }
 
 /** On its own, so a changed message doesn't touch the grid. */
 @Composable
-private fun Message(state: GamesState?) = Text(
-    state?.message ?: "Pair a PC on the next page to see its games here.",
+private fun Message(state: GamesState?, result: String?) = Text(
+    state?.message?.takeIf { it.isNotEmpty() } ?: result ?: state?.message ?: "Pair a PC on the next page to see its games here.",
     color = LocalPalette.current.muted, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
 )
 
@@ -143,7 +188,7 @@ private fun Message(state: GamesState?) = Text(
  * Scrolling only moves the finished drawing.
  */
 @Composable
-private fun GameGrid(state: GamesState, onPage: () -> Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun GameGrid(state: GamesState, onPage: () -> Boolean, onLongPress: ((PcGame) -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val p = LocalPalette.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -153,6 +198,7 @@ private fun GameGrid(state: GamesState, onPage: () -> Boolean) = BoxWithConstrai
     val games = state.games
     val layout = remember(games.size, constraints.maxWidth, gap) { GameLayout(constraints.maxWidth, gap, games.size) }
     val current by rememberUpdatedState(layout)
+    val longPress by rememberUpdatedState(onLongPress)
     // Changes only when a row comes in or leaves, and only then is anything drawn again.
     val rows by remember(layout, viewHeight) { derivedStateOf(structuralEqualityPolicy()) { layout.visible(scroll.value, viewHeight) } }
     var pressed by remember { mutableIntStateOf(-1) }
@@ -167,7 +213,7 @@ private fun GameGrid(state: GamesState, onPage: () -> Boolean) = BoxWithConstrai
 
     Box(
         Modifier.fillMaxSize().testTag("games-grid").clipToBounds()
-            .pointerInput(state) {
+            .pointerInput(state, onLongPress != null) {
                 fun under(at: Offset) = current.at(at.x, at.y + scroll.value)
                 detectTapGestures(
                     onPress = { at ->
@@ -176,6 +222,9 @@ private fun GameGrid(state: GamesState, onPage: () -> Boolean) = BoxWithConstrai
                             tryAwaitRelease()
                             pressed = -1
                         }
+                    },
+                    onLongPress = if (onLongPress == null) null else { at ->
+                        under(at)?.let(state.games::getOrNull)?.takeIf { it.store == "Steam" }?.let { longPress?.invoke(it) }
                     },
                     onTap = { at -> under(at)?.let(state.games::getOrNull)?.let { scope.launch { state.launch(it) } } },
                 )
@@ -189,7 +238,7 @@ private fun GameGrid(state: GamesState, onPage: () -> Boolean) = BoxWithConstrai
                 kept.draw(this, rows, layout, { state.tile(games[it]) }, pressed, p.text)
             },
         )
-        Labels(games, layout, { scroll.isScrollInProgress }, { rows }) { scope.launch { state.launch(it) } }
+        Labels(games, layout, { scroll.isScrollInProgress }, { rows }, onLongPress) { scope.launch { state.launch(it) } }
     }
 }
 
@@ -264,7 +313,7 @@ private fun Load(state: GamesState, tile: IntSize, onPage: () -> Boolean) {
 
 /** What a screen reader and the tests find: a named button over each tile on screen, put there once scrolling has stopped for a while. */
 @Composable
-private fun Labels(games: List<PcGame>, layout: GameLayout, scrolling: () -> Boolean, visible: () -> IntRange, onClick: (PcGame) -> Unit) {
+private fun Labels(games: List<PcGame>, layout: GameLayout, scrolling: () -> Boolean, visible: () -> IntRange, longPress: ((PcGame) -> Unit)?, onClick: (PcGame) -> Unit) {
     var shown by remember { mutableStateOf(IntRange.EMPTY) }
     LaunchedEffect(layout) {
         snapshotFlow { if (scrolling()) null else visible() }.collectLatest {
@@ -280,6 +329,9 @@ private fun Labels(games: List<PcGame>, layout: GameLayout, scrolling: () -> Boo
             Box(Modifier.offset { layout.place(i) }.then(size).semantics {
                 contentDescription = game.name
                 role = Role.Button
+                if (longPress != null && game.store == "Steam") {
+                    onLongClick("Add to Game Night Wheel") { longPress(game); true }
+                }
                 onClick("Start") { onClick(game); true }
             })
         }
