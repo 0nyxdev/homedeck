@@ -461,7 +461,7 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
             if (byCode) TextButton(onClick = { byCode = false }) { Text("Find the PC instead", fontSize = 15.sp) }
         }
         if (byCode) {
-            ManualPair(onFound = { byCode = false; asking = it })
+            ManualPair(ip, onFound = { byCode = false; asking = it })
             PcSettings(code, onSave)
             return@Column
         }
@@ -478,7 +478,7 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
             }
             else -> {
                 Text(if (found.isEmpty()) "No PC found" else "Choose your PC", color = p.text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
-                if (found.isEmpty()) Text("Make sure HomeDeck Companion is running on the PC and it's on this network.", color = p.muted, fontSize = 16.sp)
+                if (found.isEmpty()) Text("Make sure HomeDeck Companion is running on the PC and it's on this network. If it already has an Echo Show, select Pair an Echo Show in its tray menu.", color = p.muted, fontSize = 16.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     found.take(3).forEach { f ->
                         Button(onClick = { asking = f }, modifier = Modifier.heightIn(min = 48.dp)) { Text(f.name, fontSize = 16.sp) }
@@ -495,13 +495,13 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
 
 /** Typing the PC's address, for when it's on a range the search doesn't cover. The PC still has to Allow. */
 @Composable
-private fun ManualPair(onFound: (FoundPc) -> Unit) {
+private fun ManualPair(ip: String?, onFound: (FoundPc) -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    Text("Type the PC's address. HomeDeck Companion shows it under Other ways to pair.", color = p.muted, fontSize = 15.sp)
+    Text("On the PC, select Other ways to pair in HomeDeck Companion and type this Echo Show's address${ip?.let { ", $it" } ?: ""}. If the PC's firewall lets this Echo Show in, you can type the PC's address here instead.", color = p.muted, fontSize = 15.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = address,

@@ -34,12 +34,15 @@ private const val PC_SEARCH_MAX_MS = 15 * 60_000L
 
 /**
  * While a PC companion is paired, reports the editable settings to it every few seconds and applies
- * any edits made there. The Show calls out, so the PC never needs a route into the device's network.
+ * any edits made there.
  */
 internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
+    PcDoor.shared.open(scope)
     scope.launch {
         settingsRepo.pcPairing.distinctUntilChanged().collectLatest { code ->
-            val client = PcClient(code?.let(PcPairing::parse) ?: return@collectLatest)
+            val pairing = code?.let(PcPairing::parse)
+            PcDoor.shared.pairedWith(pairing?.token)
+            val client = PcClient(pairing ?: return@collectLatest)
             var applied = 0L
             var error: String? = null
             var failures = 0

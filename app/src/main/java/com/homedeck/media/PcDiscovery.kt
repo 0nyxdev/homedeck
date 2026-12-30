@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -24,12 +25,13 @@ import java.util.concurrent.TimeUnit
 internal data class FoundPc(val ip: String, val name: String, val fingerprint: String)
 
 /**
- * Finds companions without any typing: probes port 8765 across this device's /24 and the two usual home
- * ranges, then asks the chosen PC to pair. The PC's owner must select Allow, so nothing pairs unseen.
+ * Finds companions without any typing: waits for them to connect (see [PcDoor]) while probing port 8765 across this
+ * device's /24 and the two usual home ranges, then asks the chosen PC to pair. The PC's owner must select Allow, so nothing pairs unseen.
  * The certificate seen when found is pinned for pairing and from then on.
  */
 internal object PcDiscovery {
     private const val PORT = 8765
+    private const val CALLED_MS = 70_000L
 
     private val base = OkHttpClient.Builder()
         .followRedirects(false)
@@ -38,7 +40,7 @@ internal object PcDiscovery {
         .callTimeout(3, TimeUnit.SECONDS)
         .build()
 
-    private fun client(trust: PinningTrustManager) = base.newBuilder().pinnedTo(trust).build()
+    private fun client(trust: PinningTrustManager, host: String) = base.newBuilder().pinnedTo(trust).through(PcDoor.shared, from = host).build()
 
     private val ipv4 = Regex("""(\d{1,3}\.){3}\d{1,3}""")
 
@@ -58,7 +60,20 @@ internal object PcDiscovery {
      */
     private val probes = Dispatchers.IO.limitedParallelism(64)
 
-    fun find(own: String?, near: String? = null): Flow<FoundPc> = channelFlow {
+    fun find(own: String?): Flow<FoundPc> = channelFlow {
+        PcDoor.shared.welcomeAnyone()
+        launch {
+            // Most PCs can't be called, and call here instead: within a minute, as they look for Shows (dial.rs).
+            withTimeoutOrNull(CALLED_MS) {
+                val asked = mutableSetOf<String>()
+                PcDoor.shared.callers.collect { host -> if (asked.add(host)) launch(probes) { hello(host)?.let { send(it) } } }
+            }
+        }
+        launch { probe(own).collect { send(it) } }
+    }
+
+    /** Companions that can be called directly: older ones, and those let through Windows Firewall. */
+    private fun probe(own: String?, near: String? = null): Flow<FoundPc> = channelFlow {
         for (host in candidates(own, near)) launch(probes) { hello(host)?.let { send(it) } }
     }
 
@@ -76,13 +91,13 @@ internal object PcDiscovery {
     suspend fun relocate(code: String, own: String?): String? {
         val pairing = PcPairing.parse(code) ?: return null
         val old = pairing.url.host
-        val pc = find(own, near = old).firstOrNull { it.fingerprint == pairing.fingerprint && it.ip != old } ?: return null
+        val pc = probe(own, near = old).firstOrNull { it.fingerprint == pairing.fingerprint && it.ip != old } ?: return null
         return "https://${pc.ip}:$PORT/|${pairing.fingerprint}|${pairing.token}"
     }
 
     private fun hello(host: String): FoundPc? = runCatching {
         val trust = PinningTrustManager()
-        client(trust).newCall(Request.Builder().url("https://$host:$PORT/v1/hello").build()).execute().use { r ->
+        client(trust, host).newCall(Request.Builder().url("https://$host:$PORT/v1/hello").build()).execute().use { r ->
             val body = r.json() ?: return null
             if (body["app"]?.jsonPrimitive?.content != "homedeck-companion") return null
             FoundPc(host, body["name"]?.jsonPrimitive?.content?.take(40)?.ifBlank { null } ?: host, trust.seen ?: return null)
@@ -91,7 +106,8 @@ internal object PcDiscovery {
 
     /** Asks [pc] to pair and waits up to two minutes for Allow. Returns the pairing code to save. */
     suspend fun pair(pc: FoundPc, device: String): String = withContext(Dispatchers.IO) {
-        val http = client(PinningTrustManager(expect = pc.fingerprint))
+        PcDoor.shared.welcomeAnyone()
+        val http = client(PinningTrustManager(expect = pc.fingerprint), pc.ip)
         val url = "https://${pc.ip}:$PORT/v1/pair"
         val ask = Request.Builder().url(url)
             .post(Json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("device" to kotlinx.serialization.json.JsonPrimitive(device))))

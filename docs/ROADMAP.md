@@ -10,6 +10,7 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 
 - [x] Clock glance, mmol/L value and chart share configured alarm thresholds. The emulator checks the rendered green, red and amber states.
 - [x] Windows companion (Rust, Slint): media controls for any player on the clock and a dedicated screen. See [companion](../companion/README.md).
+- [x] Game wheel page: friends, each with their own PC and Echo Show, spin and vote for what to play. UNVERIFIED: companions in separate homes (tested on one network, and with iroh forced through its relay).
 
 - [x] Distinct missing-data and connection warnings, repeat reminders and a bounded persistent monitoring audit. See [alarm behavior](ALARM_BEHAVIOUR.md#monitoring-interruptions).
 

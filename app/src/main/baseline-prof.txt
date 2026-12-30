@@ -1,0 +1,3 @@
+# Compiled when installed, so animations are smooth the first time they run and not only the second.
+HSPLcom/homedeck/**->**(**)**
+Lcom/homedeck/**;

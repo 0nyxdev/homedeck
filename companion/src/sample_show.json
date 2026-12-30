@@ -69,5 +69,6 @@
 {"key": "remoteSupport", "section": "Connections", "label": "Remote support (Tailscale)", "value": "false", "type": "bool"},
 {"key": "volumeKeysPc", "section": "Connections", "label": "Volume buttons control the PC while its music shows", "value": "true", "type": "bool"},
 {"key": "autoUpdate", "section": "Connections", "label": "Update the Echo Show by itself (when no alarm is on and nobody is using it)", "value": "true", "type": "bool"},
-{"key": "gamesPage", "section": "Connections", "label": "Games page, left of the PC page", "value": "false", "type": "bool"}
+{"key": "gamesPage", "section": "Connections", "label": "Games page, left of the PC page", "value": "false", "type": "bool"},
+{"key": "wheelPage", "section": "Connections", "label": "Game wheel page, for picking a game with friends", "value": "false", "type": "bool"}
 ]}

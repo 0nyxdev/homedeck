@@ -599,6 +599,7 @@ internal fun SettingsScreen(
                                 ToggleRow("Media controls on clock", d.clockMediaControls) { d = d.copy(clockMediaControls = it) }
                                 ToggleRow("Volume buttons control the PC", d.volumeKeysPc) { d = d.copy(volumeKeysPc = it) }
                                 ToggleRow("Games page, left of the PC page", d.gamesPage) { d = d.copy(gamesPage = it) }
+                                ToggleRow("Game wheel page, for picking a game with friends", d.wheelPage) { d = d.copy(wheelPage = it) }
                                 Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSettings() } }
                             }
                         }

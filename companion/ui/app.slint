@@ -30,6 +30,21 @@ export struct ButtonRow {
     half: bool,
 }
 
+// A game on the shared wheel, and someone else in the group.
+export struct WheelGame {
+    id: string,
+    name: string,
+    detail: string,
+    link: string,
+}
+
+export struct WheelPerson {
+    name: string,
+    state: string,
+    online: bool,
+    here: bool,
+}
+
 // A tile on the Show's screen, in the Show's units.
 export struct TileRect {
     x: float,
@@ -458,6 +473,8 @@ export component AppWindow inherits Window {
     callback test-alarm(string);
     callback test-alarm-released();
     in property <bool> pairing;
+    // Windows Firewall lets the Echo Show connect to this PC, so typing its address there works.
+    in property <bool> let-in;
     in property <string> pair-status;
     // 0 nothing yet, 1 working, 2 paired, 3 failed
     in property <int> pair-state;
@@ -542,6 +559,23 @@ export component AppWindow inherits Window {
     callback check-updates();
     callback update-companion();
     callback update-show();
+
+    // Game wheel
+    in property <[WheelGame]> wheel-games;
+    in property <[WheelPerson]> wheel-people;
+    in property <bool> wheel-group;
+    in property <string> wheel-name;
+    in-out property <string> wheel-name-edit;
+    // The game whose name and link are being edited; "" when none.
+    in-out property <string> wheel-editing;
+    callback wheel-save-name(string);
+    callback wheel-copy-invite();
+    callback wheel-join(string) -> bool;
+    callback wheel-leave();
+    callback wheel-add(string) -> bool;
+    callback wheel-remove(string);
+    callback wheel-update(string, string, string) -> bool;
+    callback wheel-import();
 
     // Echo Show settings
     in property <[GroupRow]> show-groups;
@@ -654,6 +688,7 @@ export component AppWindow inherits Window {
                 NavHeading { text: "This PC"; }
                 Rectangle { height: 2px; }
                 NavItem { glyph: "\u{F0E2}"; label: "Buttons"; selected: !root.searching && root.tab == 1; clicked => { root.go(1, root.page); } }
+                NavItem { glyph: "\u{E7FC}"; label: "Game wheel"; selected: !root.searching && root.tab == 3; clicked => { root.go(3, root.page); } }
                 NavItem { glyph: "\u{E713}"; label: "App settings"; selected: !root.searching && root.tab == 2; badge: root.companion-update; clicked => { root.go(2, root.page); } }
                 Rectangle { vertical-stretch: 1; }
                 if root.companion-update: VerticalLayout {
@@ -725,7 +760,7 @@ export component AppWindow inherits Window {
 
             Text {
                 text: root.searching ? "Search results" : root.setup ? "Connect your Echo Show" : root.overview ? "Echo Show"
-                    : root.tab == 0 ? root.show-pages[root.page].name : root.tab == 1 ? "Buttons" : "App settings";
+                    : root.tab == 0 ? root.show-pages[root.page].name : root.tab == 1 ? "Buttons" : root.tab == 3 ? "Game wheel" : "App settings";
                 font-size: 18px;
                 font-weight: 600;
                 color: Theme.text;
@@ -756,7 +791,7 @@ export component AppWindow inherits Window {
                             done: root.show-connected;
                             description: "That's it: the Echo Show connects a few seconds later.";
                         }
-                        if root.other-ways: Step {
+                        if root.other-ways && root.let-in: Step {
                             number: "·";
                             title: "Or type this PC's address on the Echo Show";
                             description: "On its PC page, select Pair another way, enter this address, then select Allow here.";
@@ -775,7 +810,8 @@ export component AppWindow inherits Window {
                         }
                         if root.other-ways: Step {
                             number: "·";
-                            title: "Or pair over wireless debugging: enter the Echo Show's address";
+                            title: "Or enter the Echo Show's address";
+                            description: "With its PC page open, or with wireless debugging on.";
                             done: root.pair-state == 2;
                             HorizontalLayout {
                                 spacing: 8px;
@@ -1435,6 +1471,106 @@ export component AppWindow inherits Window {
             }
 
             // ---- Companion settings ----
+            if !root.searching && root.tab == 3: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 6px;
+                    padding-right: 14px;
+                    GroupTitle { title: "Players"; hint: "Everyone here shares one list. Spin and vote on your Echo Shows: turn on the Game wheel page under Pages."; }
+                    Card {
+                        VerticalLayout {
+                            SettingRow {
+                                title: "Your name";
+                                description: "What the others see when you spin and vote. You can also set it on the Echo Show.";
+                                LineEdit {
+                                    width: 170px;
+                                    placeholder-text: "Your name";
+                                    accessible-label: "Your name";
+                                    text <=> root.wheel-name-edit;
+                                    accepted(t) => { root.wheel-save-name(t); }
+                                }
+                                if root.wheel-name-edit != root.wheel-name: PillButton { y: 3px; primary: true; label: "Save"; clicked => { root.wheel-save-name(root.wheel-name-edit); } }
+                            }
+                            for p in root.wheel-people: SettingRow {
+                                divider: true;
+                                title: p.name;
+                                description: p.state;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        background: p.here ? Theme.ok : p.online ? Theme.accent : #ffffff26;
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                divider: true;
+                                title: "Invite a friend";
+                                description: "Copies a code for them to paste below. Anyone who has it can join and change the list.";
+                                PillButton { label: "Copy invite code"; clicked => { root.wheel-copy-invite(); } }
+                            }
+                            if !root.wheel-group: SettingRow {
+                                divider: true;
+                                title: "Join a friend";
+                                description: "Their list replaces yours.";
+                                join-code := LineEdit { width: 190px; placeholder-text: "Paste their invite code"; accessible-label: "Invite code"; }
+                                PillButton {
+                                    y: 3px;
+                                    label: "Join";
+                                    enabled: join-code.text != "";
+                                    clicked => { if root.wheel-join(join-code.text) { join-code.text = ""; } }
+                                }
+                            }
+                            if root.wheel-group: SettingRow {
+                                divider: true;
+                                title: "Leave the group";
+                                description: "You keep a copy of the list as it is now.";
+                                PillButton { destructive: true; label: "Leave"; clicked => { root.wheel-leave(); } }
+                            }
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    GroupTitle { title: root.wheel-games.length == 1 ? "1 game" : root.wheel-games.length + " games"; hint: root.wheel-group ? "Anyone in the group can change this list." : ""; }
+                    Card {
+                        VerticalLayout {
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                new-game := LineEdit {
+                                    horizontal-stretch: 1;
+                                    placeholder-text: "Add a game";
+                                    accessible-label: "Add a game";
+                                    accepted(t) => { if t != "" && root.wheel-add(t) { self.text = ""; } }
+                                }
+                                PillButton { y: 13px; label: "Add"; primary: true; enabled: new-game.text != ""; clicked => { if root.wheel-add(new-game.text) { new-game.text = ""; } } }
+                                PillButton { y: 13px; label: "Import wheel file…"; clicked => { root.wheel-import(); } }
+                            }
+                            for g in root.wheel-games: VerticalLayout {
+                                SettingRow {
+                                    divider: true;
+                                    title: g.name;
+                                    description: g.detail;
+                                    IconButton { glyph: "\u{E70F}"; label: "Edit " + g.name; clicked => { root.wheel-editing = root.wheel-editing == g.id ? "" : g.id; } }
+                                    IconButton { glyph: "\u{E74D}"; label: "Remove " + g.name; clicked => { root.wheel-remove(g.id); } }
+                                }
+                                if root.wheel-editing == g.id: HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 12px;
+                                    padding-bottom: 10px;
+                                    spacing: 8px;
+                                    edit-name := LineEdit { horizontal-stretch: 1; text: g.name; accessible-label: "Name"; }
+                                    edit-link := LineEdit { horizontal-stretch: 2; text: g.link; placeholder-text: "Steam store link. Blank looks it up"; accessible-label: "Steam store link"; }
+                                    PillButton { y: 3px; primary: true; label: "Save"; clicked => { if root.wheel-update(g.id, edit-name.text, edit-link.text) { root.wheel-editing = ""; } } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if !root.searching && root.tab == 2: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {

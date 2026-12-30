@@ -9,6 +9,7 @@ use tray_icon::{Icon, TrayIcon};
 pub fn follow(ui: &AppWindow, menu: &TrayMenu, handle: TrayIcon, shared: &server::Shared) {
     let weak = ui.as_weak();
     let (seen, show_ip, settings) = (shared.last_seen.clone(), shared.show_ip.clone(), shared.settings.clone());
+    let dialer = shared.dialer.clone();
     let status = slint::Timer::default();
     let mut tooltip = String::new();
     let mut icon_shown = (String::new(), String::new());
@@ -17,6 +18,9 @@ pub fn follow(ui: &AppWindow, menu: &TrayMenu, handle: TrayIcon, shared: &server
         let Some(ui) = weak.upgrade() else { return };
         let connected = seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         ui.set_show_connected(connected);
+        if let Some(d) = dialer.get() {
+            d.looking.store(ui.get_pair_open(), std::sync::atomic::Ordering::Relaxed);
+        }
         let (st, asked) = {
             let s = settings.lock().unwrap();
             (s.status.clone().filter(|_| connected), s.mute())
@@ -51,7 +55,7 @@ pub fn follow(ui: &AppWindow, menu: &TrayMenu, handle: TrayIcon, shared: &server
         }
         // DHCP can move this PC too; the server listens everywhere, so only the shown address needs following.
         if let Ok(ip) = local_ip_address::local_ip() {
-            ui.set_address(format!("{ip}:{}", pairing::PORT).into());
+            ui.set_address(format!("{ip}:{}", pairing::port()).into());
             ui.set_pc_ip(ip.to_string().into());
         }
         // Once a fresh pairing connects, the setup guide has done its job.

@@ -8,7 +8,14 @@ use std::io::{self, Write};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
-pub const PORT: u16 = 8765;
+/// Debug builds can run a second companion beside the first: HOMEDECK_PORT, with a LOCALAPPDATA of its own.
+pub fn second_port() -> Option<u16> {
+    if cfg!(debug_assertions) { std::env::var("HOMEDECK_PORT").ok()?.parse().ok() } else { None }
+}
+
+pub fn port() -> u16 {
+    second_port().unwrap_or(8765)
+}
 
 pub struct Pairing {
     pub cert_pem: String,
@@ -65,7 +72,7 @@ impl Pairing {
 }
 
 pub fn code(ip: IpAddr, fingerprint: &str, token: &str) -> String {
-    format!("https://{ip}:{PORT}/|{fingerprint}|{token}")
+    format!("https://{ip}:{}/|{fingerprint}|{token}", port())
 }
 
 /// SHA-256 of the certificate's DER bytes, lowercase hex: what HomeDeck compares on every connection.

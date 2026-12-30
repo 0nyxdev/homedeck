@@ -51,33 +51,48 @@ pub enum Answer {
 
 pub type Handler = dyn Fn(Request) -> Answer + Send + Sync;
 
-/// Serves `listener` on threads of its own for as long as the process runs.
-pub fn serve(listener: TcpListener, cert_pem: &str, key_pem: &str, handler: Arc<Handler>) -> io::Result<()> {
-    let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes()).map_err(io::Error::other)?;
-    let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).map_err(io::Error::other)?;
-    let config = ServerConfig::builder_with_provider(Arc::new(crypto()))
-        .with_safe_default_protocol_versions()
-        .and_then(|b| b.with_no_client_auth().with_single_cert(vec![cert], key))
-        .map_err(io::Error::other)?;
-    let config = Arc::new(config);
-    let open = Arc::new(AtomicUsize::new(0));
-    std::thread::spawn(move || loop {
-        // A failed accept is about one connection, or passes; the listener itself stays good.
-        let Ok((tcp, from)) = listener.accept() else {
-            std::thread::sleep(Duration::from_millis(100));
-            continue;
-        };
-        let slot = Slot(open.clone());
+/// Answers the Show, whichever side made the connection.
+pub struct Server {
+    config: Arc<ServerConfig>,
+    open: Arc<AtomicUsize>,
+    handler: Arc<Handler>,
+}
+
+impl Server {
+    pub fn new(cert_pem: &str, key_pem: &str, handler: Arc<Handler>) -> io::Result<Arc<Self>> {
+        let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes()).map_err(io::Error::other)?;
+        let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).map_err(io::Error::other)?;
+        let config = ServerConfig::builder_with_provider(Arc::new(crypto()))
+            .with_safe_default_protocol_versions()
+            .and_then(|b| b.with_no_client_auth().with_single_cert(vec![cert], key))
+            .map_err(io::Error::other)?;
+        Ok(Arc::new(Self { config: Arc::new(config), open: Default::default(), handler }))
+    }
+
+    /// Serves `listener` on threads of its own for as long as the process runs.
+    pub fn listen(self: Arc<Self>, listener: TcpListener) {
+        std::thread::spawn(move || loop {
+            // A failed accept is about one connection, or passes; the listener itself stays good.
+            let Ok((tcp, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            self.clone().talk(tcp);
+        });
+    }
+
+    /// Serves one connection on a thread of its own, or closes it when there are too many.
+    pub fn talk(self: Arc<Self>, tcp: TcpStream) {
+        let slot = Slot(self.open.clone());
         if slot.0.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTIONS {
-            continue; // dropping them closes the connection and gives the slot back
+            return; // dropping them closes the connection and gives the slot back
         }
-        let (config, handler) = (config.clone(), handler.clone());
         let _ = std::thread::Builder::new().spawn(move || {
             let _slot = slot;
-            let _ = connection(tcp, from.ip(), config, &*handler);
+            let Ok(from) = tcp.peer_addr() else { return };
+            let _ = connection(tcp, from.ip(), self.config.clone(), &*self.handler);
         });
-    });
-    Ok(())
+    }
 }
 
 /// Deprecated only for lacking post-quantum key exchange, which the Show's Android 11 doesn't have either.
@@ -241,7 +256,7 @@ mod tests {
                 _ => Answer::Reply(reply),
             }
         };
-        serve(listener, &cert, &key, Arc::new(handler)).unwrap();
+        Server::new(&cert, &key, Arc::new(handler)).unwrap().listen(listener);
         let mut roots = RootCertStore::empty();
         roots.add(CertificateDer::from_pem_slice(cert.as_bytes()).unwrap()).unwrap();
         let tls = ClientConfig::builder_with_provider(Arc::new(crypto()))

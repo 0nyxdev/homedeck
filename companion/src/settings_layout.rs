@@ -55,7 +55,7 @@ pub const PAGES: &[Page] = &[
     ] },
     Page { name: "Pages", glyph: "\u{E7C3}", about: "The start page, and moving between pages", groups: &[
         group("Navigation", "", &["defaultPanel", "autoReturnMinutes", "showPageIndicators"]),
-        group("Extra pages", "", &["gamesPage"]),
+        group("Extra pages", "", &["gamesPage", "wheelPage"]),
     ] },
     Page { name: "Connections", glyph: "\u{E71B}", about: "This PC, Home Assistant, the web dashboard and updates", groups: &[
         group("This PC", "", &["volumeKeysPc"]),
