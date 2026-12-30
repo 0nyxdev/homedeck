@@ -59,13 +59,15 @@ pub const PAGES: &[Page] = &[
         group("Home page", "Right of the clock. Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
             &["homePage", "homeEntities", "kumaUrl"]),
     ] },
-    Page { name: "Connections", glyph: "\u{E71B}", about: "This PC, Home Assistant and updates", groups: &[
+    Page { name: CONNECTIONS, glyph: "\u{E71B}", about: "This PC, Home Assistant and updates", groups: &[
         group("This PC", "", &["volumeKeysPc"]),
         group(HOME_ASSISTANT, "", &["haBaseUrl"]),
         group("Updates", "", &["autoUpdate"]),
         group("Remote support", "", &["remoteSupport"]),
     ] },
 ];
+
+pub const CONNECTIONS: &str = "Connections";
 
 /// The group the window adds signing in to.
 pub const HOME_ASSISTANT: &str = "Home Assistant";

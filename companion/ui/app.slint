@@ -199,7 +199,6 @@ export struct FieldRow {
 export struct HaDeviceRow {
     id: string,
     name: string,
-    selected: bool,
 }
 
 export struct GroupRow {
@@ -484,6 +483,7 @@ export component AppWindow inherits Window {
     callback ha-load-devices();
     callback ha-device-toggle(string);
     in-out property <bool> ha-picker-open;
+    in property <int> ha-settings-page: -1;
     in-out property <string> ha-device-query;
     in property <[HaDeviceRow]> ha-selected-devices;
     in property <[HaDeviceRow]> ha-available-devices;
@@ -1041,7 +1041,16 @@ export component AppWindow inherits Window {
                                                 alignment: center;
                                                 IconButton { glyph: "\u{E7A7}"; label: "Undo"; clicked => { root.field-reset(f.index); } }
                                             }
-                                            FieldControl {
+                                            if f.kind == "ha-devices": PillButton {
+                                                label: "Choose devices";
+                                                enabled: root.show-connected && root.ha-settings-page >= 0;
+                                                clicked => {
+                                                    root.go(0, root.ha-settings-page);
+                                                    root.ha-picker-open = true;
+                                                    root.ha-load-devices();
+                                                }
+                                            }
+                                            if f.kind != "ha-devices": FieldControl {
                                                 f: f;
                                                 edited(v) => { root.field-edited(f.index, v); }
                                                 chosen(c) => { root.field-chosen(f.index, c); }
@@ -1078,7 +1087,6 @@ export component AppWindow inherits Window {
                                             for device in root.ha-selected-devices: SettingRow {
                                                 indent: true;
                                                 title: device.name;
-                                                description: device.id;
                                                 PillButton { label: "Remove"; clicked => { root.ha-device-toggle(device.id); } }
                                             }
                                             SettingRow {
@@ -1086,8 +1094,8 @@ export component AppWindow inherits Window {
                                                 title: "Find devices";
                                                 description: root.ha-can-add-device ? root.ha-devices-message : "This panel shows up to 24 devices.";
                                                 LineEdit {
-                                                    width: 180px;
-                                                    placeholder-text: "Name or entity ID";
+                                                    width: 124px;
+                                                    placeholder-text: "Device name";
                                                     accessible-label: "Find Home Assistant devices";
                                                     text <=> root.ha-device-query;
                                                 }
@@ -1100,7 +1108,6 @@ export component AppWindow inherits Window {
                                             for device in root.ha-available-devices: SettingRow {
                                                 indent: true;
                                                 title: device.name;
-                                                description: device.id;
                                                 PillButton {
                                                     label: "Add";
                                                     enabled: root.ha-can-add-device;

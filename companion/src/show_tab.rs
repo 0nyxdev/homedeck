@@ -9,14 +9,21 @@ use std::time::Duration;
 
 /// One drawn settings row: the Show's field with the value being edited.
 fn field_row(i: usize, f: &show_settings::Field, value: &str, changed: bool) -> FieldRow {
-    let (title, note) = f.title_and_note();
+    let (title, note, kind) = match f.key.as_str() {
+        "homeEntities" => ("Home panel devices", "Choose which devices appear on this Echo Show.", "ha-devices"),
+        _ => {
+            let (title, note) = f.title_and_note();
+            let kind = if f.numeric() { "number" } else if f.colour() { "colour" } else { f.kind.as_str() };
+            (title, note, kind)
+        }
+    };
     let problem = f.problem(value);
     FieldRow {
         index: i as i32,
         label: title.into(),
         invalid: problem.is_some(),
         note: problem.unwrap_or_else(|| note.into()).into(),
-        kind: if f.numeric() { "number" } else if f.colour() { "colour" } else { f.kind.as_str() }.into(),
+        kind: kind.into(),
         value: value.into(),
         unit: f.unit.as_str().into(),
         options: ModelRc::new(VecModel::from(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
@@ -153,6 +160,9 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
     let form: Rc<RefCell<Form>> = Rc::default();
     let groups: Rc<VecModel<GroupRow>> = Rc::default();
     ui.set_show_groups(ModelRc::from(groups.clone()));
+    if let Some(page) = settings_layout::PAGES.iter().position(|page| page.name == settings_layout::CONNECTIONS) {
+        ui.set_ha_settings_page(page as i32);
+    }
 
     // The sidebar's pages with how many unsaved changes each holds, plus the totals for the save bar.
     let tally = {
@@ -401,23 +411,48 @@ fn device_ids(value: &str) -> Vec<String> {
     ids
 }
 
+fn readable_device_name(id: &str) -> String {
+    let name = id.rsplit('.').next().unwrap_or_default().replace('_', " ");
+    let mut characters = name.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
+        None => "Unnamed device".into(),
+    }
+}
+
 fn draw_device_picker(ui: &AppWindow, catalog: Option<&Result<Vec<show_settings::HomeEntity>, String>>, selected: &[String], query: &str) {
     let devices = catalog.and_then(|result| result.as_ref().ok()).map(Vec::as_slice).unwrap_or_default();
-    let row = |id: &str, name: &str, selected| HaDeviceRow { id: id.into(), name: name.into(), selected };
+    let mut name_counts = BTreeMap::new();
+    for device in devices {
+        *name_counts.entry(device.name.to_lowercase()).or_insert(0) += 1;
+    }
+    let row = |id: &str, device: Option<&show_settings::HomeEntity>| {
+        let name = device.map_or_else(|| readable_device_name(id), |device| {
+            let name = &device.name;
+            let aliases = name_counts.get(&name.to_lowercase()).copied().unwrap_or(0);
+            if aliases > 1 {
+                let label = readable_device_name(id);
+                if name.to_lowercase() != label.to_lowercase() {
+                    return format!("{name} ({label})");
+                }
+            }
+            name.clone()
+        });
+        HaDeviceRow { id: id.into(), name: name.into() }
+    };
     ui.set_ha_selected_devices(ModelRc::new(VecModel::from(selected.iter().map(|id| {
-        let name = devices.iter().find(|device| &device.id == id).map_or(id.as_str(), |device| device.name.as_str());
-        row(id, name, true)
+        row(id, devices.iter().find(|device| &device.id == id))
     }).collect::<Vec<_>>())));
     let mut matches = devices.iter().filter(|device| {
         !selected.contains(&device.id) && (device.name.to_lowercase().contains(query) || device.id.contains(query))
     });
-    let available: Vec<_> = matches.by_ref().take(DEVICE_RESULTS).map(|device| row(&device.id, &device.name, false)).collect();
+    let available: Vec<_> = matches.by_ref().take(DEVICE_RESULTS).map(|device| row(&device.id, Some(device))).collect();
     let message = match catalog {
         None => "Loading devices from the Echo Show…",
         Some(Err(error)) => error,
         Some(Ok(devices)) if devices.is_empty() => "Home Assistant returned no supported devices.",
         Some(Ok(_)) if available.is_empty() => "No other devices match.",
-        Some(Ok(_)) if matches.next().is_some() => "Showing the first 12 matches. Search by name or entity ID to find more.",
+        Some(Ok(_)) if matches.next().is_some() => "Showing the first 12 matches. Search by name to find more.",
         Some(Ok(_)) => "",
     };
     ui.set_ha_devices_message(message.into());
