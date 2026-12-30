@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.homedeck.settings.ThemeMode
 import com.homedeck.ui.LocalPalette
 import java.text.DateFormat
 import java.util.Date
@@ -74,12 +75,12 @@ fun QuickPanel(
     alarmHours: String?,
     /** When alarms can next sound while outside the alarm hours, e.g. "22:00"; null inside them. */
     quietUntil: String?,
-    nightOn: Boolean,
+    nightMode: ThemeMode,
     brightness: Int,
     onPause: (minutes: Int) -> Unit,
     onResume: () -> Unit,
     onAlarmsOn: (Boolean) -> Unit,
-    onNight: (Boolean) -> Unit,
+    onNight: (ThemeMode) -> Unit,
     onScreenOff: () -> Unit,
     onSettings: () -> Unit,
     onBrightnessPreview: (Int) -> Unit,
@@ -143,7 +144,12 @@ fun QuickPanel(
 
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (glucoseOn) Tile("Alarms", if (alarmsOn) "On" else "Off", active = alarmsOn, icon = Icons.Filled.Notifications) { onAlarmsOn(!alarmsOn) }
-            Tile("Night mode", if (nightOn) "On" else "Auto", active = nightOn, icon = Moon) { onNight(!nightOn) }
+            val (nightLabel, nextMode) = when (nightMode) {
+                ThemeMode.AUTO -> "Auto" to ThemeMode.NIGHT
+                ThemeMode.NIGHT -> "On" to ThemeMode.DAY
+                ThemeMode.DAY -> "Off" to ThemeMode.AUTO
+            }
+            Tile("Night mode", nightLabel, active = nightMode == ThemeMode.NIGHT, icon = Moon) { onNight(nextMode) }
             Tile("Screen off", "Tap to wake", active = false, icon = Power, onClick = onScreenOff)
             Tile("Settings", "Hold clock too", active = false, icon = Icons.Filled.Settings, onClick = onSettings)
         }

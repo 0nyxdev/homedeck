@@ -254,24 +254,41 @@ fn pairs(vdf: &str) -> Vec<(String, String)> {
 
 fn steam(root: &Path) -> Vec<Game> {
     let folders = std::fs::read_to_string(root.join(r"steamapps\libraryfolders.vdf")).unwrap_or_default();
-    let mut libraries: Vec<PathBuf> = pairs(&folders).into_iter().filter(|(k, _)| k == "path").map(|(_, v)| v.into()).collect();
-    if libraries.is_empty() {
-        libraries.push(root.to_path_buf());
+    let mut libraries = vec![root.to_path_buf()];
+    for (key, value) in pairs(&folders) {
+        // Current Steam stores a "path" per library. Older files use numbered keys.
+        let path = PathBuf::from(value);
+        if (key.eq_ignore_ascii_case("path") || key.parse::<u32>().is_ok())
+            && path.is_absolute()
+            && !libraries.iter().any(|known| known.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy()))
+        {
+            libraries.push(path);
+        }
     }
     let manifests = libraries.iter().filter_map(|l| std::fs::read_dir(l.join("steamapps")).ok()).flatten().flatten().map(|f| f.path());
     manifests
-        .filter(|p| p.extension().is_some_and(|e| e == "acf"))
+        .filter(|p| p.file_name().and_then(|name| name.to_str()).is_some_and(|name|
+            name.starts_with("appmanifest_") && name.ends_with(".acf")
+        ))
         .filter_map(|p| {
             // The first of each key: later ones belong to nested sections.
             let mut app = HashMap::new();
-            for (k, v) in pairs(&std::fs::read_to_string(p).ok()?) {
+            for (k, v) in pairs(&std::fs::read_to_string(&p).ok()?) {
                 app.entry(k.to_ascii_lowercase()).or_insert(v);
             }
             let id: u32 = app.get("appid")?.parse().ok()?;
             let name = app.get("name").filter(|n| !n.is_empty())?;
             let installed = app.get("stateflags").and_then(|f| f.parse::<u32>().ok()).unwrap_or(0) & 4 != 0;
             let tool = id == 228980 || name.starts_with("Proton ") || name.starts_with("Steam Linux Runtime");
-            if !installed || tool {
+            // Steam can clear Fully Installed while an update is pending. The manifest
+            // and files can still be present, and Steam handles updating on launch.
+            let files_present = app.get("installdir").is_some_and(|dir| {
+                let dir = Path::new(dir);
+                dir.components().count() == 1
+                    && matches!(dir.components().next(), Some(std::path::Component::Normal(_)))
+                    && p.parent().is_some_and(|apps| apps.join("common").join(dir).is_dir())
+            });
+            if (!installed && !files_present) || tool {
                 return None;
             }
             let played = app.get("lastplayed").and_then(|t| t.parse().ok()).unwrap_or(0);

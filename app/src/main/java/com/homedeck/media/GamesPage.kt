@@ -164,7 +164,7 @@ private fun GamesPage(state: GamesState?, addGame: (suspend (String) -> Unit)?, 
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.background).padding(start = 32.dp, end = 32.dp, top = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-            Text("Games", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            Text(state?.games?.size?.takeIf { it > 0 }?.let { "Games ($it)" } ?: "Games", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             Message(state, result)
         }
         if (state != null) GameGrid(state, onPage, onLongPress = addGame?.let {

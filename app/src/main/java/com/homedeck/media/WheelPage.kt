@@ -49,6 +49,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,6 +69,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -312,20 +315,39 @@ private fun Game(state: WheelState, view: WheelView, units: Units, shown: () -> 
         // Built while the lobby is up, so pressing Start has little left to do.
         val next = remember(view.people) { WheelRound("", players = view.people.filter { it.here }.map { it.id }) }
         Ballot(state, view, view.round ?: next, scene, clock, units)
+        if (scene != Scene.LOBBY) {
+            TextButton(
+                onClick = { scope.launch { state.act("finish") } },
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.u),
+            ) { Text("Back to start", color = Cream) }
+        }
     }
 }
 
 /** A soft pool of light in the colour under the pointer. */
 @Composable
-private fun Spotlight(state: WheelState, clock: LongState, view: () -> WheelView) = Canvas(Modifier.fillMaxSize()) {
-    val slices = view().slices
-    if (slices.isEmpty()) return@Canvas
-    val at = across(state.angle(clock.longValue), slices.size)
-    val colour = sliceColour(at.toInt().coerceIn(0, slices.size - 1), slices.size)
-    val u = size.height / 480
-    // Rings rather than a gradient: a new gradient each frame means a new shader each frame.
-    // Only past the rim: painting under the wheel would be work nobody sees.
-    for (ring in 1..5) drawCircle(colour, (RADIUS + ring * 34 - 17) * u, Offset(HUB_X * u, HUB_Y * u), alpha = .035f * (6 - ring), style = Stroke(34 * u))
+private fun Spotlight(state: WheelState, clock: LongState, view: () -> WheelView) {
+    val count = view().slices.size
+    if (count == 0) return
+    Box(Modifier.fillMaxSize().drawWithCache {
+        val u = size.height / 480
+        val centre = Offset(HUB_X * u, HUB_Y * u)
+        val radius = (RADIUS + 170) * u
+        val brushes = List(count) { index ->
+            val colour = sliceColour(index, count)
+            Brush.radialGradient(
+                0f to colour.copy(alpha = .175f),
+                RADIUS * u / radius to colour.copy(alpha = .175f),
+                1f to colour.copy(alpha = 0f),
+                center = centre,
+                radius = radius,
+            )
+        }
+        onDrawBehind {
+            val index = across(state.angle(clock.longValue), count).toInt().coerceIn(0, count - 1)
+            drawCircle(brushes[index], radius, centre)
+        }
+    })
 }
 
 @Composable
