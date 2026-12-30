@@ -87,6 +87,7 @@ import com.homedeck.glucose.GlucoseState
 import com.homedeck.media.ClockPcMedia
 import com.homedeck.media.PcMediaAction
 import com.homedeck.media.GamesPage
+import com.homedeck.media.WheelPage
 import com.homedeck.media.PcPage
 import com.homedeck.media.rememberPcMedia
 import com.homedeck.settings.NightStyle
@@ -121,10 +122,12 @@ private const val PAGE_GLUCOSE = 2
 private const val PAGE_QUICK = 3
 /** Only with the games page turned on. Left of the PC page, so its number is out of order: see [pagesShown]. */
 private const val PAGE_GAMES = 4
+/** Only with the game wheel turned on. The furthest left. */
+private const val PAGE_WHEEL = 5
 
 /** Page numbers in the order they are swiped through. */
-private fun pagesShown(games: Boolean, glucose: Boolean) =
-    listOfNotNull(PAGE_GAMES.takeIf { games }, PAGE_PC, PAGE_CLOCK, PAGE_GLUCOSE.takeIf { glucose }, PAGE_QUICK)
+private fun pagesShown(wheel: Boolean, games: Boolean, glucose: Boolean) =
+    listOfNotNull(PAGE_WHEEL.takeIf { wheel }, PAGE_GAMES.takeIf { games }, PAGE_PC, PAGE_CLOCK, PAGE_GLUCOSE.takeIf { glucose }, PAGE_QUICK)
 
 /** Easter egg: seven quick taps on the clock, or the page dots last, first, last, first. */
 private const val CLOCK_TAP = -1
@@ -472,8 +475,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
-    val pages by rememberUpdatedState(remember(settings.gamesPage, settings.glucoseEnabled) {
-        pagesShown(settings.gamesPage, settings.glucoseEnabled)
+    val pages by rememberUpdatedState(remember(settings.wheelPage, settings.gamesPage, settings.glucoseEnabled) {
+        pagesShown(settings.wheelPage, settings.gamesPage, settings.glucoseEnabled)
     })
     val pagerState = rememberPagerState(
         initialPage = pages.indexOf(listOf(lastPage, pageOf(settings.defaultPanel), PAGE_CLOCK).first { it in pages }),
@@ -533,10 +536,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
     }
 
-    // Idle return to the clock; any touch restarts the countdown. 0 disables it.
+    // Idle return to the clock; any touch restarts the countdown. 0 disables it. Never in the middle of a spin or a vote.
+    var wheelTurning by remember { mutableStateOf(false) }
     LaunchedEffect(settings.autoReturnMinutes) {
-        snapshotFlow { touches.intValue to currentPage() }.collectLatest { (_, page) ->
-            if (settings.autoReturnMinutes > 0 && page != PAGE_CLOCK) {
+        snapshotFlow { Triple(touches.intValue, currentPage(), wheelTurning) }.collectLatest { (_, page, turning) ->
+            if (settings.autoReturnMinutes > 0 && page != PAGE_CLOCK && !(page == PAGE_WHEEL && turning)) {
                 delay(settings.autoReturnMinutes * MINUTE_MS)
                 pagerState.animateScrollToPage(pages.indexOf(PAGE_CLOCK))
             }
@@ -561,6 +565,12 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
             Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(pageTag(page))) {
                 when (page) {
+                    PAGE_WHEEL -> WheelPage(
+                        pcPairing,
+                        onPage = { !covered && !settingsShown && currentPage() == PAGE_WHEEL },
+                        silent = { app.muteButton.value },
+                        onTurning = { wheelTurning = it },
+                    )
                     PAGE_GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == PAGE_GAMES })
                     PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == PAGE_PC })
                     PAGE_CLOCK -> {
@@ -655,6 +665,7 @@ private fun Pongus(onClose: () -> Unit) {
 
 /** Test tag per pager page; the instrumented pager test finds pages by these. */
 internal fun pageTag(page: Int): String = when (page) {
+    PAGE_WHEEL -> "panel-wheel"
     PAGE_GAMES -> "panel-games"
     PAGE_PC -> "panel-pc"
     PAGE_CLOCK -> "panel-clock"

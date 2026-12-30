@@ -1,5 +1,6 @@
 ; HomeDeckCompanionSetup-<version>.exe: installs the companion for this Windows user (no admin needed),
-; adds it to the Start menu and, if chosen, to startup, and lets the Echo Show through Windows Firewall.
+; and adds it to the Start menu and, if chosen, to startup. It connects to the Echo Show, not the other way round, so
+; it needs no firewall rule.
 ; Built by the Release workflow:  ISCC /DVersion=2026.12.1 /DExe=C:\path\homedeck-companion.exe HomeDeckCompanion.iss
 
 #ifndef Version
@@ -36,7 +37,6 @@ CloseApplications=no
 
 [Tasks]
 Name: autostart; Description: "Start with Windows, in the tray"
-Name: firewall; Description: "Let the Echo Show reach this PC through Windows Firewall (Windows asks once)"
 Name: desktopicon; Description: "Desktop shortcut"; Flags: unchecked
 
 [Files]
@@ -52,17 +52,11 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
   ValueData: """{app}\homedeck-companion.exe"" --minimized"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
-; Port 8765 from private ranges only, on every network profile, so a network marked Public still works.
-; Only this step needs admin; Windows asks for it once.
-Filename: "{sys}\cmd.exe"; \
-  Parameters: "/c netsh advfirewall firewall delete rule name=""HomeDeck Companion"" >nul & netsh advfirewall firewall delete rule name=all dir=in program=""{app}\homedeck-companion.exe"" >nul & netsh advfirewall firewall add rule name=""HomeDeck Companion"" dir=in action=allow program=""{app}\homedeck-companion.exe"" protocol=TCP localport=8765 remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 profile=any"; \
-  Verb: runas; Flags: shellexec runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Letting the Echo Show through Windows Firewall..."
 Filename: "{app}\homedeck-companion.exe"; Description: "Open HomeDeck Companion"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im homedeck-companion.exe"; Flags: runhidden; RunOnceId: "StopCompanion"
-Filename: "{sys}\cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""HomeDeck Companion"""; \
-  Verb: runas; Flags: shellexec runhidden waituntilterminated; Tasks: firewall; RunOnceId: "RemoveFirewallRule"
+; Versions up to 2026.12.68 added a firewall rule. Their own uninstall entries, which upgrades keep, remove it.
 
 [Code]
 // An upgrade replaces the exe, so close the running companion first; the last page can reopen it.

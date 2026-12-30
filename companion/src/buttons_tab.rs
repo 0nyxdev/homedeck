@@ -30,7 +30,7 @@ fn color_wheel(size: u32) -> slint::Image {
 /// Asks for a file, then runs `then` with it. Both off the UI thread: Windows can take seconds to open the
 /// picker (network drives, shell extensions) and the window froze meanwhile. The window owns the picker, so
 /// it opens in front and the editor can't change underneath it.
-fn pick_file(ui: &AppWindow, dialog: rfd::FileDialog, then: impl FnOnce(PathBuf) + Send + 'static) {
+pub fn pick_file(ui: &AppWindow, dialog: rfd::FileDialog, then: impl FnOnce(PathBuf) + Send + 'static) {
     static OPEN: AtomicBool = AtomicBool::new(false);
     if OPEN.swap(true, Ordering::Relaxed) {
         return; // a second click while the first picker is still opening

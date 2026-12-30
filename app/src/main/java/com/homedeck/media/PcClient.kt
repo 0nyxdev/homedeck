@@ -132,10 +132,11 @@ internal enum class PcMediaAction(val path: String) {
     VolumeDown("volume-down"), Mute("mute"), VolumeUp("volume-up"),
 }
 
-internal class PcClient(private val pairing: PcPairing) {
+internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.shared) {
     private val json = Json { ignoreUnknownKeys = true }
     private val http = OkHttpClient.Builder()
         .pinnedTo(PinningTrustManager(pairing.fingerprint))
+        .through(door)
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .callTimeout(4, TimeUnit.SECONDS)
@@ -153,6 +154,28 @@ internal class PcClient(private val pairing: PcPairing) {
         image(authorized(pairing.url.newBuilder().addPathSegments("v1/games").addPathSegment(id).addPathSegment("cover").build()).get().build())
 
     suspend fun startGame(id: String) = run("v1/games", id, "The PC could not start it.")
+
+    /** The game wheel as it is now. Asking is what tells the others this Show has it open. */
+    suspend fun wheel(): WheelView = getJson(authorized(pairing.url.resolve("v1/wheel")!!).get().build(), limit = 1_000_000)
+
+    /** Does start, spin, yes, no or finish, and returns the wheel as it is after. */
+    suspend fun wheel(action: String): WheelView = getJson(
+        authorized(pairing.url.resolve("v1/wheel/$action")!!).post(ByteArray(0).toRequestBody()).build(), limit = 1_000_000,
+    )
+
+    suspend fun wheelName(name: String): WheelView = getJson(
+        authorized(pairing.url.resolve("v1/wheel/name")!!)
+            .post(json.encodeToString(mapOf("name" to name)).toRequestBody("application/json".toMediaType())).build(),
+        limit = 1_000_000,
+    )
+
+    suspend fun wheelCover(): ByteArray? = image(authorized(pairing.url.resolve("v1/wheel/cover")!!).get().build())
+
+    /** Starts the game the wheel landed on, or opens its Steam page. */
+    suspend fun wheelLaunch() = run("v1/wheel", "launch", "The PC could not open it.")
+
+    /** This Show has left the wheel page. */
+    suspend fun wheelLeave() = run("v1/wheel", "leave", "")
 
     suspend fun press(id: String) = run("v1/buttons", id, "The PC could not run that button.")
 

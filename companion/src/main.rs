@@ -6,6 +6,7 @@
 // The background parts: what the Show talks to, and what it can do on this PC.
 mod audio;
 mod buttons;
+mod dial;
 mod games;
 mod http;
 mod keys;
@@ -16,6 +17,8 @@ mod settings_layout;
 mod show_settings;
 mod speaker;
 mod updater;
+mod wheel;
+mod wheel_net;
 
 // The window, one module per tab, and the tray.
 mod buttons_tab;
@@ -27,6 +30,7 @@ mod status;
 mod tray;
 mod tray_status;
 mod updates_tab;
+mod wheel_tab;
 
 use pairing::Pairing;
 use slint::ComponentHandle;
@@ -72,11 +76,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pair: Default::default(),
         hide_card: Arc::new((!prefs::pref("ShowMusicCard", true)).into()),
         audio: Arc::new(prefs::pref("PlayOnShow", false).into()),
+        wheel: wheel::Wheel::load(),
+        dialer: Default::default(),
     };
 
     let ui = AppWindow::new()?;
     let snapshot_dir = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
-    if snapshot_dir.is_none() && !single_instance(ui.as_weak()) {
+    if snapshot_dir.is_none() && pairing::second_port().is_none() && !single_instance(ui.as_weak()) {
         return Ok(());
     }
     if snapshot_dir.is_none() {
@@ -84,8 +90,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let icon = tray::app_icon(64);
     ui.set_app_icon(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(icon.as_raw(), 64, 64)));
-    ui.set_address(format!("{ip}:{}", pairing::PORT).into());
+    ui.set_address(format!("{ip}:{}", pairing::port()).into());
     ui.set_pc_ip(ip.to_string().into());
+    ui.set_let_in(dial::let_in());
     ui.set_autostart(prefs::autostart_enabled());
     ui.set_close_to_tray(prefs::pref("CloseToTray", true));
     ui.set_start_in_tray(prefs::pref("StartInTray", false));
@@ -110,9 +117,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Docs and visual checks: no server, so it can run beside the real companion.
     } else if let Err(e) = server::spawn(&pairing, shared.clone()) {
         ui.set_serving(false);
-        ui.set_server_error(format!("Could not listen on {ip}:{}: {e}", pairing::PORT).into());
+        ui.set_server_error(format!("Could not listen on {ip}:{}: {e}", pairing::port()).into());
     }
 
+    if snapshot_dir.is_none() {
+        shared.wheel.run();
+        wheel_net::spawn(shared.wheel.clone());
+    }
+    wheel_tab::wheel_controls(&ui, &shared);
     pair_tab::pairing_controls(&ui, &shared, ip, &pairing.fingerprint);
     buttons_tab::button_editor(&ui, &shared);
     updates_tab::update_controls(&ui, &shared);

@@ -1,6 +1,7 @@
 //! Pairing: the code, the PC's address to type on the Show, pairing over wireless debugging, and the
 //! Allow prompt when a Show asks to pair.
 
+use crate::dial::Welcome;
 use crate::{on_ui, pairing, server, tray::bring_forward, updater, AppWindow};
 use pairing::Pairing;
 use slint::ComponentHandle;
@@ -34,6 +35,7 @@ pub fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::I
         }
     });
     let (weak, token, fp) = (ui.as_weak(), shared.token.clone(), fingerprint.to_string());
+    let dialer = shared.dialer.clone();
     ui.on_pair_show(move |address| {
         let Some(ui) = weak.upgrade() else { return };
         // "192.168.1.50:5555" (as wireless debugging shows it) works too.
@@ -48,7 +50,15 @@ pub fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::I
         ui.set_pair_state(1);
         ui.set_pair_status("Connecting to the Echo Show…".into());
         let (weak, code) = (weak.clone(), pairing::code(local_ip_address::local_ip().unwrap_or(ip), &fp, &token.read().unwrap()));
+        let dialer = dialer.clone();
         std::thread::spawn(move || {
+            // A Show on its Connect a PC page asks this PC by itself once it can be reached.
+            if dialer.get().and_then(|d| d.reach(show)) == Some(Welcome::Pairing) {
+                return on_ui(&weak, |ui| {
+                    ui.set_pairing(false);
+                    ui.set_pair_status("Found it. Select Allow when this PC asks.".into());
+                });
+            }
             let result = updater::pair_show(show, &code);
             on_ui(&weak, move |ui| {
                 ui.set_pairing(false);

@@ -98,6 +98,8 @@ data class Settings(
     val autoUpdate: Boolean = true,
     /** Adds a page left of the PC page with the games installed on the PC. */
     val gamesPage: Boolean = false,
+    /** Adds the game wheel, shared with friends through the PC companion. */
+    val wheelPage: Boolean = false,
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
     val alarmPhoneBluetooth: String = "",
     /** How often to page the phone; longer saves phone battery. */
@@ -288,6 +290,7 @@ class SettingsRepository(context: Context) {
             it[VOLUME_KEYS_PC] = s.volumeKeysPc
             it[AUTO_UPDATE] = s.autoUpdate
             it[GAMES_PAGE] = s.gamesPage
+            it[WHEEL_PAGE] = s.wheelPage
             it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
             it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckSeconds
             it[CLOCK_24H] = s.clock24h
@@ -424,6 +427,7 @@ class SettingsRepository(context: Context) {
             volumeKeysPc = this[VOLUME_KEYS_PC] ?: d.volumeKeysPc,
             autoUpdate = this[AUTO_UPDATE] ?: d.autoUpdate,
             gamesPage = this[GAMES_PAGE] ?: d.gamesPage,
+            wheelPage = this[WHEEL_PAGE] ?: d.wheelPage,
             alarmPhoneBluetooth = this[ALARM_PHONE_BLUETOOTH] ?: d.alarmPhoneBluetooth,
             alarmPhoneCheckSeconds = this[ALARM_PHONE_CHECK]?.coerceIn(L.PHONE_CHECK_SECONDS) ?: d.alarmPhoneCheckSeconds,
             clock24h = this[CLOCK_24H] ?: d.clock24h,
@@ -509,6 +513,7 @@ class SettingsRepository(context: Context) {
         val VOLUME_KEYS_PC = booleanPreferencesKey("volume_keys_pc")
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
         val GAMES_PAGE = booleanPreferencesKey("games_page")
+        val WHEEL_PAGE = booleanPreferencesKey("wheel_page")
         val ALARM_WEEKEND = booleanPreferencesKey("alarm_weekend_separate")
         val ALARM_WEEKEND_FROM = intPreferencesKey("alarm_weekend_from_hour")
         val ALARM_WEEKEND_TO = intPreferencesKey("alarm_weekend_to_hour")

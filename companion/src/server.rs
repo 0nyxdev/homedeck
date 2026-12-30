@@ -10,6 +10,11 @@
 //! GET  /v1/games                 -> {ready, games: [{id, name, store, cover}]}
 //! GET  /v1/games/{id}/cover      -> its cover as a small JPEG (404 if none)
 //! POST /v1/games/{id}            -> starts that game (204, 404 unknown, 500 {error})
+//! GET  /v1/wheel                 -> the game wheel as this Show should draw it; asking means its page is open
+//! POST /v1/wheel/{start|spin|yes|no|finish|leave}  -> the same, after doing that; 409 when it can't be done now
+//! POST /v1/wheel/name            -> {name}: what the others see this player as
+//! GET  /v1/wheel/cover           -> a picture of the game it landed on (404 if none)
+//! POST /v1/wheel/launch          -> starts that game here, or opens its Steam page (204, 404 neither, 500 {error})
 //! GET  /v1/audio                 -> what the PC is playing, as endless PCM (404 while turned off)
 //!
 //! Without a token, only for finding and pairing:
@@ -19,11 +24,12 @@
 
 use crate::buttons::{self, Action, Button};
 use crate::games;
-use crate::http::{self, Answer, Method, Reply, Request};
+use crate::dial::{self, Dialer};
+use crate::http::{Answer, Method, Reply, Request, Server};
 use crate::media::{Media, Playback};
-use crate::pairing::{Pairing, PORT};
+use crate::pairing::{port, Pairing};
 use std::net::{IpAddr, Ipv4Addr, TcpListener};
-use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 /// State the server shares with the window.
@@ -42,6 +48,10 @@ pub struct Shared {
     pub hide_card: Arc<std::sync::atomic::AtomicBool>,
     /// The "Play PC sound on the Echo Show" switch.
     pub audio: Arc<std::sync::atomic::AtomicBool>,
+    /// The game wheel, shared with friends' companions.
+    pub wheel: Arc<crate::wheel::Wheel>,
+    /// Keeps the connections to the Show; empty in snapshots, which have no server.
+    pub dialer: Arc<OnceLock<Arc<Dialer>>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -246,8 +256,43 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str, body: &[
             Some(Ok(())) => Reply::empty(204),
             Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
         },
+        (Method::Post, "/v1/wheel/launch") => match shared.wheel.picked().and_then(|s| games::launch(&s.name, s.steam)).map(|a| pc.run(&a)) {
+            None => Reply::empty(404),
+            Some(Ok(())) => Reply::empty(204),
+            Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
+        },
         _ => Reply::empty(404),
     }
+}
+
+/// The game wheel, apart from starting a game: asked for several times a second, and nothing to do with Windows, so it
+/// never queues behind the media controls.
+fn wheel_route(wheel: &crate::wheel::Wheel, method: &Method, path: &str, body: &[u8]) -> Option<Reply> {
+    let done = match (method, path.strip_prefix("/v1/wheel")?) {
+        (Method::Get, "") => true,
+        (Method::Get, "/cover") => {
+            let cover = wheel.picked().and_then(|s| games::wheel_cover(&s.name, s.steam));
+            return Some(cover.map_or_else(|| Reply::empty(404), |body| Reply { status: 200, body, content_type: "image/jpeg".into() }));
+        }
+        (Method::Post, "/start") => wheel.start(),
+        (Method::Post, "/spin") => wheel.spin(),
+        (Method::Post, "/yes") => wheel.vote(true),
+        (Method::Post, "/no") => wheel.vote(false),
+        (Method::Post, "/finish") => wheel.finish(),
+        (Method::Post, "/leave") => {
+            wheel.left();
+            return Some(Reply::empty(204));
+        }
+        (Method::Post, "/name") => {
+            let Some(name) = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v["name"].as_str().map(str::to_string)) else {
+                return Some(Reply::empty(400));
+            };
+            wheel.set_name(&name);
+            true
+        }
+        _ => return None,
+    };
+    Some(if done { Reply::json(&wheel.view()) } else { Reply::empty(409) })
 }
 
 pub fn authorized(header: Option<&str>, token: &str) -> bool {
@@ -266,20 +311,9 @@ struct Job {
     reply: mpsc::Sender<Reply>,
 }
 
-/// Listens on every interface, so a new DHCP address doesn't need a restart. Paired routes need the token.
+/// Connects to the Show, and listens for one that connects here itself: older Shows, where the firewall lets them in.
+/// Paired routes need the token.
 pub fn spawn(pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
-    // After a self-update the old process may still hold the port for a moment.
-    let mut attempt = 0;
-    let listener = loop {
-        match TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)) {
-            Ok(l) => break l,
-            Err(_) if attempt < 20 => {
-                attempt += 1;
-                std::thread::sleep(Duration::from_millis(500));
-            }
-            Err(e) => return Err(e),
-        }
-    };
     let (jobs, queue) = mpsc::channel::<Job>();
     let state = shared.clone();
     std::thread::spawn(move || {
@@ -297,7 +331,25 @@ pub fn spawn(pairing: &Pairing, shared: Shared) -> std::io::Result<()> {
             let _ = job.reply.send(reply);
         }
     });
-    http::serve(listener, &pairing.cert_pem, &pairing.key_pem, Arc::new(move |request| answer(&shared, &jobs, request)))
+    let (token, dialer) = (shared.token.clone(), shared.dialer.clone());
+    let server = Server::new(&pairing.cert_pem, &pairing.key_pem, Arc::new(move |request| answer(&shared, &jobs, request)))?;
+    let _ = dialer.set(Dialer::spawn(server.clone(), token));
+    // Every interface, so a new DHCP address doesn't need a restart.
+    let on = if dial::let_in() { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
+    // After a self-update the old process may still hold the port for a moment.
+    let mut attempt = 0;
+    let listener = loop {
+        match TcpListener::bind((on, port())) {
+            Ok(l) => break l,
+            Err(_) if attempt < 20 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    server.listen(listener);
+    Ok(())
 }
 
 /// Pairing for anyone; everything else for the paired Show only.
@@ -319,12 +371,15 @@ fn answer(shared: &Shared, jobs: &mpsc::Sender<Job>, request: Request) -> Answer
             let _ = crate::audio::stream(out, on);
         }));
     }
+    if let Some(reply) = wheel_route(&shared.wheel, &request.method, &request.path, &request.body) {
+        return Answer::Reply(reply);
+    }
     let (reply, answered) = mpsc::channel();
     let _ = jobs.send(Job { request, asked: Instant::now(), reply });
     Answer::Reply(answered.recv_timeout(PC_TIME).unwrap_or_else(|_| Reply::empty(503)))
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -368,6 +423,8 @@ mod tests {
             pair: Default::default(),
             hide_card: Default::default(),
             audio: Default::default(),
+            wheel: Default::default(),
+            dialer: Default::default(),
         }
     }
 

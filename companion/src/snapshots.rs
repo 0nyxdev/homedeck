@@ -1,7 +1,7 @@
 //! `--snapshot DIR`: renders each tab, the button editor and a few states to PNGs, then exits.
 //! For the README and visual checks; it runs without the server, beside the real companion.
 
-use crate::{server, show_settings, AppWindow};
+use crate::{server, show_settings, AppWindow, WheelGame, WheelPerson};
 use slint::ComponentHandle;
 use std::time::Duration;
 
@@ -106,8 +106,19 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_search("toaster".into());
             ui.invoke_search_changed("toaster".into());
         })),
-        ("settings", Box::new(|ui: &AppWindow| {
+        ("wheel", Box::new(|ui: &AppWindow| {
             ui.invoke_clear_search();
+            let person = |name: &str, state: &str, online, here| WheelPerson { name: name.into(), state: state.into(), online, here };
+            ui.set_wheel_people(slint::ModelRc::new(slint::VecModel::from(vec![person("Alex", "Has the wheel open", true, true), person("Sam", "Online", true, false)])));
+            let game = |name: &str, detail: &str| WheelGame { id: name.into(), name: name.into(), detail: detail.into(), link: "".into() };
+            ui.set_wheel_games(slint::ModelRc::new(slint::VecModel::from(vec![game("Broforce", "Installed on this PC"), game("Gang Beasts", "On Steam, not installed on this PC"), game("Monaco", "Installed on this PC")])));
+            ui.set_wheel_group(true);
+            ui.set_wheel_name("Jo".into());
+            ui.set_wheel_name_edit("Jo".into());
+            ui.set_wheel_editing("Gang Beasts".into());
+            ui.set_tab(3);
+        })),
+        ("settings", Box::new(|ui: &AppWindow| {
             ui.set_tab(2);
         })),
     ];
