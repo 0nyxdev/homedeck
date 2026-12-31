@@ -13,6 +13,14 @@ class RemoteSettingsTest {
     private fun apply(vararg edits: Pair<String, String>) = applyRemoteEdits(base, edits.toMap())
 
     @Test
+    fun eachPageHasItsOwnBackgroundSwitch() {
+        assertEquals("every switch names a page", emptySet<String>(), BACKGROUND_PAGES.keys - com.homedeck.Page.entries.map { it.name }.toSet())
+        val s = apply("backgroundHOME" to "true", "backgroundCLOCK" to "false").getOrThrow()
+        assertEquals(setOf("HOME"), s.backgroundPages)
+        assertEquals("true", remoteFields(s, emptyMap()).first { it.key == "backgroundHOME" }.value)
+    }
+
+    @Test
     fun weatherOnTheClockIsASwitchThatKeepsAChosenEntity() {
         val on = apply("clockWeather" to "true").getOrThrow()
         assertEquals("auto", on.haWeatherEntity)

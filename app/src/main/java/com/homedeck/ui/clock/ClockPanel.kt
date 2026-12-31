@@ -1,7 +1,6 @@
 package com.homedeck.ui.clock
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,12 +18,10 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,8 +34,6 @@ import com.homedeck.settings.Settings
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.trendArrow
-import com.homedeck.settings.ClockBackdrop
-import java.io.File
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -60,15 +55,8 @@ fun ClockPanel(
     mediaControls: (@Composable () -> Unit)? = null,
     /** "12° Cloudy" from Home Assistant, shown after the date. */
     weather: String? = null,
-    /** The picture for [ClockBackdrop.PICTURE]. */
-    wallpaper: File? = null,
-    /** False while something covers the clock, so its backdrop stops moving. */
-    visible: () -> Boolean = { true },
 ) {
-    // Grey text is hard to read over a picture, so it moves most of the way to the main text colour there.
-    val p = LocalPalette.current.let {
-        if (settings.clockBackdrop == ClockBackdrop.PICTURE) it.copy(muted = lerp(it.muted, it.text, 0.7f)) else it
-    }
+    val p = LocalPalette.current
     val nowMs by rememberNowMillis(if (settings.clockShowSeconds) 1_000L else 60_000L)
     val now = localDateTime(nowMs)
 
@@ -80,10 +68,8 @@ fun ClockPanel(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(p.background)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress),
     ) {
-        ClockBackdrop(settings.clockBackdrop, settings.animationsEnabled, visible, wallpaper, Modifier.matchParentSize())
         val mediaHeight = 64.dp
         val mediaGap = 24.dp
         val footerSpace = 48.dp
@@ -126,7 +112,7 @@ fun ClockPanel(
                     Modifier.padding(horizontal = 16.dp).heightIn(min = mediaHeight),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CompositionLocalProvider(LocalPalette provides p) { mediaControls() }
+                    mediaControls()
                 }
             }
         }

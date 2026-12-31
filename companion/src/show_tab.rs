@@ -256,7 +256,7 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
     ui.on_choose_wallpaper(move |i| {
         let Some(ui) = weak.upgrade() else { return };
         let (weak, showing) = (weak.clone(), f.borrow().saved(i as usize).as_deref() == Some(PICTURE));
-        let dialog = rfd::FileDialog::new().set_title("Choose a picture for the clock").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]);
+        let dialog = rfd::FileDialog::new().set_title("Choose a background picture").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]);
         crate::buttons_tab::pick_file(&ui, dialog, move |path| {
             let stored = crate::wallpaper::store(&path);
             crate::on_ui(&weak, move |ui| {
@@ -266,7 +266,7 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
                 ui.set_toast(match stored {
                     Err(e) => e.into(),
                     Ok(()) if showing => "The Echo Show will change its picture in a moment.".into(),
-                    Ok(()) => "Select Apply to show it on the clock.".into(),
+                    Ok(()) => "Select Apply to show it on the Echo Show.".into(),
                 });
             });
         });

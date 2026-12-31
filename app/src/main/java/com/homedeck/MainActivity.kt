@@ -93,6 +93,8 @@ import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
 import com.homedeck.ui.Palette
 import com.homedeck.ui.clock.ClockPanel
+import com.homedeck.ui.clock.PageBackground
+import com.homedeck.ui.clock.rememberBackgroundPicture
 import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.glucose.GlucosePanel
 import com.homedeck.ui.rememberAnimatedPalette
@@ -523,6 +525,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
     }
 
+    val picture = rememberBackgroundPicture(settings, app.wallpaper.file.collectAsState().value)
     Box(modifier = Modifier.fillMaxSize()) {
         // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
         // a visible stutter, and there are only a few pages.
@@ -530,7 +533,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it].tag }) { position ->
             val page = pages[position]
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(page.tag)) {
+            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(page.tag)) { PageBackground(settings, page.name, picture, { !covered && !settingsShown && currentPage() == page }) {
                 when (page) {
                     Page.WHEEL -> WheelPage(
                         pcPairing,
@@ -551,11 +554,9 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onTap = { secretTap(null) },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         weather = app.weather.collectAsState().value,
-                        wallpaper = app.wallpaper.file.collectAsState().value,
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
                             { ClockPcMedia(state, onOpen = { goTo(Page.PC) }) }
                         },
-                        visible = { !covered && !settingsShown && currentPage() == Page.CLOCK },
                         modifier = Modifier.fillMaxSize(),
                     )
                     UpdateButton(app, Modifier.align(Alignment.TopEnd).padding(16.dp))
@@ -569,7 +570,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                     )
                     Page.QUICK -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
                 }
-            }
+            } }
         }
 
         if (Page.CLOCK !in pages && Page.QUICK !in pages && !settingsOpen) {

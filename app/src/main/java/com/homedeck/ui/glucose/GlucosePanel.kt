@@ -172,7 +172,6 @@ fun GlucosePanel(
     Row(
         modifier = modifier
             .fillMaxSize()
-            .background(p.background)
             .padding(start = 32.dp, top = 24.dp, end = 24.dp, bottom = 32.dp), // bottom clears the page dots
     ) {
         Column(modifier = Modifier.width(332.dp).fillMaxHeight()) {

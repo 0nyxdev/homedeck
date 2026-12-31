@@ -78,6 +78,7 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     choice("clock_font", Settings::clockFont) { copy(clockFont = it) },
     flag("clock_bold", Settings::clockBold) { copy(clockBold = it) },
     choice("clock_backdrop", Settings::clockBackdrop) { copy(clockBackdrop = it) },
+    text("background_pages", { it.backgroundPages.joinToString(",") }) { v -> copy(backgroundPages = v.split(',').filterTo(mutableSetOf(), BACKGROUND_PAGES::containsKey)) },
     StoredSetting(
         write = { s -> if (s.clockColorRgb == null) remove(CLOCK_COLOR) else this[CLOCK_COLOR] = s.clockColorRgb },
         read = { copy(clockColorRgb = it[CLOCK_COLOR]) },

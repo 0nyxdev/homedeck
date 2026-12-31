@@ -457,7 +457,7 @@ internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String
         }
     }
     Column(
-        Modifier.fillMaxSize().background(p.background).padding(horizontal = 32.dp, vertical = 24.dp),
+        Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -535,7 +535,7 @@ private fun PcScreen(state: PcMediaState, macs: List<String>, modifier: Modifier
     val p = LocalPalette.current
     Column(
         // Bottom padding clears the page dots.
-        modifier.fillMaxSize().background(p.background).padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 34.dp),
+        modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 34.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

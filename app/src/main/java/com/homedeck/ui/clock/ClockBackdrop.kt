@@ -1,9 +1,12 @@
 package com.homedeck.ui.clock
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -19,7 +22,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import com.homedeck.settings.ClockBackdrop
+import com.homedeck.settings.Settings
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
 import kotlinx.coroutines.Dispatchers
@@ -32,18 +37,42 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Darkens a picture so the time stays easy to read over any of them. */
+/** Darkens a picture so the time stays easy to read over any of them; more on pages with small text. */
 private const val SCRIM = 0.35f
+private const val PAGE_SCRIM = 0.6f
+
+/**
+ * A page over the background, if it has one. Grey text is hard to read over a picture, so there it moves most of the
+ * way to the main text colour.
+ */
+@Composable
+internal fun PageBackground(settings: Settings, page: String, picture: ImageBitmap?, visible: () -> Boolean, content: @Composable BoxScope.() -> Unit) {
+    val style = if (page in settings.backgroundPages) settings.clockBackdrop else ClockBackdrop.NONE
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxSize()) {
+        ClockBackdrop(style, settings.animationsEnabled, visible, picture, if (page == "CLOCK") SCRIM else PAGE_SCRIM, Modifier.matchParentSize())
+        CompositionLocalProvider(LocalPalette provides if (style == ClockBackdrop.PICTURE) p.copy(muted = lerp(p.muted, p.text, 0.7f)) else p) { content() }
+    }
+}
+
+/** The picture chosen in the companion, decoded once for every page, while it is the background. */
+@Composable
+internal fun rememberBackgroundPicture(settings: Settings, file: File?): ImageBitmap? {
+    val wanted = file.takeIf { settings.clockBackdrop == ClockBackdrop.PICTURE }
+    return produceState<ImageBitmap?>(null, wanted) {
+        value = withContext(Dispatchers.IO) { wanted?.let { BitmapFactory.decodeFile(it.path) }?.asImageBitmap() }
+    }.value
+}
 
 private const val FRAME_MS = 125L // ~8 fps: the motion is slow, so more frames only cost power.
 
 /**
- * Screensaver behind the clock. Everything drifts, so it also spreads wear across the panel.
+ * Screensaver behind a page. Everything drifts, so it also spreads wear across the panel.
  * Brightness follows the palette's text colour, so night and the all-red look stay dim; still when [animate] is off,
  * and while [visible] is false: every page stays composed, and the screen can be off over this one.
  */
 @Composable
-fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, visible: () -> Boolean, wallpaper: File? = null, modifier: Modifier = Modifier) {
+private fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, visible: () -> Boolean, picture: ImageBitmap?, scrim: Float, modifier: Modifier) {
     if (style == ClockBackdrop.NONE) return
     val p = LocalPalette.current
     val t = remember { mutableFloatStateOf(0f) }
@@ -55,7 +84,7 @@ fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, visible: () -> Boolean
             }
         }
     }
-    // Its own layer: each frame redraws only the backdrop, not the clock on top.
+    // Its own layer: each frame redraws only the backdrop, not the page on top.
     // Clipped, because the picture and the blobs reach past the edge and would show on the pages either side.
     val layer = modifier.graphicsLayer(clip = true)
     val level = maxOf(p.text.red, p.text.green, p.text.blue)
@@ -90,9 +119,6 @@ fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, visible: () -> Boolean
             }
         }
         ClockBackdrop.PICTURE -> {
-            val picture by produceState<ImageBitmap?>(null, wallpaper) {
-                value = withContext(Dispatchers.IO) { wallpaper?.let { BitmapFactory.decodeFile(it.path) }?.asImageBitmap() }
-            }
             // Multiplied by the text colour, it dims at night and turns red with the all-red look.
             val tint = remember(p.text) { ColorFilter.tint(p.text, BlendMode.Multiply) }
             Canvas(layer) {
@@ -108,7 +134,7 @@ fun ClockBackdrop(style: ClockBackdrop, animate: Boolean, visible: () -> Boolean
                     )
                     scale(scale, scale, Offset.Zero)
                 }) { drawImage(image, colorFilter = tint) }
-                drawRect(Color.Black.copy(alpha = SCRIM))
+                drawRect(Color.Black.copy(alpha = scrim))
             }
         }
         ClockBackdrop.NONE -> Unit

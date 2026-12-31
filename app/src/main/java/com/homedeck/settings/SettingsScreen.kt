@@ -395,9 +395,14 @@ internal fun SettingsScreen(
                                 ToggleRow("Leading zero", d.clockLeadingZero) { d = d.copy(clockLeadingZero = it) }
                                 ToggleRow("Bold", d.clockBold) { d = d.copy(clockBold = it) }
                                 ChoiceRow("Font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
-                                ChoiceRow("Background", d.clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { d = d.copy(clockBackdrop = it) }
                                 TextRow("Colour", clockColorHex, placeholder = "Theme (hex RRGGBB)") { clockColorHex = it }
                                 ToggleRow("Show glucose", d.clockShowGlucose) { d = d.copy(clockShowGlucose = it) }
+                            }
+                            Group("Background", footer = "Choose the picture in the PC companion.") {
+                                ChoiceRow("Background", d.clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { d = d.copy(clockBackdrop = it) }
+                                if (d.clockBackdrop != ClockBackdrop.NONE) BACKGROUND_PAGES.forEach { (page, name) ->
+                                    ToggleRow("$name page", page in d.backgroundPages) { d = d.withBackground(page, it) }
+                                }
                             }
                             Group("Interface") {
                                 ToggleRow("Page dots", d.showPageIndicators) { d = d.copy(showPageIndicators = it) }

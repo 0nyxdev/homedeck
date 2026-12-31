@@ -85,6 +85,12 @@ private fun sound(type: AlarmType, label: String) =
         options = { s, _, files -> soundChoices(s.alarmSounds[type] ?: BUILT_IN_SOUND, files).map { RemoteOption(it, soundLabel(it, files)) } },
         get = { it.alarmSounds[type] ?: BUILT_IN_SOUND }, set = { s, v -> s.withAlarmSound(type, v) })
 
+private fun background(key: String): Spec {
+    val page = key.removePrefix("background")
+    return bool(key, "Display", "Behind the ${BACKGROUND_PAGES.getValue(page).replaceFirstChar { if (page == "PC") it else it.lowercaseChar() }} page",
+        { page in it.backgroundPages }) { withBackground(page, it) }
+}
+
 private val specs: List<Spec> = listOf(
     choice<ThemeMode>("themeMode", "Display", "Theme", ::themeLabel, { it.themeMode }) { copy(themeMode = it) },
     choice<NightStyle>("nightStyle", "Display", "Night look", { if (it == NightStyle.RED) "Red" else "Dimmed colour" },
@@ -118,7 +124,14 @@ private val specs: List<Spec> = listOf(
     bool("clockBold", "Display", "Bold clock", { it.clockBold }) { copy(clockBold = it) },
     choice<ClockFont>("clockFont", "Display", "Clock font", { it.name.lowercase().replaceFirstChar(Char::uppercase) },
         { it.clockFont }) { copy(clockFont = it) },
-    choice<ClockBackdrop>("clockBackdrop", "Display", "Clock background", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
+    choice<ClockBackdrop>("clockBackdrop", "Display", "Background", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
+    background("backgroundCLOCK"),
+    background("backgroundPC"),
+    background("backgroundHOME"),
+    background("backgroundGLUCOSE"),
+    background("backgroundGAMES"),
+    background("backgroundWHEEL"),
+    background("backgroundQUICK"),
     Spec("clockColorRgb", "Display", "Clock colour (hex RRGGBB, blank = theme)", "text",
         get = { s -> s.clockColorRgb?.let { "%06X".format(it) }.orEmpty() },
         set = { s, v ->
@@ -235,7 +248,7 @@ private val exportKeys = setOf(
     "ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
     "homePage", "homeEntities", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
-)
+) + BACKGROUND_PAGES.keys.map { "background$it" }
 
 /** The exportable settings as typed JSON values. */
 internal fun exportSettings(s: Settings): JsonObject = buildJsonObject {

@@ -25,6 +25,14 @@ enum class NightStyle { DIM_COLOUR, RED }
 enum class ClockFont { SANS, SERIF, MONO }
 enum class ClockBackdrop { NONE, AURORA, STARS, PICTURE }
 
+/** The pages that can have the background, by the name of their Page, with what Settings calls them. */
+internal val BACKGROUND_PAGES = linkedMapOf(
+    "CLOCK" to "Clock", "PC" to "PC", "HOME" to "Home", "GLUCOSE" to "Glucose", "GAMES" to "Games", "WHEEL" to "Game wheel", "QUICK" to "Quick controls",
+)
+
+internal fun Settings.withBackground(page: String, on: Boolean): Settings =
+    copy(backgroundPages = if (on) backgroundPages + page else backgroundPages - page)
+
 /** Inclusive ranges enforced by [Settings.validationError] and clamped on load. */
 object SettingsLimits {
     val THRESHOLD_MGDL = 20..600
@@ -91,8 +99,10 @@ data class Settings(
     val clockLeadingZero: Boolean = true,
     val clockFont: ClockFont = ClockFont.SANS,
     val clockBold: Boolean = false,
-    /** Drawn behind the clock, moving slowly: a pattern, or the picture chosen in the companion. */
+    /** Drawn behind the pages in [backgroundPages], moving slowly: a pattern, or the picture chosen in the companion. */
     val clockBackdrop: ClockBackdrop = ClockBackdrop.NONE,
+    /** Keys of [BACKGROUND_PAGES]. */
+    val backgroundPages: Set<String> = setOf("CLOCK"),
     /** 0xRRGGBB, or null for the theme colour. */
     val clockColorRgb: Int? = null,
     val clockShowGlucose: Boolean = true,
