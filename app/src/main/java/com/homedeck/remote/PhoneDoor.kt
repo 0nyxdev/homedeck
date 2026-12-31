@@ -175,7 +175,7 @@ internal class PhoneDoor(
         const val MAX_TRIES = 5
         private const val MAX_PHONES = 6
         private const val GREETING_MS = 8_000
-        /** The phone asks every 2 s while its app is open. */
+        /** The phone asks twice a second while its app is open. */
         private const val IDLE_MS = 30_000
         private const val RETRY_MS = 30_000L
         private const val ALIAS = "homedeck_phone_door"

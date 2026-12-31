@@ -66,6 +66,12 @@ data class PhoneAsk(
     val edits: Map<String, String> = emptyMap(),
     /** The page to move the Show to. */
     val page: String? = null,
+    /** With [page] while a finger is still swiping: how far from it, -0.5 to 0.5 of a page. Null when let go. */
+    val offset: Float? = null,
+    /** Only what changes by itself is wanted back, not the settings: for swiping, and for keeping up. */
+    val brief: Boolean = false,
+    /** Asks for a picture of the Show's screen, unless it still is the one with this hash. */
+    val look: String? = null,
     /** Silences the alarm called this (see [ShowAlarm.type]), by the Show's own rules. Refused when another is sounding by now. */
     val dismiss: String? = null,
     val snooze: String? = null,
@@ -73,11 +79,17 @@ data class PhoneAsk(
     val pauseMinutes: Int? = null,
     /** Mute mode, as the button on top of the Show. */
     val mute: Boolean? = null,
+    /** Turns the Show's screen on or off. */
+    val screen: Boolean? = null,
     /** Plays an alarm type's sound on the Show for a few seconds. */
     val testAlarm: String? = null,
     /** A JPEG for behind the Show's pages, in base64. */
     val picture: String? = null,
 )
+
+/** The Show's screen while it stood still on [page]. */
+@Serializable
+data class ShowPicture(val page: String, val hash: String, /** In base64. */ val jpeg: String)
 
 /** The alarm sounding on the Show, in words the phone can show as they are. */
 @Serializable
@@ -98,6 +110,8 @@ data class PhoneReply(
     val error: String? = null,
     /** The phone isn't, or is no longer, paired. */
     val unpaired: Boolean = false,
+    /** Only [page], [alarm] and [picture] are filled in; the rest is as it was. */
+    val brief: Boolean = false,
     /** After pairing: this phone's token, and the Show's own proof of knowing the code. */
     val token: String? = null,
     val proof: String? = null,
@@ -111,6 +125,7 @@ data class PhoneReply(
     val pausedUntil: String = "",
     /** The setting behind the screen's brightness now: the night's or the day's. */
     val brightnessKey: String = "",
+    val picture: ShowPicture? = null,
 )
 
 /** The Show's screen, which a picture has to fill. */

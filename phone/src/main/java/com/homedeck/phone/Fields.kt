@@ -54,7 +54,7 @@ internal fun shownValue(f: RemoteField, value: String = f.value): String = when 
     "choice" -> f.options.firstOrNull { it.value == value }?.label ?: value
     "days" -> DAYS.filterIndexed { i, _ -> value.getOrNull(i) == '1' }.let { if (it.size == 7) "Every day" else it.joinToString(" ").ifEmpty { "None" } }
     "order" -> inOrder(value, f.options.map { it.value }).joinToString(", ") { v -> f.options.first { it.value == v }.label }
-    else -> if (value.isBlank()) "Not set" else "$value ${f.unit}".trim()
+    else -> if (value.isBlank()) "Not set" else if (f.unit == "%") "$value%" else "$value ${f.unit}".trim()
 }
 
 /** Changes a setting, after asking when it is about glucose alarms. */

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -272,6 +273,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
             touches.intValue++ // starts the timers again
         }
     }
+    LaunchedEffect(Unit) { app.screenOff.collect { blanked = true } }
     val muted by app.muteButton.collectAsState()
     val off = blanked || darkBlanked || (settings.muteScreenControl && muted)
     val scale by remember(settings.ambientDim, settings.fullLux) {
@@ -524,11 +526,27 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
     // Swiped on the phone. The latest wins, also in the middle of a move.
     LaunchedEffect(Unit) {
-        app.pageMoves.collectLatest { page ->
+        app.pageMoves.collectLatest { (page, offset) ->
             settingsOpen = false
             pongus = false
-            pages.indexOf(page).takeIf { it >= 0 }?.let { pagerState.animateScrollToPage(it) }
+            val at = pages.indexOf(page).takeIf { it >= 0 } ?: return@collectLatest
+            if (offset != null) {
+                // Under a finger on the phone. Not animated: the next position is there before an animation has drawn a frame.
+                pagerState.scrollToPage(at, offset)
+                delay(1_000) // the phone is gone: don't stay between two pages
+            }
+            pagerState.animateScrollToPage(at)
         }
+    }
+
+    // For the phone's picture of this screen. Nothing typed in Settings, nor a pairing code there, is ever in it.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { currentPage().takeUnless { pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f || settingsShown || covered || pongus } }.collect { app.pageStill.value = it }
+    }
+    val window = LocalActivity.current?.window
+    DisposableEffect(window) {
+        app.window = window
+        onDispose { if (app.window === window) app.window = null }
     }
 
     // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.

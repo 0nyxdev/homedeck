@@ -1,11 +1,15 @@
 package com.homedeck.phone
 
 import android.app.Application
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.homedeck.link.CODE_LENGTH
@@ -60,7 +64,16 @@ internal class EchoModel(app: Application) : AndroidViewModel(app) {
 
     private val asks = Channel<PhoneAsk>(Channel.UNLIMITED)
 
+    /** Only the latest counts: a swipe has no use for where the finger was. */
+    private val moves = Channel<PhoneAsk>(Channel.CONFLATED)
+
+    /** What the Show's pages looked like when last seen. */
+    val pictures = mutableStateMapOf<String, ImageBitmap>()
+
     fun ask(ask: PhoneAsk) { asks.trySend(ask) }
+
+    /** Moves the Show to [page], or along with a finger, [offset] of a page away from it. */
+    fun move(page: String, offset: Float?) { moves.trySend(PhoneAsk(page = page, offset = offset, brief = true)) }
 
     fun edit(key: String, value: String) = ask(PhoneAsk(edits = mapOf(key to value)))
 
@@ -70,27 +83,37 @@ internal class EchoModel(app: Application) : AndroidViewModel(app) {
         val show = echo.show
         var link: PhoneLink? = null
         var again: PhoneAsk? = null
-        while (asks.tryReceive().isSuccess) Unit // meant for when it was asked
+        var seen = ""
+        var polls = 0
+        while (asks.tryReceive().isSuccess || moves.tryReceive().isSuccess) Unit // meant for when it was asked
         try {
             while (true) {
                 val ask = again ?: if (link == null) PhoneAsk() else select {
                     asks.onReceive { it }
-                    onTimeout(POLL_MS) { PhoneAsk() }
+                    moves.onReceive { it }
+                    // The screen every other time and the settings every fourth: those are more work for the Show.
+                    onTimeout(POLL_MS) { polls++; PhoneAsk(brief = polls % 4 != 3, look = seen.takeIf { polls % 2 == 0 }) }
                 }
-                val asked = ask != PhoneAsk()
+                val asked = ask.copy(brief = false, look = null, offset = null) != PhoneAsk() && ask.offset == null
                 try {
-                    val got = withContext(Dispatchers.IO) {
-                        link?.ask(ask) ?: PhoneLink(show.host, fingerprint = show.fingerprint).let {
+                    val (got, picture) = withContext(Dispatchers.IO) {
+                        val got = link?.ask(ask) ?: PhoneLink(show.host, fingerprint = show.fingerprint).let {
                             link = it
                             it.ask(ask.copy(token = show.token))
                         }
+                        got to got.picture?.let { p -> Base64.getDecoder().decode(p.jpeg).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
                     }
                     again = null
                     if (got.unpaired) {
                         messages.trySend("${echo.name} removed this phone. Pair it again.")
                         return forget(echo)
                     }
-                    reply = got
+                    got.picture?.let {
+                        seen = it.hash
+                        if (picture != null) pictures[it.page] = picture.asImageBitmap()
+                    }
+                    // Without the picture, or each one would redraw everything.
+                    reply = reply?.takeIf { got.brief }?.copy(page = got.page, alarm = got.alarm) ?: got.copy(picture = null)
                     offline = null
                     got.error?.let { messages.trySend(it) }
                 } catch (e: IOException) {
@@ -165,7 +188,10 @@ internal class EchoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun choose(fingerprint: String) {
-        if (echo?.show?.fingerprint != fingerprint) reply = null // that was the other one's
+        if (echo?.show?.fingerprint != fingerprint) { // these were the other one's
+            reply = null
+            pictures.clear()
+        }
         prefs.edit().putString("chosen", fingerprint).apply()
         offline = null
         chosen = fingerprint
@@ -174,10 +200,11 @@ internal class EchoModel(app: Application) : AndroidViewModel(app) {
     fun forget(echo: Echo) {
         save(echos - echo)
         reply = null
+        pictures.clear()
     }
 
     private companion object {
-        const val POLL_MS = 2_000L
+        const val POLL_MS = 500L
         const val RETRY_MS = 3_000L
     }
 }
