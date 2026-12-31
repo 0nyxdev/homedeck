@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.wheel
 
 import android.graphics.BitmapFactory
 import android.os.SystemClock
@@ -7,53 +7,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcRefused
+import com.homedeck.media.WheelRound
+import com.homedeck.media.WheelView
+import com.homedeck.media.isUnreachable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
-
-@Serializable
-internal data class WheelSeat(val id: String, val name: String = "", val here: Boolean = false, val online: Boolean = false)
-
-@Serializable
-internal data class WheelSlice(val id: String, val name: String)
-
-@Serializable
-internal data class WheelRound(
-    /** Changes each time the round moves on. */
-    val n: String,
-    val ageMs: Long = 0,
-    val players: List<String> = emptyList(),
-    val spinner: String = "",
-    val canSpin: Boolean = false,
-    /** The slice it lands on, decided the moment someone spins, and how far across it. */
-    val pick: Int? = null,
-    val land: Float = .5f,
-    val votes: Map<String, Boolean> = emptyMap(),
-    val voteMs: Long = 45_000,
-    val outcome: Boolean? = null,
-    val decidedMs: Long = 0,
-    /** "installed" on this Show's PC, "store" when only its Steam page can be opened, or "". */
-    val launch: String = "",
-)
-
-/** The game wheel as the companion last described it. [round] is null between games. */
-@Serializable
-internal data class WheelView(
-    val me: String,
-    val group: Boolean = false,
-    val people: List<WheelSeat> = emptyList(),
-    val slices: List<WheelSlice> = emptyList(),
-    val round: WheelRound? = null,
-) {
-    val myName get() = people.firstOrNull { it.id == me }?.name.orEmpty()
-}
 
 /** What is on the screen. All but the lobby follow from how long ago the round moved on, so every Show agrees. */
 internal enum class Scene { LOBBY, DRAW, READY, SPIN, REVEAL, VOTE, PASSED, FAILED }

@@ -9,8 +9,8 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.homedeck.glucose.GlucoseReading
+import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.Trend
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.ThemeMode

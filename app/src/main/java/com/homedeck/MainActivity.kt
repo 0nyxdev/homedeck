@@ -8,15 +8,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,8 +52,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -83,18 +75,16 @@ import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.device.nextDark
 import com.homedeck.device.roomScale
+import com.homedeck.games.GamesPage
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.home.HomePage
 import com.homedeck.media.ClockPcMedia
 import com.homedeck.media.PcMediaAction
-import com.homedeck.media.GamesPage
-import com.homedeck.media.WheelPage
 import com.homedeck.media.PcPage
 import com.homedeck.media.rememberPcMedia
 import com.homedeck.settings.NightStyle
 import com.homedeck.settings.OnboardingScreen
-import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.inQuietHours
 import com.homedeck.ui.DayPalette
@@ -108,6 +98,7 @@ import com.homedeck.ui.glucose.GlucosePanel
 import com.homedeck.ui.rememberAnimatedPalette
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.resolveNight
+import com.homedeck.wheel.WheelPage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -117,26 +108,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Date
 import kotlin.math.max
 
-private const val PAGE_PC = 0
-private const val PAGE_CLOCK = 1
-private const val PAGE_GLUCOSE = 2
-private const val PAGE_QUICK = 3
-/** Only with the games page turned on. Left of the PC page, so its number is out of order: see [pagesShown]. */
-private const val PAGE_GAMES = 4
-/** Only with the game wheel turned on. The furthest left. */
-private const val PAGE_WHEEL = 5
-/** Only with the Home page turned on. Between the clock (or glucose) and the quick page. */
-private const val PAGE_HOME = 6
-
-/** Page numbers in the order they are swiped through. */
-private fun pagesShown(s: Settings) = listOfNotNull(
-    PAGE_WHEEL.takeIf { s.wheelPage }, PAGE_GAMES.takeIf { s.gamesPage }, PAGE_PC.takeIf { s.pcPage }, PAGE_CLOCK.takeIf { s.clockPage },
-    PAGE_GLUCOSE.takeIf { s.glucoseEnabled && s.glucosePage }, PAGE_HOME.takeIf { s.homePage }, PAGE_QUICK.takeIf { s.quickPage },
-).ifEmpty { listOf(PAGE_QUICK) }
-
-/** Easter egg: seven quick taps on the clock, or the page dots last, first, last, first. */
-private const val CLOCK_TAP = -1
-private val PONGUS_COMBOS = listOf(List(7) { CLOCK_TAP }, listOf(PAGE_QUICK, PAGE_PC, PAGE_QUICK, PAGE_PC))
+/** Easter egg: seven quick taps on the clock (null here), or the dots of these pages. */
+private val PONGUS_COMBOS = listOf(List(7) { null }, listOf(Page.QUICK, Page.PC, Page.QUICK, Page.PC))
 internal const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
@@ -301,17 +274,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     )
     LaunchedEffect(off, night, dimmed, muted, scale, settings.nightBrightness, settings.dayBrightnessPercent, settings.mutedBrightnessPercent) {
         val window = (context as ComponentActivity).window
-        val low = max(settings.nightBrightness, 1) / 100f
-        val chosen = when {
-            night -> settings.nightBrightness / 100f * scale
-            dimmed -> low
-            else -> settings.dayBrightnessPercent / 100f * scale
-        }
-        val level = when {
-            off -> 0f
-            muted -> minOf(chosen, settings.mutedBrightnessPercent / 100f)
-            else -> chosen
-        }.coerceAtLeast(if (off) 0f else 0.01f)
+        val level = screenLevel(settings, off, night, dimmed, muted, scale)
         window.attributes = window.attributes.apply { screenBrightness = level }
         app.screenBrightness = level
         (context as? MainActivity)?.hideBars()
@@ -404,8 +367,8 @@ private fun MutedLabel(modifier: Modifier, until: String?, alarms: Boolean, onUn
 @Composable
 private fun PhoneIndicator(app: HomeDeckApp, modifier: Modifier) {
     val p = LocalPalette.current
-    val away by app.phoneAway.collectAsState()
-    val answered by app.phoneAnswered.collectAsState()
+    val away by app.phone.away.collectAsState()
+    val answered by app.phone.answered.collectAsState()
     val label = if (away) "Phone away, alarms paused" else if (answered) "Phone in range" else "Checking for phone"
     Row(modifier.clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_phone), null, Modifier.size(16.dp), tint = if (away) p.warn else p.muted)
@@ -458,7 +421,7 @@ private fun UpdateButton(app: HomeDeckApp, modifier: Modifier) {
 }
 
 @Composable
-private fun PageDots(pagerState: PagerState, pages: List<Int>, modifier: Modifier, onTap: (Int) -> Unit) {
+private fun PageDots(pagerState: PagerState, pages: List<Page>, modifier: Modifier, onTap: (Page) -> Unit) {
     val p = LocalPalette.current
     Row(modifier.padding(bottom = 4.dp)) {
         pages.forEachIndexed { i, page ->
@@ -481,23 +444,23 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
     val pages by rememberUpdatedState(pagesShown(settings))
     val startPanel by rememberUpdatedState(settings.defaultPanel)
-    fun restingPage() = if (PAGE_CLOCK in pages) PAGE_CLOCK else pageOf(startPanel).takeIf { it in pages } ?: pages.first()
+    fun restingPage() = restingPage(pages, startPanel)
     val pagerState = rememberPagerState(
-        initialPage = pages.indexOf(listOf(lastPage, pageOf(startPanel), restingPage()).first { it in pages }),
+        initialPage = pages.indexOf(listOf(Page.entries.getOrNull(lastPage), startPanel.page, restingPage()).first { it in pages }),
         pageCount = { pages.size },
     )
-    /** The page number on screen; the pager itself counts positions. */
+    /** The page on screen; the pager itself counts positions. */
     fun currentPage() = pages.getOrElse(pagerState.currentPage) { restingPage() }
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var pongus by remember { mutableStateOf(false) }
-    val recentTaps = remember { mutableListOf<Pair<Int, Long>>() }
+    val recentTaps = remember { mutableListOf<Pair<Page?, Long>>() }
     val pcPairing by app.settingsRepo.pcPairing.collectAsState(initial = null)
     // Page reads stay out of this scope (derived state, snapshot flows, PageDots): recomposing here
     // recomposes every page, which costs a dropped frame mid-swipe on the Show.
     val clockMedia by rememberUpdatedState(settings.clockMediaControls)
     val settingsShown by rememberUpdatedState(settingsOpen)
-    val pcShown = { !settingsShown && currentPage().let { it == PAGE_PC || (clockMedia && it == PAGE_CLOCK) } }
+    val pcShown = { !settingsShown && currentPage().let { it == Page.PC || (clockMedia && it == Page.CLOCK) } }
     // "Screen off" is a black cover over these pages, so whatever polls or animates has to stop by itself.
     val covered by rememberUpdatedState(screenOff)
     // The volume buttons still work under it, and need to know whether the PC is there.
@@ -515,7 +478,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         onDispose { MainActivity.pcVolume = null }
     }
 
-    fun secretTap(tap: Int) {
+    fun secretTap(tap: Page?) {
         val now = SystemClock.elapsedRealtime()
         recentTaps.removeAll { now - it.second > 4_000 }
         recentTaps += tap to now
@@ -525,11 +488,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
     }
 
-    fun goTo(page: Int) {
+    fun goTo(page: Page) {
         scope.launch { pagerState.animateScrollToPage(pages.indexOf(page)) }
     }
 
-    LaunchedEffect(pagerState) { snapshotFlow { currentPage() }.collect { lastPage = it } }
+    LaunchedEffect(pagerState) { snapshotFlow { currentPage() }.collect { lastPage = it.ordinal } }
 
     // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.
     LaunchedEffect(Unit) {
@@ -544,7 +507,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     var wheelTurning by remember { mutableStateOf(false) }
     LaunchedEffect(settings.autoReturnMinutes) {
         snapshotFlow { Triple(touches.intValue, currentPage(), wheelTurning) }.collectLatest { (_, page, turning) ->
-            if (settings.autoReturnMinutes > 0 && page != restingPage() && !(page == PAGE_WHEEL && turning)) {
+            if (settings.autoReturnMinutes > 0 && page != restingPage() && !(page == Page.WHEEL && turning)) {
                 delay(settings.autoReturnMinutes * MINUTE_MS)
                 pagerState.animateScrollToPage(pages.indexOf(restingPage()))
             }
@@ -564,50 +527,50 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
         // a visible stutter, and there are only a few pages.
         // Keyed, so turning the games or glucose page on or off leaves the page on screen where it is.
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it] }) { position ->
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it].tag }) { position ->
             val page = pages[position]
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(pageTag(page))) {
+            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(page.tag)) {
                 when (page) {
-                    PAGE_WHEEL -> WheelPage(
+                    Page.WHEEL -> WheelPage(
                         pcPairing,
-                        onPage = { !covered && !settingsShown && currentPage() == PAGE_WHEEL },
+                        onPage = { !covered && !settingsShown && currentPage() == Page.WHEEL },
                         silent = { app.muteButton.value },
                         onTurning = { wheelTurning = it },
                     )
-                    PAGE_HOME -> HomePage(app, settings, onPage = { !covered && !settingsShown && currentPage() == PAGE_HOME })
-                    PAGE_GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == PAGE_GAMES })
-                    PAGE_PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == PAGE_PC })
-                    PAGE_CLOCK -> {
+                    Page.HOME -> HomePage(app.home, settings, onPage = { !covered && !settingsShown && currentPage() == Page.HOME })
+                    Page.GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.GAMES })
+                    Page.PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == Page.PC })
+                    Page.CLOCK -> {
                     ClockPanel(
                         settings = settings,
                         glucose = glucose,
-                        onGlucoseTap = { goTo(PAGE_GLUCOSE) },
+                        onGlucoseTap = { goTo(Page.GLUCOSE) },
                         onLongPress = { settingsOpen = true },
-                        onTap = { secretTap(CLOCK_TAP) },
+                        onTap = { secretTap(null) },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         weather = app.weather.collectAsState().value,
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
-                            { ClockPcMedia(state, onOpen = { goTo(PAGE_PC) }) }
+                            { ClockPcMedia(state, onOpen = { goTo(Page.PC) }) }
                         },
-                        visible = { !covered && !settingsShown && currentPage() == PAGE_CLOCK },
+                        visible = { !covered && !settingsShown && currentPage() == Page.CLOCK },
                         modifier = Modifier.fillMaxSize(),
                     )
                     UpdateButton(app, Modifier.align(Alignment.TopEnd).padding(16.dp))
                     }
-                    PAGE_GLUCOSE -> GlucosePanel(
+                    Page.GLUCOSE -> GlucosePanel(
                         repo = app.glucose,
                         glucose = glucose,
                         settings = settings,
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    else -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
+                    Page.QUICK -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
                 }
             }
         }
 
-        if (PAGE_CLOCK !in pages && PAGE_QUICK !in pages && !settingsOpen) {
+        if (Page.CLOCK !in pages && Page.QUICK !in pages && !settingsOpen) {
             TextButton(
                 onClick = { settingsOpen = true },
                 modifier = Modifier.align(Alignment.TopEnd),
@@ -629,64 +592,4 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
         if (pongus) Pongus(onClose = { pongus = false })
     }
-}
-
-/** Grows from the middle of the screen; a swipe any way throws it off. Leaves by itself so it can't hide the clock all night. */
-@Composable
-private fun Pongus(onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val grow = remember { Animatable(0f) }
-    val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    LaunchedEffect(Unit) { grow.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 120f)) }
-    LaunchedEffect(Unit) {
-        delay(30_000)
-        onClose()
-    }
-    Box(
-        Modifier.fillMaxSize()
-            .drawBehind { drawRect(Color.White, alpha = (grow.value - drag.value.getDistance() / size.width).coerceIn(0f, 1f)) }
-            .pointerInput(Unit) {
-                fun release() {
-                    scope.launch {
-                        val d = drag.value
-                        if (d.getDistance() > 48.dp.toPx()) {
-                            drag.animateTo(d / d.getDistance() * size.width.toFloat(), tween(250))
-                            onClose()
-                        } else {
-                            drag.animateTo(Offset.Zero)
-                        }
-                    }
-                }
-                detectDragGestures(onDragEnd = ::release, onDragCancel = ::release) { change, by ->
-                    change.consume()
-                    scope.launch { drag.snapTo(drag.value + by) }
-                }
-            },
-    ) {
-        Image(
-            painterResource(R.drawable.pongus), "Pongus",
-            Modifier.fillMaxSize().padding(32.dp).graphicsLayer {
-                scaleX = grow.value
-                scaleY = grow.value
-                translationX = drag.value.x
-                translationY = drag.value.y
-            },
-        )
-    }
-}
-
-/** Test tag per pager page; the instrumented pager test finds pages by these. */
-internal fun pageTag(page: Int): String = when (page) {
-    PAGE_WHEEL -> "panel-wheel"
-    PAGE_GAMES -> "panel-games"
-    PAGE_HOME -> "panel-home"
-    PAGE_PC -> "panel-pc"
-    PAGE_CLOCK -> "panel-clock"
-    PAGE_GLUCOSE -> "panel-glucose"
-    else -> "panel-quick"
-}
-
-private fun pageOf(panel: Panel): Int = when (panel) {
-    Panel.CLOCK -> PAGE_CLOCK
-    Panel.GLUCOSE -> PAGE_GLUCOSE
 }

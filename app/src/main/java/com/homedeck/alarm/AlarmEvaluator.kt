@@ -4,8 +4,6 @@ import com.homedeck.glucose.FUTURE_TOLERANCE_MILLIS
 
 /** Supplementary glucose alarms. Not a certified medical device. */
 
-const val MGDL_PER_MMOL = 18.0182
-
 /** Declaration order ranks glucose thresholds. Monitoring interruptions yield to fresh threshold alarms. */
 enum class AlarmType { URGENT_LOW, LOW, STALE, HIGH }
 
@@ -148,30 +146,6 @@ object AlarmEvaluator {
 
 internal const val MINUTE_MILLIS = 60_000L
 
-/** This many checks in a row without an answer and the phone counts as away; one can be missed while it is there. */
-const val PHONE_AWAY_AFTER_CHECKS = 2
-
 /** Low/high/no-data alarms sound only when switched on, not paused, and the phone (if set) is in range. */
 fun alarmsActive(enabled: Boolean, phoneAway: Boolean, pausedUntilMillis: Long, nowMillis: Long): Boolean =
     enabled && !phoneAway && nowMillis >= pausedUntilMillis
-
-/** Alarm hours starting on one day, e.g. 22 to 7. The same hour twice means all day. */
-data class HourWindow(val from: Int, val to: Int) {
-    val allDay get() = from == to
-    val wraps get() = from > to
-}
-
-/**
- * Whether [hour] on [day] is inside the alarm hours, where [windowFor] gives the window starting on a day.
- * A window that wraps midnight belongs to the day it starts on, so 03:00 Saturday is in Friday's 22 to 7.
- */
-fun inAlarmHours(day: java.time.DayOfWeek, hour: Int, windowFor: (java.time.DayOfWeek) -> HourWindow): Boolean {
-    val today = windowFor(day)
-    val yesterday = windowFor(day.minus(1))
-    return today.allDay ||
-        (if (today.wraps) hour >= today.from else hour in today.from until today.to) ||
-        (yesterday.wraps && hour < yesterday.to)
-}
-
-/** Whether [missed] checks in a row mean the phone is away. */
-fun phoneAway(missed: Int): Boolean = missed >= PHONE_AWAY_AFTER_CHECKS

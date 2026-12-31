@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.games
 
 import android.app.Application
 import android.content.ComponentName
@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import com.homedeck.media.PcGame
+import com.homedeck.media.PcGames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

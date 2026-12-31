@@ -4,6 +4,8 @@ import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.soundChoices
 import com.homedeck.alarm.soundLabel
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.formatGlucose
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -66,7 +68,7 @@ private inline fun <reified E : Enum<E>> choice(
 
 private fun threshold(key: String, label: String, get: (Settings) -> Int, set: Settings.(Int) -> Settings) =
     Spec(key, "Glucose", label, "text", unit = { if (it.units == GlucoseUnit.MMOL) "mmol/L" else "mg/dL" },
-        get = { mgdlToDisplay(get(it), it.units) },
+        get = { formatGlucose(get(it).toDouble(), it.units) },
         set = { s, v ->
             s.set(typedThreshold(v, get(s), s.units) ?: throw IllegalArgumentException("$label must be a number"))
         })

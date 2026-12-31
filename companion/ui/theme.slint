@@ -1,0 +1,20 @@
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // Calm and dark, in the manner of Linear and Raycast: near-black base, one quiet raised layer,
+    // thin translucent lines, and a single soft accent kept for what matters.
+    out property <color> bg: #0f0f11;
+    out property <color> card: #17171a;
+    out property <color> stroke: #ffffff12;
+    out property <color> hairline: #ffffff0c;
+    // The standard widgets' own accent, so switches, fields and buttons all agree.
+    out property <color> accent: Palette.accent-background;
+    out property <color> on-accent: Palette.accent-foreground;
+    out property <length> radius: 6px;
+    out property <color> text: #f4f4f5;
+    out property <color> muted: #8e8e93;
+    out property <color> ok: #34c759;
+    out property <color> warn: #ff9f0a;
+    out property <color> danger: #ff6961;
+    out property <string> icons: "Segoe Fluent Icons";
+}
