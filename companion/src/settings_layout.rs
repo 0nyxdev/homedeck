@@ -26,6 +26,7 @@ pub const PAGES: &[Page] = &[
     Page { name: "Screen", glyph: "\u{E706}", about: "Theme, brightness, and when the screen dims or turns off", groups: &[
         group("Appearance", "", &["themeMode", "nightStyle", "animationsEnabled"]),
         group("Brightness", "", &["dayBrightnessPercent", "nightBrightness"]),
+        group("Camera cover", "The night look and brightness, at any hour. Alarms keep their own brightness.", &["cameraCoverDims"]),
         group("When idle", "", &["inactivityDimMinutes", "screenTimeoutMinutes"]),
         group("Room light", "Uses the light sensor above the Echo Show's screen.",
             &["ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkScreenOffMinutes", "darkLux", "fullLux"]),

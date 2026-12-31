@@ -389,6 +389,9 @@ internal fun SettingsScreen(
                                     IntRow("Full brightness from", d.fullLux, "lux", 5) { d = d.copy(fullLux = it) }
                                 }
                             }
+                            Group("Camera cover", footer = "The night look and brightness, at any hour. Alarms keep their own brightness.") {
+                                ToggleRow("Dim while the cover is closed", d.cameraCoverDims) { d = d.copy(cameraCoverDims = it) }
+                            }
                             Group("When idle", footer = "0 turns a timer off.") {
                                 IntRow("Dim after", d.inactivityDimMinutes, "min") { d = d.copy(inactivityDimMinutes = it) }
                                 IntRow("Screen off after", d.screenTimeoutMinutes, "min") { d = d.copy(screenTimeoutMinutes = it) }

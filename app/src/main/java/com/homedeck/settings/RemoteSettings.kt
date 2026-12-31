@@ -111,6 +111,7 @@ private val specs: List<Spec> = listOf(
     hour("quietWeekendEndHour", "Display", "Weekend quiet hours end", { it.quietWeekendEndHour }) { copy(quietWeekendEndHour = it) },
     bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
     bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
+    bool("cameraCoverDims", "Display", "Dim while the camera cover is closed", { it.cameraCoverDims }) { copy(cameraCoverDims = it) },
     bool("litRoomOverridesNight", "Display", "Lit room overrides night dimming", { it.litRoomOverridesNight }) { copy(litRoomOverridesNight = it) },
     bool("darkScreenOff", "Display", "Screen off in the dark", { it.darkScreenOff }) { copy(darkScreenOff = it) },
     number("darkScreenOffMinutes", "Display", "In the dark, screen off after", "min", SettingsLimits.DARK_OFF_MINUTES, { it.darkScreenOffMinutes }) { copy(darkScreenOffMinutes = it) },
@@ -256,7 +257,7 @@ private val exportKeys = setOf(
     "clockMediaControls", "showPageIndicators", "pageOrder", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
-    "ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
+    "ambientDim", "cameraCoverDims", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
     "homePage", "homeEntities", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 ) + BACKGROUND_PAGES.keys.map { "background$it" }

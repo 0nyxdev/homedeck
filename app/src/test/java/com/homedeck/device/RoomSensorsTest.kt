@@ -6,12 +6,24 @@ import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inAlarmHours
 import com.homedeck.settings.inQuietHours
 import com.homedeck.settings.withAlarmHoursMode
+import kotlinx.coroutines.flow.toList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoomSensorsTest {
+    @Test
+    fun theCameraCoverIsReadFromItsPin() {
+        fun pins(level: String) = " gpio-467 (                    |volume-up           ) in  lo IRQ\n" +
+            " gpio-499 (                    |Camera Lens Cover   ) in  $level IRQ\n"
+        assertEquals(true, coverClosed(pins("lo")))
+        assertEquals(false, coverClosed(pins("hi")))
+        assertEquals(null, coverClosed(" gpio-467 (                    |volume-up           ) in  lo IRQ\n"))
+        val none = java.io.File("no-such-file")
+        assertEquals("unreadable counts as open, and ends", listOf(false), kotlinx.coroutines.runBlocking { cameraCovered(none).toList() })
+    }
+
     @Test
     fun brightnessFollowsRoomLight() {
         assertEquals(1f, roomScale(30f, 30), 0f)

@@ -71,7 +71,7 @@ class StoredSettingsTest {
             alarm_phone_check_seconds alarm_quiet_hours alarm_snooze_minutes alarm_sound_high alarm_sound_low alarm_sound_stale
             alarm_sound_urgent_low alarm_start_full alarm_to_hour alarm_volume_percent alarm_weekend_from_hour
             alarm_weekend_separate alarm_weekend_to_hour ambient_dim animations_enabled auto_return_minutes auto_update background_pages
-            blank_during_quiet_hours clock_24h clock_backdrop clock_bold clock_color_rgb clock_font clock_leading_zero
+            blank_during_quiet_hours camera_cover_dims clock_24h clock_backdrop clock_bold clock_color_rgb clock_font clock_leading_zero
             clock_media_controls clock_page clock_seconds clock_show_glucose dark_lux dark_screen_off dark_screen_off_minutes
             day_brightness default_panel full_lux games_page glucose_enabled glucose_page ha_base_url ha_weather_entity
             high_mgdl history_retention_days home_entities home_page hysteresis_mgdl inactivity_dim_minutes kuma_url

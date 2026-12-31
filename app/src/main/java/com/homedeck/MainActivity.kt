@@ -279,7 +279,8 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val litRoom by remember(settings.litRoomOverridesNight) {
         derivedStateOf { settings.litRoomOverridesNight && lux.value != null && !roomDark }
     }
-    val night = resolveNight(settings.themeMode, quiet && !litRoom)
+    val covered by app.coverDims.collectAsState()
+    val night = covered || resolveNight(settings.themeMode, quiet && !litRoom)
     val palette: Palette = rememberAnimatedPalette(
         when {
             night && settings.nightStyle == NightStyle.RED -> NightPalette
