@@ -42,6 +42,7 @@ HomeDeck and the companion send nothing to the project or to any analytics servi
 
 - The Echo Show talks only to services you set up: LibreLinkUp (with the follower login you enter) and, if you add them, your Home Assistant and your Uptime Kuma status page.
 - The Echo Show and the companion talk to each other on your home network.
+- "Let AI apps change settings" in the companion is off unless you turn it on. An AI app you then connect sees your settings, such as alarm levels, addresses and button names, and may send them to its provider. It never sees logins or glucose readings.
 - The companion asks GitHub for the latest release at start and every 6 hours. Nothing about you or your PC is sent. It then updates itself while its window is closed. The Echo Show asks GitHub just as often, and updates itself when no alarm is on and its screen hasn't been touched for 10 minutes; it restarts, which takes a few seconds. Each has its own Update automatically switch.
 
 ## Licence

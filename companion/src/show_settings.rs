@@ -276,13 +276,19 @@ impl ShowSettings {
         self.test_alarm = Some((kind.into(), Instant::now()));
     }
 
-    /// Queues edits for the Show, on top of any it has not confirmed yet.
-    pub fn submit(&mut self, edits: BTreeMap<String, String>) {
+    /// Queues edits for the Show, on top of any it has not confirmed yet, and returns their number.
+    pub fn submit(&mut self, edits: BTreeMap<String, String>) -> u64 {
         let mut all = self.pending.take().map(|p| p.edits).unwrap_or_default();
         all.extend(edits);
         let id = self.next_request_id();
         self.pending = Some(Edits { id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false, ha_sign_in: None, ha_entities: None, macs: Vec::new(), wallpaper: None, screen: false });
         self.outcome = None;
+        id
+    }
+
+    /// Takes back edits the Show hasn't confirmed, unless more were added since.
+    pub fn withdraw(&mut self, id: u64) {
+        self.pending.take_if(|p| p.id == id);
     }
 
     fn next_request_id(&mut self) -> u64 {

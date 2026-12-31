@@ -938,10 +938,10 @@ private fun Ballot(state: WheelState, liveView: WheelView, liveRound: WheelRound
     }
     // Time left to vote.
     val bar by animateFloatAsState(if (liveScene == Scene.VOTE) 1f else 0f, tween(260), label = "bar")
-    if (bar > 0f) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = bar }) {
+    if (bar > 0f) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = bar; translationX = (1 - aside.value) * size.width }) {
         val u = size.height / 480
         val left = (1 - (clock.longValue - state.since - VOTE_MS).toFloat() / (round.voteMs - VOTE_MS)).coerceIn(0f, 1f)
-        val full = 376 * u
+        val full = size.width - (540 + 32 + 32) * u // as wide as the buttons over it
         drawRoundRect(Color.White, Offset(size.width - full - 32 * u, 462 * u), Size(full, 6 * u), CornerRadius(3 * u), alpha = .1f)
         drawRoundRect(Cream, Offset(size.width - full - 32 * u, 462 * u), Size(full * left, 6 * u), CornerRadius(3 * u))
     }

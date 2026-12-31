@@ -3,7 +3,9 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- AI apps such as Claude can change every setting for you, on the Echo Show and in the companion. Turn it on in the companion under App settings.
 - Pull the edge of the game wheel down and let go to spin it.
+- The game wheel no longer shows on the page to its left. The voting timer lines up with the buttons.
 - HomeDeck no longer updates itself while glucose is low, high or close to it, even with alarms muted.
 - The PC can be woken from the PC page when it's asleep.
 - Weather next to the date on the clock, from Home Assistant.

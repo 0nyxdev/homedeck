@@ -13,6 +13,7 @@ mod games;
 mod ha_sign_in;
 mod http;
 mod keys;
+mod mcp;
 mod media;
 mod net;
 mod pairing;
@@ -68,6 +69,10 @@ fn color_hex(c: slint::Color) -> String {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().any(|a| a == "--mcp") {
+        mcp::bridge();
+        return Ok(());
+    }
     if let Some(code) = speaker::run_elevated() {
         std::process::exit(code);
     }
@@ -131,6 +136,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    ui.set_mcp(prefs::pref(mcp::PREF, false));
+    let weak = ui.as_weak();
+    ui.on_copy_mcp(move |command| {
+        let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(mcp::how_to_connect(command))).is_ok();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_toast(if !ok { "Could not copy to the clipboard." } else if command { "Copied. Paste it in a terminal." } else { "Copied. Paste it in the app's MCP settings." }.into());
+        }
+    });
     ui.set_companion_version(updater::VERSION.into());
     ui.set_latest_version("Not checked yet".into());
     if snapshot_dir.is_some() {
@@ -144,6 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shared.wheel.run();
         shared.screen.watch();
         wheel_net::spawn(shared.wheel.clone());
+        mcp::spawn(shared.clone(), ui.as_weak());
     }
     wheel_tab::wheel_controls(&ui, &shared);
     pair_tab::pairing_controls(&ui, &shared, ip, &pairing.fingerprint);
