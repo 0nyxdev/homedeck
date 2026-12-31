@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.os.PowerManager
 import android.os.SystemClock
@@ -95,6 +96,7 @@ open class HomeDeckApp : Application() {
             .launchIn(scope)
         watchPhonePresence()
         watchMuteButton()
+        watchMutedMedia()
         watchWeather()
         bridgeGlucoseToAlarms()
         // Remote support follows its setting; a no-op unless HomeDeck is device owner.
@@ -277,6 +279,24 @@ open class HomeDeckApp : Application() {
                 val expired = until in 1..System.currentTimeMillis()
                 if (expired || until != 0L && !settingsRepo.settings.first().onboardingComplete) settingsRepo.setMutedUntil(0L)
                 delay(30_000L)
+            }
+        }
+    }
+
+    private fun watchMutedMedia() {
+        val audio = getSystemService(AudioManager::class.java)
+        scope.launch {
+            val audioPrefs = getSharedPreferences("mute_button_audio", Context.MODE_PRIVATE)
+            combine(settingsRepo.settings, muteButton) { settings, muted ->
+                settings.onboardingComplete && settings.muteScreenControl && muted
+            }.distinctUntilChanged().collect { mute ->
+                if (mute && !audio.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                    audioPrefs.edit { putBoolean("owns_media_mute", audio.isStreamMute(AudioManager.STREAM_MUSIC)) }
+                } else if (!mute && audioPrefs.getBoolean("owns_media_mute", false)) {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                    audioPrefs.edit { remove("owns_media_mute") }
+                }
             }
         }
     }
