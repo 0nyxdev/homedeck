@@ -14,7 +14,7 @@ It has three parts:
 
 Releases are on the [releases page](https://github.com/0nyxdev/homedeck/releases). On a Windows PC, run `HomeDeckCompanionSetup-<version>.exe`. The companion then installs HomeDeck on the Echo Show and keeps both up to date.
 
-The phone app is [HomeDeck-Phone.apk](https://github.com/0nyxdev/homedeck/releases/download/phone/HomeDeck-Phone.apk), always the newest; it doesn't update itself. Pair it on the Echo Show under Settings, Connections, Pair a phone.
+The phone app is [HomeDeck-Phone.apk](https://github.com/0nyxdev/homedeck/releases/latest/download/HomeDeck-Phone.apk), always the newest; it doesn't update itself. On the Echo Show, Settings, Connections, Pair a phone shows a QR code for it and what to type.
 
 ## Documentation
 
