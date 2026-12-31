@@ -51,13 +51,11 @@ import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsScreen
 import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
-import com.homedeck.settings.inQuietHours
 import com.homedeck.settings.sameServer
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.quick.QuickPanel
 import com.homedeck.ui.rememberNowMillis
-import com.homedeck.ui.resolveNight
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -166,8 +164,7 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
     val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
     val away by app.phone.away.collectAsState()
     val mutedUntil by app.mutedUntil.collectAsState()
-    val covered by app.coverDims.collectAsState()
-    val night = covered || resolveNight(settings.themeMode, settings.inQuietHours(localDateTime(now)))
+    val night by app.night.collectAsState()
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.update(change) }
     QuickPanel(
         glucoseOn = settings.glucoseEnabled,

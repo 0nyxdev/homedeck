@@ -25,10 +25,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,9 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.homedeck.link.RemoteField
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private val DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -85,7 +91,8 @@ internal fun SettingsGroups(groups: List<Pair<String, List<RemoteField>>>, chang
                         Text(f.label, Modifier.weight(1f))
                         Switch(f.value == "true", null)
                     }
-                } else Row(verticalAlignment = Alignment.CenterVertically) {
+                } else if (slides(f)) SliderSetting(f, { change(f, it) }) { editing = f }
+                else Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { editing = f }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.Center) {
                         Text(f.label)
                         Text(shownValue(f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
@@ -97,6 +104,37 @@ internal fun SettingsGroups(groups: List<Pair<String, List<RemoteField>>>, chang
         }
     }
     editing?.let { f -> EditDialog(f, onCancel = { editing = null }) { editing = null; change(f, it) } }
+}
+
+/** Percentages are set by feel; other numbers are typed. */
+internal fun slides(f: RemoteField) = f.type == "number" && f.unit == "%" && f.min != null && f.max != null && f.value.toIntOrNull() != null
+
+/** Sent when let go. Tapping the text types it instead, for an exact number. */
+@Composable
+internal fun SliderSetting(f: RemoteField, onChange: (String) -> Unit, onType: (() -> Unit)? = null) {
+    // Where the finger left it, until the Show answers with its new value. It may not: the change can be cancelled or fail.
+    var dragged by remember(f.key, f.value) { mutableStateOf<Int?>(null) }
+    var letGo by remember(f.key, f.value) { mutableStateOf(false) }
+    LaunchedEffect(f.key, f.value, letGo) {
+        if (letGo) {
+            delay(4_000)
+            dragged = null
+            letGo = false
+        }
+    }
+    val at = dragged ?: f.value.toInt()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(if (onType == null) Modifier else Modifier.clickable(onClickLabel = "Type a number", onClick = onType), Arrangement.spacedBy(16.dp)) {
+            Text(f.label, Modifier.weight(1f))
+            Text(shownValue(f, at.toString()), color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            at.toFloat(), { dragged = it.roundToInt(); letGo = false },
+            Modifier.fillMaxWidth().semantics { contentDescription = f.label },
+            valueRange = f.min!!.toFloat()..f.max!!.toFloat(),
+            onValueChangeFinished = { dragged?.let { letGo = true; onChange(it.toString()) } },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

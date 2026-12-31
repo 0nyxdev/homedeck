@@ -296,6 +296,7 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         val level = screenLevel(settings, off, night, dimmed, muted, scale)
         window.attributes = window.attributes.apply { screenBrightness = level }
         app.screenBrightness = level
+        app.night.value = night
         (context as? MainActivity)?.hideBars()
     }
 

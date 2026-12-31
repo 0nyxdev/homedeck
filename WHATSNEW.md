@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- The phone app has sliders for brightness and alarm volume, with the brightness on its first screen.
 - HomeDeck for your phone: change every setting, swipe between the pages, dismiss or pause alarms, and set a photo as the background. The phone itself never sounds an alarm. Pair it on the Echo Show under Settings, Connections.
 - A small arrow in the clock's corner shows when an update is ready. Tap it to see what's new.
 - Closing the camera cover dims the screen, like at night. Turn it off under Settings, Display.

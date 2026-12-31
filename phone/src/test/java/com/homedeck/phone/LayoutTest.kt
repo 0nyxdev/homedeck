@@ -27,6 +27,14 @@ class LayoutTest {
         assertEquals(fields.map { it.key }.toSet(), shown(fields.map { it.copy(value = "true") }))
     }
 
+    @Test fun percentagesAreSliders() {
+        val brightness = RemoteField("dayBrightnessPercent", "Display", "Day brightness", "number", "80", unit = "%", min = 1, max = 100)
+        assertTrue(slides(brightness))
+        assertFalse("minutes are typed", slides(brightness.copy(unit = "min")))
+        assertFalse(slides(brightness.copy(max = null)))
+        assertFalse(slides(field("clock24h")))
+    }
+
     @Test fun whatChangesAlarmsIsAskedAbout() {
         val off = field("glucoseEnabled", "Glucose")
         val low = field("lowMgDl", "Glucose")
