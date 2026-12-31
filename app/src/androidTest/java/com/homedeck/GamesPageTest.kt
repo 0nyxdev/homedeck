@@ -59,6 +59,8 @@ class GamesPageTest {
             Bitmap.createBitmap(160, 240, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.JPEG, 80, it)
         }.toByteArray()
 
+        // Covers kept from an earlier run would not be asked for again.
+        listOf("game-covers", "game-covers.json").forEach { java.io.File(app.cacheDir, it).deleteRecursively() }
         try {
             MockWebServer().use { mock ->
                 mock.useHttps(tls.sslSocketFactory(), false)

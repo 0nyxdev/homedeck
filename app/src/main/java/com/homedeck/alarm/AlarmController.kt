@@ -17,8 +17,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.MonitoringIssue
-import com.homedeck.settings.GlucoseUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

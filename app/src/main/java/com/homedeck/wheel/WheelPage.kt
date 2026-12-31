@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.wheel
 
 import android.graphics.Paint
 import android.os.SystemClock
@@ -124,6 +124,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.homedeck.R
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcPairing
+import com.homedeck.media.WheelRound
+import com.homedeck.media.WheelSeat
+import com.homedeck.media.WheelView
 import com.homedeck.ui.Inter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable

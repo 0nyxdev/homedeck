@@ -1,0 +1,344 @@
+// What the pages are made of.
+
+import { Switch, LineEdit, ComboBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FieldRow } from "types.slint";
+
+// One raised surface. Used once per row or block, never inside another.
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.stroke;
+}
+
+// Names the group of settings under it.
+export component GroupTitle inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    padding-left: 2px;
+    padding-bottom: 8px;
+    spacing: 2px;
+    Text { text: root.title; font-size: 13px; font-weight: 600; color: Theme.text; }
+    if root.hint != "": Text { text: root.hint; font-size: 11px; color: Theme.muted; wrap: word-wrap; }
+}
+
+// Names a part of the sidebar.
+export component NavHeading inherits Text {
+    height: 30px;
+    x: 14px;
+    vertical-alignment: bottom;
+    font-size: 11px;
+    font-weight: 600;
+    color: Theme.muted;
+}
+
+// How many unsaved changes, in red when one of them can't be sent.
+export component CountBadge inherits Rectangle {
+    in property <int> count;
+    in property <bool> invalid;
+    width: max(16px, n.preferred-width + 8px);
+    height: 16px;
+    border-radius: 8px;
+    background: root.invalid ? Theme.danger : Theme.warn;
+    n := Text { text: root.count; font-size: 10px; font-weight: 700; color: #111113; }
+}
+
+export component PillButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> destructive;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    out property <bool> down: ta.pressed;
+    width: t.preferred-width + 20px;
+    height: 26px;
+    border-radius: 4px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.primary ? (ta.pressed ? Theme.accent.darker(0.15) : ta.has-hover ? Theme.accent.brighter(0.1) : Theme.accent) : (ta.pressed ? #ffffff08 : ta.has-hover ? #ffffff12 : #ffffff0a);
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.stroke;
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    t := Text {
+        text: root.label;
+        font-size: 12px;
+        color: root.primary ? Theme.on-accent : (root.destructive ? Theme.danger : Theme.text);
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> selected;
+    // A dot: something here wants attention.
+    in property <bool> badge;
+    in property <int> changes;
+    in property <bool> invalid;
+    callback clicked;
+    height: 28px;
+    border-radius: 4px;
+    background: root.selected ? #ffffff12 : (ta.has-hover ? #ffffff07 : transparent);
+    animate background { duration: 120ms; }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        Text {
+            vertical-alignment: center;
+            text: root.glyph;
+            font-family: Theme.icons;
+            font-size: 14px;
+            color: root.selected ? Theme.text : Theme.muted;
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.label;
+            font-size: 13px;
+            font-weight: root.selected ? 500 : 400;
+            color: root.selected ? Theme.text : Theme.muted;
+        }
+        if root.changes > 0: CountBadge { y: (parent.height - 16px) / 2; count: root.changes; invalid: root.invalid; }
+        if root.badge: Rectangle {
+            y: (parent.height - 8px) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.warn;
+        }
+    }
+}
+
+// A small round button showing a Segoe Fluent glyph, for steppers and undo.
+export component IconButton inherits Rectangle {
+    in property <string> glyph;
+    // What it does, for a screen reader.
+    in property <string> label;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    opacity: root.enabled ? 1 : 0.35;
+    background: ta.pressed ? #ffffff2a : (ta.has-hover ? #ffffff1a : #ffffff0d);
+    animate background { duration: 100ms; }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Text { text: root.glyph; font-family: Theme.icons; font-size: 11px; color: Theme.text; }
+}
+
+// A settings row in the Windows 11 style: title and description on the left, control on the right.
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> divider;
+    in property <bool> indent;
+    in property <bool> invalid;
+    height: max(44px, content.preferred-height); // grows with a description that wraps
+    if root.divider: Rectangle { y: 0; x: 14px; width: parent.width - 28px; height: 1px; background: Theme.hairline; }
+    content := HorizontalLayout {
+        padding-left: root.indent ? 32px : 14px;
+        padding-right: 12px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.title; font-size: 13px; color: Theme.text; wrap: word-wrap; }
+            if root.description != "": Text { text: root.description; font-size: 11px; color: root.invalid ? Theme.danger : Theme.muted; wrap: word-wrap; }
+        }
+        VerticalLayout { alignment: center; HorizontalLayout { spacing: 8px; @children } }
+    }
+}
+
+// A numbered step in the setup guide.
+export component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> done;
+    spacing: 14px;
+    Rectangle {
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.done ? Theme.ok : #ffffff14;
+        Text {
+            text: root.done ? "\u{E73E}" : root.number;
+            font-family: root.done ? Theme.icons : "Segoe UI";
+            font-size: 13px;
+            font-weight: 700;
+            color: root.done ? #0b0b0c : Theme.text;
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        horizontal-stretch: 1;
+        Text { text: root.title; font-size: 14px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+        if root.description != "": Text { text: root.description; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+        @children
+    }
+}
+
+// The control for one of the Show's settings. A control stops following its value once it is used, so each one is
+// told of later changes: undo, a step, or the days.
+export component FieldControl inherits HorizontalLayout {
+    in property <FieldRow> f;
+    callback edited(string);
+    callback chosen(int);
+    callback step(bool);
+    callback day(int);
+    if f.kind == "bool": Switch {
+        property <bool> on: f.value == "true";
+        checked: f.value == "true";
+        changed on => { self.checked = self.on; }
+        accessible-label: f.label;
+        toggled => { root.edited(self.checked ? "true" : "false"); }
+    }
+    if f.kind == "choice": ComboBox {
+        width: 190px;
+        property <int> picked: f.option-index;
+        model: f.options;
+        current-index: f.option-index;
+        changed picked => { self.current-index = self.picked; }
+        accessible-label: f.label;
+        selected => { root.chosen(self.current-index); }
+    }
+    if f.kind == "number": HorizontalLayout {
+        spacing: 6px;
+        width: 190px;
+        IconButton { y: (parent.height - 24px) / 2; glyph: "\u{E738}"; label: "Less"; clicked => { root.step(false); } }
+        // A plain field: the style's clear button would cover a short number.
+        Rectangle {
+            y: (parent.height - 28px) / 2;
+            height: 28px;
+            horizontal-stretch: 1;
+            border-radius: 4px;
+            background: #ffffff0a;
+            border-width: 1px;
+            border-color: f.invalid ? Theme.danger : num.has-focus ? Theme.accent : Theme.stroke;
+            num := TextInput {
+                x: 10px;
+                width: parent.width - 20px - unit.width;
+                property <string> value: f.value;
+                text: f.value;
+                changed value => { if self.text != self.value { self.text = self.value; } }
+                accessible-label: f.label;
+                vertical-alignment: center;
+                color: Theme.text;
+                font-size: 12px;
+                single-line: true;
+                edited => { root.edited(self.text); }
+            }
+            unit := Text {
+                x: parent.width - self.width - 10px;
+                text: f.unit;
+                font-size: 11px;
+                color: Theme.muted;
+            }
+        }
+        IconButton { y: (parent.height - 24px) / 2; glyph: "\u{E710}"; label: "More"; clicked => { root.step(true); } }
+    }
+    if f.kind == "colour": HorizontalLayout {
+        spacing: 4px; // the field needs 160px
+        width: 190px;
+        Rectangle {
+            y: (parent.height - 26px) / 2;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 1px;
+            border-color: #ffffff30;
+            background: f.swatch;
+            // Blank means the theme's colour.
+            if f.value == "": Text { text: "A"; font-size: 12px; font-weight: 700; color: Theme.muted; }
+        }
+        LineEdit {
+            horizontal-stretch: 1;
+            property <string> value: f.value;
+            text: f.value;
+            changed value => { if self.text != self.value { self.text = self.value; } }
+            accessible-label: f.label;
+            placeholder-text: "Theme colour";
+            edited(t) => { root.edited(t); }
+        }
+    }
+    if f.kind == "text": LineEdit {
+        width: 260px;
+        property <string> value: f.value;
+        text: f.value;
+        changed value => { if self.text != self.value { self.text = self.value; } }
+        accessible-label: f.label;
+        edited(t) => { root.edited(t); }
+    }
+    if f.kind == "days": HorizontalLayout {
+        spacing: 6px;
+        width: 190px;
+        for on[d] in f.days: Rectangle {
+            y: (parent.height - 22px) / 2;
+            width: 22px;
+            height: 22px;
+            border-radius: 4px;
+            background: on ? Theme.accent : (day-touch.has-hover ? #ffffff24 : #ffffff14);
+            Text {
+                text: ["M", "T", "W", "T", "F", "S", "S"][d];
+                font-size: 12px;
+                font-weight: 600;
+                color: on ? Theme.on-accent : Theme.muted;
+            }
+            day-touch := TouchArea { mouse-cursor: pointer; clicked => { root.day(d); } }
+        }
+    }
+}
+
+// A row that leads somewhere else in the window.
+export component LinkRow inherits Rectangle {
+    in property <string> glyph;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> divider;
+    in property <int> changes;
+    in property <bool> invalid;
+    callback clicked;
+    min-height: 46px;
+    background: ta.has-hover ? #ffffff07 : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if root.divider: Rectangle { y: 0; x: 14px; width: parent.width - 28px; height: 1px; background: Theme.hairline; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 14px;
+        if root.glyph != "": Text { vertical-alignment: center; text: root.glyph; font-family: Theme.icons; font-size: 16px; color: Theme.muted; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.title; font-size: 13px; color: Theme.text; }
+            Text { text: root.description; font-size: 11px; color: Theme.muted; overflow: elide; }
+        }
+        if root.changes > 0: CountBadge { y: (parent.height - 16px) / 2; count: root.changes; invalid: root.invalid; }
+        Text { vertical-alignment: center; text: "\u{E76C}"; font-family: Theme.icons; font-size: 11px; color: Theme.muted; }
+    }
+}

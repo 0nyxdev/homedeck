@@ -1,8 +1,8 @@
 package com.homedeck.ui.theme
 
-import com.homedeck.settings.GlucoseUnit
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.formatGlucose
 import com.homedeck.settings.ThemeMode
-import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.msUntilNextBoundary
 import com.homedeck.ui.resolveNight
 import org.junit.Assert.assertEquals

@@ -12,8 +12,8 @@ import androidx.test.uiautomator.Until
 import com.homedeck.HomeDeckApp
 import com.homedeck.MainActivity
 import com.homedeck.glucose.GlucoseReading
+import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.Trend
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -130,14 +130,14 @@ class GlucoseAlarmFlowTest {
     @Test
     fun phoneAwayBeforeARestartKeepsAlarmsPaused() {
         val phone = "00:11:22:33:44:55"
-        val realCheck = app.phoneCheck
+        val realCheck = app.phone.check
         val prefs = app.getSharedPreferences("phone_presence", Context.MODE_PRIVATE)
         try {
-            app.phoneCheck = { false }
+            app.phone.check = { false }
             prefs.edit(commit = true) { putString("away", phone) }
             val settings = runBlocking { app.settingsRepo.settings.first() }
             runBlocking { app.settingsRepo.save(settings.copy(alarmPhoneBluetooth = phone)) }
-            runBlocking { withTimeout(5_000) { app.phoneAway.first { it } } }
+            runBlocking { withTimeout(5_000) { app.phone.away.first { it } } }
             record(260)
             Thread.sleep(3_000)
             assertEquals(null, AlarmController.status.value.sounding)
@@ -146,12 +146,12 @@ class GlucoseAlarmFlowTest {
             expectAlarm(AlarmType.URGENT_LOW, "URGENT LOW glucose")
 
             // Back in the room: restart the watch with a phone that answers.
-            app.phoneCheck = { true }
+            app.phone.check = { true }
             record(260)
             awaitQuiet()
             runBlocking {
                 app.settingsRepo.save(settings)
-                app.phoneAway.first { !it }
+                app.phone.away.first { !it }
                 prefs.edit(commit = true) { putString("away", phone) }
                 app.settingsRepo.save(settings.copy(alarmPhoneBluetooth = phone))
             }
@@ -160,16 +160,16 @@ class GlucoseAlarmFlowTest {
             record(110)
             awaitQuiet()
         } finally {
-            app.phoneCheck = realCheck
+            app.phone.check = realCheck
         }
     }
 
     @Test
     fun secondMissedPhoneCheckPausesAlarms() {
-        val realCheck = app.phoneCheck
+        val realCheck = app.phone.check
         val checks = java.util.concurrent.atomic.AtomicInteger()
         try {
-            app.phoneCheck = { checks.incrementAndGet(); false }
+            app.phone.check = { checks.incrementAndGet(); false }
             runBlocking {
                 val settings = app.settingsRepo.settings.first()
                 app.settingsRepo.save(settings.copy(alarmPhoneBluetooth = "00:11:22:33:44:66", alarmPhoneCheckSeconds = 60))
@@ -177,11 +177,11 @@ class GlucoseAlarmFlowTest {
             record(260)
             expectAlarm(AlarmType.HIGH, "High glucose") // one miss is not enough
             assertEquals(1, checks.get())
-            runBlocking { withTimeout(80_000) { app.phoneAway.first { it } } }
+            runBlocking { withTimeout(80_000) { app.phone.away.first { it } } }
             assertEquals(2, checks.get())
             awaitQuiet()
         } finally {
-            app.phoneCheck = realCheck
+            app.phone.check = realCheck
         }
     }
 

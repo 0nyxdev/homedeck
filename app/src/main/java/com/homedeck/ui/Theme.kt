@@ -9,13 +9,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import com.homedeck.alarm.MGDL_PER_MMOL
 import com.homedeck.glucose.Trend
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.ThemeMode
 import kotlinx.coroutines.delay
-import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Colours used by every panel. Night swaps to a very dim red set; the alarm stays bright. Compared by value: a new but
@@ -44,22 +40,6 @@ val DayPalette = Palette(
     chartInRange = Color(0xFF4ADE80),
     chartHigh = Color(0xFFFBBF24),
     chartLow = Color(0xFFF87171),
-)
-
-/**
- * Night default: the day palette's meaning kept (green / amber / red stay distinguishable)
- * at roughly half brightness; the screen backlight dims separately via night brightness.
- */
-val DimNightPalette = Palette(
-    background = Color.Black,
-    text = Color(0xFF8C8C8C),
-    muted = Color(0xFF555555),
-    ok = Color(0xFF2E7D32),
-    warn = Color(0xFFB07A00),
-    alarm = Color(0xFFFF3B30),
-    chartInRange = Color(0xFF2FA35A),
-    chartHigh = Color(0xFFC08A1A),
-    chartLow = Color(0xFFD0504A),
 )
 
 /** Optional all-red night look, for dark adaptation. Range colours are only told apart by shade. */
@@ -117,13 +97,6 @@ fun rememberAnimatedPalette(target: Palette, durationMs: Int = 1_500): Palette {
         chartLow = animateColorAsState(target.chartLow, spec, label = "chartLow").value,
     )
 }
-
-/** Canonical mg/dL shown as mg/dL (whole) or mmol/L (one decimal). */
-fun formatGlucose(mgdl: Double, units: GlucoseUnit): String =
-    if (units == GlucoseUnit.MG_DL) mgdl.roundToInt().toString()
-    else String.format(Locale.UK, "%.1f", mgdl / MGDL_PER_MMOL)
-
-fun unitLabel(units: GlucoseUnit): String = if (units == GlucoseUnit.MG_DL) "mg/dL" else "mmol/L"
 
 /** The five Libre directions, matching the glucose page's badge. Null (unknown) renders as nothing. */
 fun trendArrow(trend: Trend?): String = when (trend) {

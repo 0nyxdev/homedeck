@@ -1,4 +1,4 @@
-//! The tray icon and its menu. The menu is a Slint window of its own (TrayMenu in app.slint), shown and
+//! The tray icon and its menu. The menu is a Slint window of its own (TrayMenu in ui/tray_menu.slint), shown and
 //! hidden through Win32 so it can look like the app and still behave like a menu.
 
 use crate::{keys, on_ui, AppWindow, TrayMenu};

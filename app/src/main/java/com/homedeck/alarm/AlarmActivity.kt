@@ -53,9 +53,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.homedeck.glucose.formatGlucose
+import com.homedeck.glucose.unitLabel
 import kotlinx.coroutines.delay
-import com.homedeck.ui.formatGlucose
-import com.homedeck.ui.unitLabel
 
 /** Full-screen alarm overlay, launched by the AlarmController notification or a test alarm. */
 class AlarmActivity : ComponentActivity() {

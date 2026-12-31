@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
-import com.homedeck.HomeDeckApp
 import com.homedeck.diagnostics.DiagLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -179,13 +178,17 @@ class GlucosePollService : Service() {
         @Volatile
         var preferredPatientIdProvider: (suspend () -> String?)? = null
 
+        /** Set by the app, before [repository] is first asked for; tests have their own server. */
+        @Volatile
+        internal var createClient: () -> LibreLinkUpClient = ::LibreLinkUpClient
+
         @Volatile
         private var repo: GlucoseRepository? = null
 
         fun repository(context: Context): GlucoseRepository =
             repo ?: synchronized(this) {
                 repo ?: GlucoseRepository(
-                    client = (context.applicationContext as HomeDeckApp).createLibreLinkUpClient(),
+                    client = createClient(),
                     dao = HomeDeckDatabase.create(context.applicationContext).glucoseDao(),
                     credentials = { credentialsProvider?.invoke() },
                     preferredPatientId = { preferredPatientIdProvider?.invoke() },

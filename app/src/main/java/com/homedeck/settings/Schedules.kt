@@ -1,10 +1,27 @@
 package com.homedeck.settings
 
-import com.homedeck.alarm.HourWindow
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 
 /** When quiet hours and alarm hours are, worked out from [Settings]. */
+
+/** Quiet or alarm hours starting on one day, e.g. 22 to 7. The same hour twice means all day. */
+data class HourWindow(val from: Int, val to: Int) {
+    val allDay get() = from == to
+    val wraps get() = from > to
+}
+
+/**
+ * Whether [hour] on [day] is inside the hours, where [windowFor] gives the window starting on a day.
+ * A window that wraps midnight belongs to the day it starts on, so 03:00 Saturday is in Friday's 22 to 7.
+ */
+private fun inHours(day: DayOfWeek, hour: Int, windowFor: (DayOfWeek) -> HourWindow): Boolean {
+    val today = windowFor(day)
+    val yesterday = windowFor(day.minus(1))
+    return today.allDay ||
+        (if (today.wraps) hour >= today.from else hour in today.from until today.to) ||
+        (yesterday.wraps && hour < yesterday.to)
+}
 
 /** Overnight weekend hours run Friday and Saturday nights; daytime ones Saturday and Sunday. */
 private fun isWeekend(day: DayOfWeek, w: HourWindow) =
@@ -60,7 +77,7 @@ private fun Settings.quietEndHour(at: LocalDateTime): Int {
 
 fun Settings.inAlarmHours(at: LocalDateTime): Boolean = when {
     alarmQuietHours -> !inQuietHours(at)
-    else -> !alarmHoursLimited || com.homedeck.alarm.inAlarmHours(at.dayOfWeek, at.hour, ::alarmWindow)
+    else -> !alarmHoursLimited || inHours(at.dayOfWeek, at.hour, ::alarmWindow)
 }
 
 /** The alarm hours in force at [at], e.g. "22:00–07:00"; null when alarm hours aren't limited. */

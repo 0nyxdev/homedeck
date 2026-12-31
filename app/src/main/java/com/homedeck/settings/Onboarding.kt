@@ -38,6 +38,8 @@ import android.net.NetworkRequest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.formatGlucose
 
 private enum class OnboardingStep { CHOICE, FOLLOWER, LOGIN, THRESHOLDS, ALARM, FINISH }
 
@@ -63,9 +65,9 @@ fun OnboardingScreen(
     val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.size - 1)]
 
     var units by remember { mutableStateOf(settings.units) }
-    var urgentLow by remember { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
-    var low by remember { mutableStateOf(mgdlToDisplay(settings.lowMgDl, settings.units)) }
-    var high by remember { mutableStateOf(mgdlToDisplay(settings.highMgDl, settings.units)) }
+    var urgentLow by remember { mutableStateOf(formatGlucose(settings.urgentLowMgDl.toDouble(), settings.units)) }
+    var low by remember { mutableStateOf(formatGlucose(settings.lowMgDl.toDouble(), settings.units)) }
+    var high by remember { mutableStateOf(formatGlucose(settings.highMgDl.toDouble(), settings.units)) }
     var thresholdsConfirmed by remember { mutableStateOf(false) }
 
     var email by remember { mutableStateOf("") }
@@ -185,7 +187,7 @@ fun OnboardingScreen(
                     SwitchRow("Use mmol/L (off = mg/dL)", units == GlucoseUnit.MMOL) { mmol ->
                         val newUnits = if (mmol) GlucoseUnit.MMOL else GlucoseUnit.MG_DL
                         fun convert(text: String): String =
-                            displayToMgdl(text, units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+                            displayToMgdl(text, units)?.let { formatGlucose(it.toDouble(), newUnits) } ?: text
                         urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
                         units = newUnits
                         thresholdsConfirmed = false

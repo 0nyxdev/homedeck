@@ -1,0 +1,91 @@
+// The rows and tiles the Rust side fills in.
+
+export struct ButtonRow {
+    id: string,
+    label: string,
+    color: color,
+    caption: string,
+    value: string,
+    picture: image,
+    has-picture: bool,
+    half: bool,
+}
+
+// A game on the shared wheel, and someone else in the group.
+export struct WheelGame {
+    id: string,
+    name: string,
+    detail: string,
+    link: string,
+}
+
+export struct WheelPerson {
+    name: string,
+    state: string,
+    online: bool,
+    here: bool,
+}
+
+// A tile on the Show's screen, in the Show's units.
+export struct TileRect {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+export struct FieldRow {
+    // Which of the Show's settings this is.
+    index: int,
+    label: string,
+    // The label's aside ("0 = off"), what is wrong with the value, or what this setting needs.
+    note: string,
+    invalid: bool,
+    // bool, choice, number, colour, text or days.
+    kind: string,
+    value: string,
+    unit: string,
+    options: [string],
+    option-index: int,
+    changed: bool,
+    // Drawn indented, under the setting it depends on.
+    child: bool,
+    // On its page, or found by the search. The first one has no line above it.
+    visible: bool,
+    first: bool,
+    swatch: color,
+    // For days fields: Monday to Sunday.
+    days: [bool],
+}
+
+// A titled group of settings on one of the Show's pages.
+export struct HaDeviceRow {
+    id: string,
+    name: string,
+}
+
+export struct GroupRow {
+    page: int,
+    title: string,
+    hint: string,
+    visible: bool,
+    // The alarm sounds, which can be tested.
+    sounds: bool,
+    // Home Assistant, which can be signed in to.
+    ha: bool,
+    fields: [FieldRow],
+}
+
+// One of this PC's settings a search found, and the page it is on.
+export struct AppMatch {
+    page: string,
+    title: string,
+}
+
+export struct PageRow {
+    name: string,
+    glyph: string,
+    about: string,
+    changes: int,
+    invalid: int,
+}
