@@ -112,6 +112,9 @@ open class HomeDeckApp : Application() {
     /** Screen brightness 0-1 as last set by the home screen, or -1 before it has. */
     @Volatile var screenBrightness = -1f
 
+    /** Whether the screen has its night look and brightness now. */
+    val night = MutableStateFlow(false)
+
     /** The update button: installs the update that is waiting, or looks for one. */
     internal fun updateNow() {
         scope.launch { if (updater.state.value.version != null) updater.install() else updater.check() }

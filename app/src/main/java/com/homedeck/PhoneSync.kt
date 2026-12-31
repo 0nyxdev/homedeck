@@ -73,6 +73,7 @@ private suspend fun HomeDeckApp.answerPhone(ask: PhoneAsk): PhoneReply {
         page = (target ?: pageShown.value)?.name.orEmpty(),
         alarm = showAlarm(AlarmController.status.value, System.currentTimeMillis()),
         pausedUntil = if (paused > System.currentTimeMillis()) mutedUntilText(paused).orEmpty() else "",
+        brightnessKey = if (night.value) "nightBrightness" else "dayBrightnessPercent",
     )
 }
 

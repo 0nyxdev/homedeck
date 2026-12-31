@@ -210,9 +210,10 @@ private fun Home(reply: PhoneReply, change: (RemoteField, String) -> Unit, onAsk
     val facts = listOfNotNull(
         "${s.glucose} ${s.unit} ${s.trend}".takeIf { glucoseOn(reply.fields) && s.glucose.isNotEmpty() },
         s.mute.takeIf { !glucoseOn(reply.fields) && it.isNotEmpty() },
-        "Brightness ${s.brightness}%".takeIf { s.brightness >= 0 },
+        "Screen at ${s.brightness}% now".takeIf { s.brightness >= 0 },
     )
     if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    reply.fields.firstOrNull { it.key == reply.brightnessKey && slides(it) }?.let { f -> Card { SliderSetting(f, { change(f, it) }) } }
     AlarmControls(reply, change, onAsk)
     Card {
         SETTINGS_PAGES.filter { placed(it, reply.fields).isNotEmpty() }.forEachIndexed { i, page ->

@@ -109,6 +109,8 @@ data class PhoneReply(
     val alarm: ShowAlarm? = null,
     /** "18:30" while alarms are paused from the quick controls or a phone. */
     val pausedUntil: String = "",
+    /** The setting behind the screen's brightness now: the night's or the day's. */
+    val brightnessKey: String = "",
 )
 
 /** The Show's screen, which a picture has to fill. */
