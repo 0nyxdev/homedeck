@@ -8,6 +8,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import com.homedeck.media.PcClient
 import com.homedeck.media.PcPairing
 import com.homedeck.media.WheelRound
@@ -185,6 +188,34 @@ class WheelTest {
         tap("Done")
         waitFor("Start")
         assertEquals(listOf("start", "spin", "no", "finish"), asked)
+    }
+
+    @Test
+    fun pullingTheEdgeDownSpinsAndANudgeDoesNot() {
+        val asked = ArrayList<String>()
+        val state = WheelState(client) { action ->
+            if (action != null) asked += action
+            view(round("1", age = DRAW_MS).copy(spinner = "a", canSpin = true))
+        }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { WheelPage(state, onPage = { true }) }
+        waitFor("SPIN")
+        // Slowly, so it isn't a flick.
+        fun pull(by: Float) {
+            rule.onRoot().performTouchInput {
+                down(Offset(510f, 200f))
+                repeat(20) { moveBy(Offset(0f, by / 20), delayMillis = 50) }
+                up()
+            }
+            rule.mainClock.advanceTimeBy(200)
+            Thread.sleep(50)
+            rule.mainClock.advanceTimeBy(200)
+        }
+        pull(-120f)
+        pull(30f)
+        assertEquals(emptyList<String>(), asked)
+        pull(120f)
+        assertEquals(listOf("spin"), asked)
     }
 
     @Test

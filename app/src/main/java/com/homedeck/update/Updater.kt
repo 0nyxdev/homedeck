@@ -15,6 +15,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import com.homedeck.HomeDeckApp
 import com.homedeck.alarm.AlarmController
+import com.homedeck.alarm.glucoseCalm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -162,10 +164,11 @@ internal class Updater(private val app: HomeDeckApp) {
             it.body.string()
         }
 
-    /** Nothing is alarming, snoozed or dismissed-but-still-high, and nobody is using the screen. */
-    private fun quiet(): Boolean {
+    /** Nothing is alarming, snoozed or dismissed-but-still-high, glucose isn't close to it, and nobody is using the screen. */
+    private suspend fun quiet(): Boolean {
         val alarm = AlarmController.status.value
-        return alarm.sounding == null && alarm.state.active.isEmpty() && SystemClock.elapsedRealtime() - lastTouch >= IDLE_MS
+        return alarm.sounding == null && alarm.state.active.isEmpty() && SystemClock.elapsedRealtime() - lastTouch >= IDLE_MS &&
+            glucoseCalm(app.glucose.state.value, app.settingsRepo.settings.first(), System.currentTimeMillis())
     }
 
     /**
@@ -179,7 +182,7 @@ internal class Updater(private val app: HomeDeckApp) {
         val compiled = runCatching { Os.stat(code.path).st_ctime * 1000 }.getOrDefault(0L)
         val started = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
         if (!restartFor(compiled, started, prefs.getLong("restartedFor", 0L))) return NOTHING_NEW
-        if (!quiet() || working.isLocked) return NOT_NOW
+        if (working.isLocked || !runBlocking { quiet() }) return NOT_NOW
         prefs.edit(commit = true) { putLong("restartedFor", compiled) }
         return RESTART
     }
