@@ -606,7 +606,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                     )
                     Page.HOME -> HomePage(app.home, settings, onPage = { !covered && !settingsShown && currentPage() == Page.HOME })
                     Page.GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.GAMES })
-                    Page.SCREEN -> MonitorPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.SCREEN }, onLive = { monitorLive = it })
+                    Page.SCREEN -> MonitorPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.SCREEN }, keep = app.pcScreenKeep, onLive = { monitorLive = it })
                     Page.PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing,
                         macs = app.settingsRepo.pcMacs.collectAsState(emptyList()).value, onPage = { !settingsShown && currentPage() == Page.PC })
                     Page.CLOCK -> {

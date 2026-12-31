@@ -3,6 +3,9 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- The PC screen page is smoother, up to 60 pictures a second. Choose 60 or 30 in the companion under App settings.
+- Keep the PC screen connected while the Echo Show is on another page. It's a new switch in the same place.
+- Updates are found within about 10 minutes during the day.
 - The phone app shows the Echo Show's real screen, and swiping it moves the Echo Show along with your finger. It has a new look, and can turn the screen off.
 - Pairing a phone shows a QR code that downloads the phone app. The app is also in every release now.
 - The phone app has sliders for brightness and alarm volume, with the brightness on its first screen.

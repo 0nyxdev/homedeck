@@ -39,7 +39,9 @@ import java.util.concurrent.TimeUnit
 private const val RELEASES = "https://api.github.com/repos/0nyxdev/homedeck/releases"
 /** The last version that didn't note which one it was, for a Show updated from it. */
 private const val BEFORE_NOTES = "2026.12.76"
-private const val CHECK_EVERY_MS = 6 * 60 * 60_000L
+private const val CHECK_DAY_MS = 10 * 60_000L
+/** In quiet hours. */
+private const val CHECK_NIGHT_MS = 6 * 60 * 60_000L
 /** An update restarts the clock, so by itself it waits until nobody has touched the screen for this long. */
 private const val IDLE_MS = 10 * 60_000L
 /** After a download that failed or was put off. */
@@ -121,7 +123,7 @@ internal class Updater(private val app: HomeDeckApp) {
                 delay(60_000L)
                 if (!app.settingsRepo.settings.first().autoUpdate) continue
                 val now = SystemClock.elapsedRealtime()
-                if (lastCheck == null || now - lastCheck >= CHECK_EVERY_MS) {
+                if (lastCheck == null || now - lastCheck >= (if (app.inQuietHours()) CHECK_NIGHT_MS else CHECK_DAY_MS)) {
                     lastCheck = now
                     check(quietly = true)
                 }
@@ -191,7 +193,7 @@ internal class Updater(private val app: HomeDeckApp) {
         val found = json.decodeFromString<Release>(get("$RELEASES/latest")).apk?.takeIf { newer(it.version, current) }
         asset = found
         // An update without its notes is still an update.
-        val notes = found?.let { runCatching { whatsNew(json.decodeFromString(get(RELEASES)), current, it.version) }.getOrNull() }
+        val notes = if (found?.version == state.value.version && state.value.notes.isNotEmpty()) state.value.notes else found?.let { runCatching { whatsNew(json.decodeFromString(get(RELEASES)), current, it.version) }.getOrNull() }
         state.value = UpdateState(found?.version, message = if (found == null && !quietly) "Up to date" else null, notes = notes.orEmpty())
     }
 

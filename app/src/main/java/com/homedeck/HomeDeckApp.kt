@@ -26,6 +26,7 @@ import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.LibreLinkUpClient
 import com.homedeck.glucose.LibreLinkUpCredentials
 import com.homedeck.settings.Settings
+import com.homedeck.settings.inQuietHours
 import com.homedeck.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -214,10 +215,13 @@ open class HomeDeckApp : Application() {
 
     private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val pausedUntil: Long, val startRefused: Boolean, val held: Boolean)
 
+    suspend fun inQuietHours() = settingsRepo.settings.first().inQuietHours(LocalDateTime.now())
+
     val wallpaper by lazy { ClockWallpaper(filesDir) }
 
     /** The paired PC offers one of its screens, as it last said. */
     val pcScreen = MutableStateFlow(false)
+    val pcScreenKeep = MutableStateFlow(false)
 
     /** "12° Cloudy" from the Home Assistant weather entity for the clock; null when off or unavailable. */
     val weather = MutableStateFlow<String?>(null)

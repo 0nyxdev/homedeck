@@ -18,7 +18,7 @@ fn installs_itself(automatic: bool, update: bool, in_use: bool) -> bool {
     updater::VERSION != "dev" && automatic && update && !in_use
 }
 
-/// The App settings tab's update rows. Checks at start and every 6 hours unless turned off, and then
+/// The App settings tab's update rows. Checks at start and every 10 minutes unless turned off, and then
 /// updates the companion itself while its window is closed. The Echo Show updates only on request: it restarts the alarms.
 pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     let release: Arc<Mutex<Option<updater::Release>>> = Arc::new(Mutex::new(None));
@@ -105,14 +105,15 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     ui.on_check_updates(move || c());
     ui.on_notes_read(prefs::set_notes_read);
 
-    let (start2, weak, rel) = (start.clone(), ui.as_weak(), release.clone());
+    let (start2, weak, rel, screen) = (start.clone(), ui.as_weak(), release.clone(), shared.screen.clone());
     let install = Rc::new(move |quietly: bool| {
         let Some(r) = rel.lock().unwrap().clone() else { return };
-        let weak = weak.clone();
+        let (weak, screen) = (weak.clone(), screen.clone());
         // Restarts into the new version, which waits for this process to free the port.
         let args = if quietly { &["--updated", "--minimized"][..] } else { &["--updated"] };
         start2(Box::new(move || match updater::replace_self(&r, args) {
             Ok(()) => {
+                screen.restarting.store(true, std::sync::atomic::Ordering::Relaxed);
                 on_ui(&weak, |_| {
                     let _ = slint::quit_event_loop();
                 });
@@ -152,12 +153,12 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
         }));
     });
 
-    // First check shortly after start (the Show has usually connected by then), then every 6 h.
+    // First check shortly after start (the Show has usually connected by then), then every 10 minutes.
     let first = Instant::now();
     let timer = slint::Timer::default();
     let (c, weak) = (check.clone(), ui.as_weak());
     let mut last: Option<Instant> = None;
-    let mut tried = false;
+    let mut tried: Option<Instant> = None;
     let mut last_fast = Instant::now();
     let (show_ip, last_seen) = (shared.show_ip.clone(), shared.last_seen.clone());
     // The version compiled last; locked while a thread is at it, which can take minutes.
@@ -165,17 +166,16 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
         let due = match last {
             None => first.elapsed() > Duration::from_secs(10),
-            Some(t) => t.elapsed() > Duration::from_secs(6 * 3600),
+            Some(t) => t.elapsed() > Duration::from_secs(600),
         };
         if due && weak.upgrade().is_some_and(|ui| ui.get_auto_update_check()) {
             last = Some(Instant::now());
-            tried = false;
             c();
         }
-        // Once per check, so a failing install isn't retried every few seconds.
+        // An hour apart, so a failing install isn't downloaded over and over.
         let ready = |ui: AppWindow| installs_itself(ui.get_auto_update_check(), ui.get_companion_update(), ui.window().is_visible() || ui.get_updating());
-        if !tried && weak.upgrade().is_some_and(ready) && release.lock().unwrap().as_ref().is_some_and(|r| r.exe.as_ref().is_some_and(|e| e.digest.is_some())) {
-            tried = true;
+        if tried.is_none_or(|t| t.elapsed() > Duration::from_secs(3600)) && weak.upgrade().is_some_and(ready) && release.lock().unwrap().as_ref().is_some_and(|r| r.exe.as_ref().is_some_and(|e| e.digest.is_some())) {
+            tried = Some(Instant::now());
             install(true);
         }
         // The Show updates itself at any time, so look every 10 minutes while it is connected.

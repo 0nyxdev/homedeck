@@ -1,9 +1,10 @@
 //! The Echo Show as a screen for this PC: an extra one, which needs Virtual Display Driver, or a copy of the main one.
-//! The Show asks for one picture at a time, so nothing queues up on a slow network, and sends its touches back.
+//! The Show asks for one picture at a time, so nothing queues up on a slow network, and sends its touches back. The next
+//! picture is made while the last one travels.
 
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::POINT;
@@ -19,7 +20,11 @@ pub const DRIVER_PAGE: &str = "https://github.com/VirtualDrivers/Virtual-Display
 const SHOW: (i32, i32) = (960, 480);
 /// How long a request waits for the screen to change, well inside the Show's own 4 s.
 const WAIT: Duration = Duration::from_secs(1);
-const LOOK_GAP: Duration = Duration::from_millis(15);
+/// From one look at the screen to the next: 60 a second as the Show's own screen has, or half.
+const FAST: Duration = Duration::from_micros(16_600);
+const SLOW: Duration = Duration::from_micros(33_300);
+/// Looking goes on this long after a request, for the next one, and what was seen counts as the screen now for as long.
+const FRESH: Duration = Duration::from_millis(250);
 /// The extra screen goes from Windows this long after the Show last looked, so nothing gets lost on it.
 const LINGER: Duration = Duration::from_secs(60);
 
@@ -28,14 +33,26 @@ pub struct Screen {
     pub on: AtomicBool,
     /// A copy of the main screen, rather than an extra one.
     pub copy: AtomicBool,
+    /// 60 pictures a second at most, rather than 30.
+    pub fast: AtomicBool,
+    /// The extra screen stays while the Show isn't looking.
+    pub keep: AtomicBool,
+    /// This app is about to start again, and takes the extra screen over.
+    pub restarting: AtomicBool,
     last: Mutex<Last>,
+    wanted: Condvar,
+    seen: Condvar,
 }
 
 #[derive(Default)]
 struct Last {
     id: u64,
-    pixels: Vec<u8>,
     jpeg: Vec<u8>,
+    /// Why there is no picture now.
+    trouble: Option<String>,
+    /// When the screen was last looked at, and until when to go on.
+    seen: Option<Instant>,
+    until: Option<Instant>,
     asked: Option<Instant>,
     /// The extra screen is this app's to take away again.
     ours: bool,
@@ -62,19 +79,30 @@ struct Touch {
 }
 
 impl Screen {
-    pub fn new(on: bool, copy: bool) -> Arc<Self> {
-        Arc::new(Self { on: on.into(), copy: copy.into(), last: Mutex::new(Last { ours: on && !copy, ..Default::default() }) })
+    pub fn new(on: bool, copy: bool, fast: bool, keep: bool) -> Arc<Self> {
+        let last = Mutex::new(Last { ours: on && !copy, ..Default::default() });
+        Arc::new(Self { on: on.into(), copy: copy.into(), fast: fast.into(), keep: keep.into(), last, ..Default::default() })
     }
 
-    /// Takes the extra screen away while the Show isn't looking at it.
+    /// Makes the pictures, and takes the extra screen away while the Show isn't looking at it, or keeps it there.
     pub fn watch(self: &Arc<Self>) {
         let screen = self.clone();
+        std::thread::spawn(move || screen.look());
+        let screen = self.clone();
+        let mut tried: Option<Instant> = None;
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(5));
             let mut last = screen.last.lock().unwrap();
             let wanted = screen.on.load(Relaxed) && !screen.copy.load(Relaxed);
             last.ours |= wanted;
-            if last.ours && !(wanted && last.asked.is_some_and(|a| a.elapsed() < LINGER)) {
+            if wanted && screen.keep.load(Relaxed) {
+                // Not over and over: each try makes every screen blink.
+                if tried.is_none_or(|t| t.elapsed() > LINGER) {
+                    tried = Some(Instant::now());
+                    let _ = screen.area(&mut last);
+                }
+            } else if last.ours && !(wanted && last.asked.is_some_and(|a| a.elapsed() < LINGER)) {
+                tried = None;
                 last.release();
                 last.ours = wanted;
             }
@@ -84,36 +112,59 @@ impl Screen {
     /// Takes it away for good, as this app closes.
     pub fn close(&self) {
         let mut last = self.last.lock().unwrap();
-        if last.ours {
+        if last.ours && !self.restarting.load(Relaxed) {
             last.release();
+        }
+    }
+
+    /// Looks at the screen for as long as pictures are asked for, and makes one each time it changed.
+    fn look(&self) {
+        let mut before = Vec::new();
+        loop {
+            let last = self.last.lock().unwrap();
+            let mut last = self.wanted.wait_while(last, |l| l.until.is_none_or(|t| t < Instant::now())).unwrap();
+            let start = Instant::now();
+            let area = self.area(&mut last);
+            drop(last); // so a picture can leave while the next one is made
+            let picture = area.and_then(|area| {
+                let size = fit(area.w, area.h);
+                let pixels = grab(area, size).ok_or("The PC's screen can't be shown right now. Is it locked?")?;
+                if pixels == before {
+                    return Ok(None);
+                }
+                let picture = jpeg(&pixels, size).ok_or("The PC's screen can't be shown right now.")?;
+                before = pixels;
+                Ok(Some(picture))
+            });
+            self.last.lock().unwrap().show(picture);
+            self.seen.notify_all();
+            let gap = if self.fast.load(Relaxed) { FAST } else { SLOW };
+            std::thread::sleep(gap.saturating_sub(start.elapsed()));
         }
     }
 
     /// The screen once it differs from picture `after`, as its number and a JPEG; None when it hasn't changed for a while.
     pub fn frame(&self, after: u64) -> Result<Option<(u64, Vec<u8>)>, String> {
         let until = Instant::now() + WAIT;
+        let mut last = self.last.lock().unwrap();
+        last.asked = Some(Instant::now());
+        last.until = Some(until);
+        self.wanted.notify_all();
         loop {
-            {
-                let mut last = self.last.lock().unwrap();
-                last.asked = Some(Instant::now());
-                let area = self.area(&mut last)?;
-                let size = fit(area.w, area.h);
-                let pixels = grab(area, size).ok_or("The PC's screen can't be shown right now. Is it locked?")?;
-                if pixels != last.pixels || last.jpeg.is_empty() {
-                    last.jpeg = jpeg(&pixels, size).ok_or("The PC's screen can't be shown right now.")?;
-                    last.pixels = pixels;
-                    // Starts from the time, so a restarted companion never repeats a number the Show has.
-                    let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_millis() as u64);
-                    last.id = now.max(last.id + 1);
+            if last.seen.is_some_and(|t| t.elapsed() < FRESH) {
+                if let Some(trouble) = &last.trouble {
+                    return Err(trouble.clone());
                 }
                 if last.id != after {
+                    last.until = Some(Instant::now() + FRESH);
                     return Ok(Some((last.id, last.jpeg.clone())));
                 }
             }
-            if Instant::now() >= until {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
                 return Ok(None);
             }
-            std::thread::sleep(LOOK_GAP);
+            last = self.seen.wait_timeout(last, left).unwrap().0;
         }
     }
 
@@ -151,6 +202,22 @@ impl Screen {
 }
 
 impl Last {
+    /// What a look at the screen gave: a picture, None for the same as before, or why it failed.
+    fn show(&mut self, seen: Result<Option<Vec<u8>>, String>) {
+        self.seen = Some(Instant::now());
+        self.trouble = None;
+        match seen {
+            Ok(None) => {}
+            Ok(Some(jpeg)) => {
+                self.jpeg = jpeg;
+                // Starts from the time, so a restarted companion never repeats a number the Show has.
+                let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_millis() as u64);
+                self.id = now.max(self.id + 1);
+            }
+            Err(e) => self.trouble = Some(e),
+        }
+    }
+
     fn release(&mut self) {
         if let Some(extra) = extra().filter(attached) {
             self.place = current(&extra);
@@ -245,8 +312,8 @@ fn change(d: &DISPLAY_DEVICEW, to: Area) {
 }
 
 /// The pixels of `from`, pointer included, as 4 bytes each: blue, green, red, unused.
-// ponytail: GDI, about right for this small a screen. A copy of a large or HDR one is slower and looks paler; Desktop
-// Duplication would fix both, at a few hundred lines.
+// ponytail: GDI, 6 ms for this small a screen. A copy of a large one takes 28 ms at 2560x1440, so some 27 pictures a
+// second, and an HDR one looks paler; Desktop Duplication would fix both, at a few hundred lines.
 fn grab(from: Area, (w, h): (i32, i32)) -> Option<Vec<u8>> {
     unsafe {
         let screen = GetDC(None);
@@ -356,8 +423,41 @@ mod tests {
 
     #[test]
     fn only_known_touches_do_anything() {
-        let s = Screen::new(true, true);
+        let s = Screen::new(true, true, true, false);
         assert!(s.touch(b"nonsense").is_none());
         assert!(s.touch(br#"{"x":0,"y":0,"action":"type"}"#).is_none());
+    }
+
+    #[test]
+    fn a_picture_is_sent_once_and_only_while_it_is_new() {
+        let s = Screen::new(true, true, true, false); // nothing looks at the real screen: that starts with watch()
+        s.last.lock().unwrap().show(Ok(Some(vec![1])));
+        let (id, picture) = s.frame(0).unwrap().unwrap();
+        assert_eq!(picture, [1]);
+        assert_eq!(s.frame(id), Ok(None));
+        assert_eq!(s.frame(0), Ok(None), "an old look at the screen isn't the screen now");
+        s.last.lock().unwrap().show(Ok(None));
+        assert_eq!(s.frame(0), Ok(Some((id, vec![1]))), "looked again, and it is still the same");
+        s.last.lock().unwrap().show(Err("Locked".into()));
+        assert_eq!(s.frame(0), Err("Locked".into()));
+    }
+
+    /// `cargo test --release screen_speed -- --ignored --nocapture`: how long one picture takes on this PC.
+    #[test]
+    #[ignore]
+    fn screen_speed() {
+        let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+        for (name, from) in [("960x480 part", Area { x: 0, y: 0, w: 960, h: 480 }), ("whole main screen", Area { x: 0, y: 0, w, h })] {
+            let size = fit(from.w, from.h);
+            let start = Instant::now();
+            let pixels = (0..50).map(|_| grab(from, size).unwrap()).last().unwrap();
+            let grabbed = start.elapsed() / 50;
+            let start = Instant::now();
+            (0..50).for_each(|_| assert!(!extra().as_ref().is_some_and(|e| current(e).is_none() && attached(e))));
+            println!("finding the extra screen: {:?}", start.elapsed() / 50);
+            let start = Instant::now();
+            let picture = (0..50).map(|_| jpeg(&pixels, size).unwrap()).last().unwrap();
+            println!("{name}: grab {grabbed:?}, jpeg {:?}, {} KB", start.elapsed() / 50, picture.len() / 1024);
+        }
     }
 }

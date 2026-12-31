@@ -68,7 +68,7 @@ class ContractTest {
         val (edits, sent) = answer("settings-edits") { it.syncSettings(report) }
         assertEquals(Json.parseToJsonElement(sample("settings-report")), Json.parseToJsonElement(sent))
         assertEquals(
-            SettingsEdits(8, mapOf("nightBrightness" to "10"), true, "LOW", 50, "low.mp3", true, HaCode("c", "http://localhost", "http://ha.example.test:8123"), 3, listOf("02:00:5e:10:00:ff"), "ab12", screen = true),
+            SettingsEdits(8, mapOf("nightBrightness" to "10"), true, "LOW", 50, "low.mp3", true, HaCode("c", "http://localhost", "http://ha.example.test:8123"), 3, listOf("02:00:5e:10:00:ff"), "ab12", screen = true, screenKeep = true),
             edits,
         )
     }
