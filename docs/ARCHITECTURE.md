@@ -34,7 +34,7 @@ LibreLinkUp --> GlucoseRepository.poll() --> Room history --> charts
 
 ## Phone app: `com.homedeck.phone`
 
-Asks, and the Show answers: settings, status and pages, every two seconds while it is open. `link/` holds what both sides share: the messages (`Wire`), certificate pinning, and the phone's end of the connection (`PhoneLink`), which the app's `PhoneDoorTest` runs against the real `PhoneDoor`. The phone app itself is `EchoModel` (the connection), `Layout` (where each setting goes; its test reads `RemoteSettings.kt`), and two files of screens. It is published to its own `phone` release, never next to the Show's APK.
+Asks, and the Show answers: settings, status and pages, every two seconds while it is open. `link/` holds what both sides share: the messages (`Wire`), certificate pinning, and the phone's end of the connection (`PhoneLink`), which the app's `PhoneDoorTest` runs against the real `PhoneDoor`. The phone app itself is `EchoModel` (the connection), `Layout` (where each setting goes; its test reads `RemoteSettings.kt`), `Picture` (cuts a photo to the Show's screen), and the screens. It makes no sound and sends no notifications. It is published to its own `phone` release, never next to the Show's APK.
 
 ## Companion
 

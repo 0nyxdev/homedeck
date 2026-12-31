@@ -3,9 +3,12 @@ package com.homedeck.phone
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -30,8 +33,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,7 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.homedeck.link.PhoneAsk
 import com.homedeck.link.PhoneReply
+import com.homedeck.link.RemoteField
 import com.homedeck.link.RemoteOption
 import kotlinx.coroutines.launch
 
@@ -81,6 +90,8 @@ private val Colors = darkColorScheme(
     onPrimary = Color(0xFF00363C),
     primaryContainer = Color(0xFF1F6F78),
     onPrimaryContainer = Color.White,
+    secondaryContainer = Color(0xFF1F6F78),
+    onSecondaryContainer = Color.White,
     background = Color.Black,
     surface = Color.Black,
     surfaceContainer = Color(0xFF14181A),
@@ -104,25 +115,43 @@ private fun App(model: EchoModel) {
     val snackbars = remember { SnackbarHostState() }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var unpairing by remember { mutableStateOf(false) }
-    val show = model.show
+    val echo = model.echo
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val pairing = adding || echo == null
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(model::sendPicture) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(show) { if (show != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.follow(show) } }
+    LaunchedEffect(echo) { if (echo != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.follow(echo) } }
     LaunchedEffect(Unit) { for (m in model.messages) snackbars.showSnackbar(m) }
-    val page = SETTINGS_PAGES.firstOrNull { it.name == open && show != null }
-    BackHandler(page != null) { open = null }
+    val page = SETTINGS_PAGES.firstOrNull { it.name == open && !pairing }
+    BackHandler(page != null || (adding && echo != null)) { if (page != null) open = null else adding = false }
     if (unpairing) AlertDialog(
         onDismissRequest = { unpairing = false },
-        title = { Text("Unpair this phone?") },
+        title = { Text("Unpair ${echo?.name}?") },
         text = { Text("To use it again you need a new code from the Echo Show.") },
-        confirmButton = { TextButton(onClick = { unpairing = false; model.forget() }) { Text("Unpair") } },
+        confirmButton = { TextButton(onClick = { unpairing = false; echo?.let(model::forget) }) { Text("Unpair") } },
         dismissButton = { TextButton(onClick = { unpairing = false }) { Text("Cancel") } },
     )
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(page?.name ?: "HomeDeck") },
-                navigationIcon = { if (page != null) IconButton(onClick = { open = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = { if (show != null && page == null) TextButton(onClick = { unpairing = true }) { Text("Unpair") } },
+                title = { Text(if (pairing) "HomeDeck" else page?.name ?: echo.name) },
+                navigationIcon = { if (page != null || (adding && echo != null)) IconButton(onClick = { if (page != null) open = null else adding = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    if (!pairing && page == null) {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Echo Shows") }
+                        DropdownMenu(menu, { menu = false }) {
+                            if (model.echos.size > 1) {
+                                model.echos.forEach { e ->
+                                    DropdownMenuItem({ Text(e.name) }, { menu = false; model.choose(e.show.fingerprint) }, trailingIcon = { if (e == echo) Icon(Icons.Filled.Check, "Chosen") })
+                                }
+                                HorizontalDivider()
+                            }
+                            DropdownMenuItem({ Text("Pair another Echo Show") }, { menu = false; adding = true })
+                            DropdownMenuItem({ Text("Unpair ${echo.name}") }, { menu = false; unpairing = true })
+                        }
+                    }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbars) },
@@ -130,14 +159,22 @@ private fun App(model: EchoModel) {
         Column(Modifier.padding(inside).fillMaxSize()) {
             if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             val reply = model.reply
+            // Over every page, not scrolling away, and only while it is known to be true.
+            if (!pairing && model.offline == null) reply?.alarm?.let { AlarmNow(it, echo.name, model::ask) }
             Column(Modifier.verticalScroll(remember(open) { ScrollState(0) }).padding(16.dp), Arrangement.spacedBy(16.dp)) {
-                if (show != null) model.offline?.let { Offline(it, model.busy, model::find) }
-                when {
-                    show == null -> Pairing(model.busy, model::pair)
-                    reply == null -> if (model.offline == null) Text("Connecting to ${show.host}…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    page != null -> SettingsGroups(placed(page, reply.fields), reply.fields, model::edit)
-                    else -> Home(reply, model::goTo) { open = it }
+                if (pairing) {
+                    Pairing(model.busy) { address, code, name -> model.pair(address, code, name) { adding = false } }
+                    return@Column
                 }
+                val offline = model.offline
+                if (offline != null) Offline(offline, model.busy, model::find)
+                if (reply == null) {
+                    if (offline == null) Text("Connecting to ${echo.name}…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    return@Column
+                }
+                val change = rememberChange(reply.fields, model::edit)
+                if (page != null) SettingsGroups(placed(page, reply.fields), change, { model.ask(PhoneAsk(testAlarm = it)) }) { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                else Home(reply, change, model::ask) { open = it }
             }
         }
     }
@@ -152,7 +189,8 @@ private fun Offline(why: String, busy: Boolean, onFind: () -> Unit) = Card {
 }
 
 @Composable
-private fun Pairing(busy: Boolean, onPair: (String, String) -> Unit) {
+private fun Pairing(busy: Boolean, onPair: (String, String, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     Text("Pair with your Echo Show", style = MaterialTheme.typography.headlineSmall)
@@ -161,19 +199,21 @@ private fun Pairing(busy: Boolean, onPair: (String, String) -> Unit) {
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
     OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Code") }, placeholder = { Text("ABCD-EFGH") },
         singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false))
-    Button(onClick = { onPair(address, code) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) { Text(if (busy) "Pairing…" else "Pair") }
+    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name (optional)") }, placeholder = { Text("Bedroom") }, singleLine = true)
+    Button(onClick = { onPair(address, code, name) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) { Text(if (busy) "Pairing…" else "Pair") }
 }
 
 @Composable
-private fun Home(reply: PhoneReply, onPage: (String) -> Unit, onOpen: (String) -> Unit) {
-    if (reply.pages.isNotEmpty()) Screens(reply.pages, reply.page, onPage)
+private fun Home(reply: PhoneReply, change: (RemoteField, String) -> Unit, onAsk: (PhoneAsk) -> Unit, onOpen: (String) -> Unit) {
+    if (reply.pages.isNotEmpty()) Screens(reply.pages, reply.page) { onAsk(PhoneAsk(page = it)) }
     val s = reply.status
     val facts = listOfNotNull(
         "${s.glucose} ${s.unit} ${s.trend}".takeIf { glucoseOn(reply.fields) && s.glucose.isNotEmpty() },
-        s.mute.ifEmpty { s.alarms.takeIf { glucoseOn(reply.fields) }.orEmpty() }.ifEmpty { null },
+        s.mute.takeIf { !glucoseOn(reply.fields) && it.isNotEmpty() },
         "Brightness ${s.brightness}%".takeIf { s.brightness >= 0 },
     )
     if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    AlarmControls(reply, change, onAsk)
     Card {
         SETTINGS_PAGES.filter { placed(it, reply.fields).isNotEmpty() }.forEachIndexed { i, page ->
             if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))

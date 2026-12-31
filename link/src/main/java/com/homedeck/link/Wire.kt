@@ -66,6 +66,30 @@ data class PhoneAsk(
     val edits: Map<String, String> = emptyMap(),
     /** The page to move the Show to. */
     val page: String? = null,
+    /** Silences the alarm called this (see [ShowAlarm.type]), by the Show's own rules. Refused when another is sounding by now. */
+    val dismiss: String? = null,
+    val snooze: String? = null,
+    /** Pauses alarms for this long; 0 ends a pause. */
+    val pauseMinutes: Int? = null,
+    /** Mute mode, as the button on top of the Show. */
+    val mute: Boolean? = null,
+    /** Plays an alarm type's sound on the Show for a few seconds. */
+    val testAlarm: String? = null,
+    /** A JPEG for behind the Show's pages, in base64. */
+    val picture: String? = null,
+)
+
+/** The alarm sounding on the Show, in words the phone can show as they are. */
+@Serializable
+data class ShowAlarm(
+    val type: String,
+    val title: String,
+    /** The reading, or how long there hasn't been one. */
+    val detail: String = "",
+    val snoozeMinutes: Int = 15,
+    /** What dismissing does, e.g. "returns in 15 min if still low". */
+    val dismissed: String = "",
+    val test: Boolean = false,
 )
 
 @Serializable
@@ -82,7 +106,17 @@ data class PhoneReply(
     /** The Show's pages from left to right, and the one it is on. */
     val pages: List<RemoteOption> = emptyList(),
     val page: String = "",
+    val alarm: ShowAlarm? = null,
+    /** "18:30" while alarms are paused from the quick controls or a phone. */
+    val pausedUntil: String = "",
 )
+
+/** The Show's screen, which a picture has to fill. */
+const val SCREEN_WIDTH = 960
+const val SCREEN_HEIGHT = 480
+
+/** Fits in a message, as base64. */
+const val PICTURE_BYTES = 700_000
 
 const val PHONE_PORT = 8767
 

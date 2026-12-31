@@ -302,4 +302,4 @@ jobs:
           gh release view phone > /dev/null 2>&1 ||
             gh release create phone --prerelease --target "$GITHUB_SHA" --title "HomeDeck for phones" --notes ""
           gh release upload phone HomeDeck-Phone.apk --clobber
-          gh release edit phone --prerelease --notes "Version $V. Changes the Echo Show's settings and swipes between its pages, on the same network. On the Echo Show: Settings, Connections, Pair a phone."
+          gh release edit phone --prerelease --notes "Version $V. Changes the Echo Show's settings, swipes between its pages and silences its alarms, on the same network. On the Echo Show: Settings, Connections, Pair a phone."

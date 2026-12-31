@@ -51,15 +51,27 @@ internal fun shownValue(f: RemoteField, value: String = f.value): String = when 
     else -> if (value.isBlank()) "Not set" else "$value ${f.unit}".trim()
 }
 
+/** Changes a setting, after asking when it is about glucose alarms. */
 @Composable
-internal fun SettingsGroups(groups: List<Pair<String, List<RemoteField>>>, all: List<RemoteField>, onEdit: (String, String) -> Unit) {
-    var editing by remember { mutableStateOf<RemoteField?>(null) }
+internal fun rememberChange(all: List<RemoteField>, onEdit: (String, String) -> Unit): (RemoteField, String) -> Unit {
     var confirming by remember { mutableStateOf<Pair<RemoteField, String>?>(null) }
-    fun change(f: RemoteField, value: String) {
-        editing = null
-        if (value == f.value) return
-        if (needsConfirming(f, all)) confirming = f to value else onEdit(f.key, value)
+    confirming?.let { (f, value) ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text("Change glucose alarms?") },
+            text = { Text("${f.label}\n\n${shownValue(f)}  →  ${shownValue(f, value)}\n\nThis can change when, or whether, the Echo Show warns about glucose.") },
+            confirmButton = { TextButton(onClick = { confirming = null; onEdit(f.key, value) }) { Text("Change") } },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
+        )
     }
+    return { f, value -> if (value != f.value) { if (needsConfirming(f, all)) confirming = f to value else onEdit(f.key, value) } }
+}
+
+private const val SOUND = "alarmSound"
+
+@Composable
+internal fun SettingsGroups(groups: List<Pair<String, List<RemoteField>>>, change: (RemoteField, String) -> Unit, onTest: (String) -> Unit, onPicture: () -> Unit) {
+    var editing by remember { mutableStateOf<RemoteField?>(null) }
     groups.forEach { (title, fields) ->
         GroupTitle(title)
         Card {
@@ -73,25 +85,18 @@ internal fun SettingsGroups(groups: List<Pair<String, List<RemoteField>>>, all: 
                         Text(f.label, Modifier.weight(1f))
                         Switch(f.value == "true", null)
                     }
-                } else {
-                    Column(Modifier.fillMaxWidth().clickable { editing = f }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.Center) {
+                } else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { editing = f }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.Center) {
                         Text(f.label)
                         Text(shownValue(f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                     }
+                    if (f.key.startsWith(SOUND)) TextButton({ onTest(f.key.removePrefix(SOUND)) }) { Text("Test") }
+                    if (f.key == "clockBackdrop") TextButton(onPicture) { Text("Use a photo") }
                 }
             }
         }
     }
-    editing?.let { f -> EditDialog(f, onCancel = { editing = null }) { change(f, it) } }
-    confirming?.let { (f, value) ->
-        AlertDialog(
-            onDismissRequest = { confirming = null },
-            title = { Text("Change glucose alarms?") },
-            text = { Text("${f.label}\n\n${shownValue(f)}  →  ${shownValue(f, value)}\n\nThis can change when, or whether, the Echo Show warns about glucose.") },
-            confirmButton = { TextButton(onClick = { confirming = null; onEdit(f.key, value) }) { Text("Change") } },
-            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
-        )
-    }
+    editing?.let { f -> EditDialog(f, onCancel = { editing = null }) { editing = null; change(f, it) } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

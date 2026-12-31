@@ -17,7 +17,7 @@ class BoundariesTest {
         "media" to "alarm diagnostics home link settings ui",
         "remote" to "diagnostics link",
         "settings" to "admin alarm diagnostics glucose home link update",
-        "ui" to "glucose settings",
+        "ui" to "glucose link settings",
         "update" to "alarm",
         "wheel" to "media ui",
         "widget" to "",

@@ -8,7 +8,7 @@ It has three parts:
 
 - **HomeDeck** (`app/`): the Android launcher on the Echo Show.
 - **HomeDeck Companion** (`companion/`): a small Windows tray app. It gives the Echo Show media controls and PC buttons, pairs with it automatically on the home network, and installs and updates HomeDeck on it.
-- **HomeDeck for phones** (`phone/`): changes the Echo Show's settings and swipes between its pages, from an Android phone (11 or newer) on the same network. It doesn't need the PC.
+- **HomeDeck for phones** (`phone/`): changes the Echo Show's settings, swipes between its pages and silences or pauses its alarms, from an Android phone (11 or newer) on the same network. It doesn't need the PC.
 
 ## Download
 

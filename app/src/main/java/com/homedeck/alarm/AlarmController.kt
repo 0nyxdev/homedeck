@@ -53,6 +53,7 @@ object AlarmController {
         val playbackFailed: Boolean = false,
         val audioMuted: Boolean = false,
         val display: Display = Display(),
+        val test: Boolean = false,
     )
 
     private const val CHANNEL_ID = "glucose_alarms"
@@ -168,6 +169,28 @@ object AlarmController {
     }
 
     /**
+     * [acknowledge], or [snooze], from somewhere else than the alarm screen. Only for the alarm that was seen there:
+     * false, and nothing changes, when [type] isn't what is sounding now. A test just ends.
+     */
+    @Synchronized
+    fun silence(type: AlarmType, snooze: Boolean): Boolean {
+        val now = _status.value
+        if (now.sounding != type) return false
+        if (now.test) stopTest() else if (snooze) snooze(type) else acknowledge(type)
+        return true
+    }
+
+    /** What dismissing [type] means, for the button that does it. */
+    fun dismissDetail(type: AlarmType, snoozeMinutes: Int): String = when (type) {
+        AlarmType.URGENT_LOW -> "returns in ${AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES} min if still low"
+        AlarmType.STALE -> "checks again in $snoozeMinutes min"
+        else -> "until back in range"
+    }
+
+    fun snoozeMinutes(type: AlarmType, configured: Int): Int =
+        if (type == AlarmType.URGENT_LOW) minOf(configured, AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES) else configured
+
+    /**
      * Plays [type]'s sound for [TEST_MILLIS] with the configured volume and sound, or [volumePercent] and [sound]
      * when given (unsaved values being tried in Settings), and shows the alarm screen marked as a test. The overrides
      * last only for this test, so a real alarm, which starts its own playback, keeps the configured ones.
@@ -184,7 +207,7 @@ object AlarmController {
         testing = true
         handler.postDelayed(endTest, TEST_MILLIS)
         if (!showScreen) return
-        _status.value = Status(state, type, lastReading, playbackFailed = !started, audioMuted = audioMuted(), display = display)
+        _status.value = Status(state, type, lastReading, playbackFailed = !started, audioMuted = audioMuted(), display = display, test = true)
         context.startActivity(alarmIntent(context, test = true))
     }
 

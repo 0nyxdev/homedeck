@@ -1,13 +1,23 @@
 package com.homedeck
 
+import android.graphics.BitmapFactory
 import com.homedeck.admin.RemoteSupport
+import com.homedeck.alarm.AlarmController
+import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.alarmSoundFiles
 import com.homedeck.alarm.pairedDevices
+import com.homedeck.glucose.formatGlucose
+import com.homedeck.glucose.unitLabel
+import com.homedeck.link.PICTURE_BYTES
 import com.homedeck.link.PhoneAsk
 import com.homedeck.link.PhoneReply
 import com.homedeck.link.RemoteOption
+import com.homedeck.link.SCREEN_HEIGHT
+import com.homedeck.link.SCREEN_WIDTH
+import com.homedeck.link.ShowAlarm
 import com.homedeck.remote.PhoneBook
 import com.homedeck.remote.PhoneDoor
+import com.homedeck.settings.ClockBackdrop
 import com.homedeck.settings.label
 import com.homedeck.settings.pagesShown
 import com.homedeck.settings.remoteFields
@@ -20,6 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import java.util.Base64
 
 internal fun HomeDeckApp.phoneDoor() = PhoneDoor(
     PhoneDoor::keystoreIdentity,
@@ -45,7 +56,7 @@ internal fun HomeDeckApp.listenForPhones(scope: CoroutineScope) = scope.launch {
 
 /** Does what a paired phone asks, and tells it how things are after that. */
 private suspend fun HomeDeckApp.answerPhone(ask: PhoneAsk): PhoneReply {
-    val error = if (ask.edits.isEmpty()) null else settingsRepo.applyEdits(ask.edits).exceptionOrNull()?.let { it.message ?: "The change wasn't saved." }
+    val error = obey(ask)
     val settings = settingsRepo.settings.first()
     val pages = pagesShown(settings, pcScreen.value)
     val target = pages.firstOrNull { it.name == ask.page }
@@ -53,11 +64,67 @@ private suspend fun HomeDeckApp.answerPhone(ask: PhoneAsk): PhoneReply {
         screenOn.tryEmit(Unit)
         pageMoves.tryEmit(target)
     }
+    val paused = settingsRepo.alarmsPausedUntil.first()
     return PhoneReply(
         error = error,
         fields = remoteFields(settings, pairedDevices(this), RemoteSupport.available(this), alarmSoundFiles(this), pcScreen.value),
         status = showStatus(),
         pages = pages.map { RemoteOption(it.name, it.label) },
         page = (target ?: pageShown.value)?.name.orEmpty(),
+        alarm = showAlarm(AlarmController.status.value, System.currentTimeMillis()),
+        pausedUntil = if (paused > System.currentTimeMillis()) mutedUntilText(paused).orEmpty() else "",
+    )
+}
+
+/** Null when all of it was done, or else why not. */
+private suspend fun HomeDeckApp.obey(ask: PhoneAsk): String? {
+    // First, so nothing else in the message can hold it up.
+    (ask.dismiss ?: ask.snooze)?.let { name ->
+        val type = AlarmType.entries.firstOrNull { it.name == name }
+        if (type == null || !AlarmController.silence(type, snooze = ask.dismiss == null)) return "That alarm isn't sounding any more."
+    }
+    if (ask.edits.isNotEmpty()) settingsRepo.applyEdits(ask.edits).onFailure { return it.message ?: "The change wasn't saved." }
+    ask.pauseMinutes?.let { settingsRepo.pauseAlarmsUntil(if (it <= 0) 0L else System.currentTimeMillis() + it.coerceAtMost(MAX_PAUSE_MINUTES) * 60_000L) }
+    ask.mute?.let { if (it != muteButton.value) setMute(it) }
+    ask.testAlarm?.let { name ->
+        if (AlarmController.status.value.run { sounding != null && !test }) return "An alarm is sounding now."
+        AlarmType.entries.firstOrNull { it.name == name }?.let { AlarmController.test(it) }
+    }
+    ask.picture?.let { text ->
+        val picture = runCatching { Base64.getDecoder().decode(text) }.getOrNull()?.takeIf(::isScreenPicture) ?: return "The Echo Show can't use that picture."
+        wallpaper.set(picture)
+        settingsRepo.applyEdits(mapOf("clockBackdrop" to ClockBackdrop.PICTURE.name)).onFailure { return it.message }
+    }
+    return null
+}
+
+/** The longest the quick controls offer. */
+private const val MAX_PAUSE_MINUTES = 120
+
+/** A JPEG of the size of the screen: checked before it is kept, as every page would draw it. */
+private fun isScreenPicture(bytes: ByteArray): Boolean {
+    val found = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, found)
+    return bytes.size <= PICTURE_BYTES && found.outMimeType == "image/jpeg" && found.outWidth == SCREEN_WIDTH && found.outHeight == SCREEN_HEIGHT
+}
+
+/** The alarm screen in words. */
+internal fun showAlarm(status: AlarmController.Status, now: Long): ShowAlarm? {
+    val type = status.sounding ?: return null
+    val reading = status.reading
+    val minutes = reading?.let { ((now - it.timestampMillis) / 60_000).coerceAtLeast(0) }
+    val snooze = status.display.snoozeMinutes
+    return ShowAlarm(
+        type = type.name,
+        title = AlarmController.titleFor(type, status.display.monitoringIssue.takeUnless { status.test }),
+        detail = when {
+            status.test -> "This is a test."
+            reading == null -> "No glucose reading has arrived yet."
+            type == AlarmType.STALE -> "$minutes min since the last glucose reading"
+            else -> listOfNotNull(formatGlucose(reading.mgdl.toDouble(), status.display.units), unitLabel(status.display.units), status.display.trend, "$minutes min ago").joinToString(" ")
+        },
+        snoozeMinutes = AlarmController.snoozeMinutes(type, snooze),
+        dismissed = AlarmController.dismissDetail(type, snooze),
+        test = status.test,
     )
 }

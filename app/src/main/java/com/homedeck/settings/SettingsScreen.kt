@@ -734,7 +734,7 @@ internal fun backdropLabel(b: ClockBackdrop) = when (b) {
     ClockBackdrop.NONE -> "Off"
     ClockBackdrop.AURORA -> "Aurora"
     ClockBackdrop.STARS -> "Stars"
-    ClockBackdrop.PICTURE -> "Picture from the PC"
+    ClockBackdrop.PICTURE -> "Your own picture"
 }
 
 internal fun panelLabel(p: Panel) = when (p) {

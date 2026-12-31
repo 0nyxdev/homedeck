@@ -50,4 +50,11 @@ class LayoutTest {
         assertEquals(listOf("C", "A", "B"), inOrder("C,HIDDEN,A", listOf("A", "B", "C")))
         assertEquals(listOf("A", "B"), inOrder("", listOf("A", "B")))
     }
+
+    @Test fun picturesCoverTheScreen() {
+        for ((w, h) in listOf(30 to 90, 300 to 20, 4000 to 3000, 960 to 480, 961 to 481)) {
+            val (fw, fh) = filling(w, h)
+            assertTrue("$w x $h", fw >= 960 && fh >= 480 && (fw == 960 || fh == 480))
+        }
+    }
 }

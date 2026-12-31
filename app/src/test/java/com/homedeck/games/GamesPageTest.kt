@@ -98,7 +98,8 @@ class GamesPageTest {
         show(state())
         settle(100)
         val order = fetched.map { it.removePrefix("steam-").toInt() }
-        assertEquals("those on screen first", (0 until 12).toSet() - 1, order.take(11).toSet())
+        // The loaders run side by side, so the last on screen can start just after the first ones off it.
+        assertEquals("those on screen first", emptySet<Int>(), (0 until 12).toSet() - 1 - order.take(11 + LOADERS - 1).toSet())
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         assertTrue("then a few screens ahead, not ${fetched.size}", fetched.size < 150)
