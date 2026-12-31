@@ -1029,4 +1029,20 @@ mod tests {
         assert_eq!(wheel_file(file).unwrap(), ["Broforce", "Monaco"]);
         assert!(wheel_file("{}").is_none());
     }
+
+    #[test]
+    fn matches_the_contract() {
+        let round = RoundView {
+            n: "3-p1".into(), age_ms: 1200, players: vec!["p1".into()], spinner: "p1".into(), can_spin: true, pick: Some(1), land: 0.25,
+            votes: BTreeMap::from([("p1".into(), true)]), vote_ms: 30_000, outcome: Some(true), decided_ms: 400, launch: "installed",
+        };
+        let view = View {
+            me: "p1".into(),
+            group: true,
+            people: vec![Seat { id: "p1".into(), name: "Ann".into(), here: true, online: true }],
+            slices: vec![Slice { id: "g1".into(), name: "Game".into(), steam: 20 }],
+            round: Some(round),
+        };
+        assert_eq!(serde_json::to_value(view).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/wheel.json")).unwrap());
+    }
 }

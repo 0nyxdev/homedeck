@@ -508,4 +508,29 @@ mod tests {
         s.test_alarm = Instant::now().checked_sub(ASK_WAIT).map(|asked| ("LOW".into(), asked));
         assert_eq!(s.report(report(0, None, "true")).test_alarm, None, "one nobody collected in time never sounds");
     }
+
+    #[test]
+    fn matches_the_contract() {
+        let edits = Edits {
+            id: 8, edits: BTreeMap::from([("nightBrightness".into(), "10".into())]), mute: Some(true), test_alarm: Some("LOW".into()),
+            test_volume: Some(50), test_sound: Some("low.mp3".into()), audio: true,
+            ha_sign_in: Some(HaCode { code: "c".into(), client_id: "http://localhost".into(), base_url: "http://ha.example.test:8123".into() }),
+            ha_entities: Some(3),
+        };
+        assert_eq!(serde_json::to_value(edits).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/settings-edits.json")).unwrap());
+
+        let report: Report = serde_json::from_str(include_str!("../../contract/settings-report.json")).unwrap();
+        assert_eq!(report.fields, [Field {
+            key: "nightBrightness".into(), section: "Screen".into(), label: "Night brightness".into(), kind: "number".into(), value: "5".into(),
+            unit: "%".into(), options: vec![Choice { value: "5".into(), label: "Five".into() }], min: Some(1), max: Some(100),
+        }]);
+        assert_eq!((report.applied, report.error.as_deref()), (7, Some("Need urgent low < low < high")));
+        assert_eq!(report.status, Some(Status {
+            glucose: "5.2".into(), unit: "mmol/L".into(), trend: "→".into(), level: "ok".into(), muted: true, mute: "Muted until 07:00".into(),
+            alarms: "Alarms on".into(), brightness: 40, lux: Some(12.5), ha: "Signed in".into(),
+        }));
+        let found = report.ha_entities.unwrap();
+        assert_eq!((found.request, found.error.as_deref()), (3, Some("Home Assistant can't be reached")));
+        assert_eq!((found.devices[0].id.as_str(), found.devices[0].name.as_str()), ("light.desk", "Desk"));
+    }
 }

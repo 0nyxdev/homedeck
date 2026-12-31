@@ -33,4 +33,4 @@ LibreLinkUp --> GlucoseRepository.poll() --> Room history --> charts
 
 ## Companion
 
-Rust and Slint; see [its README](../companion/README.md) for the protocol. The window's code runs on the UI thread and shares `server::Shared` with the server. Never hold one of its locks during network, adb or Windows calls: both the window and the Show's requests wait on them.
+Rust and Slint; see [its README](../companion/README.md) for the protocol, and [`contract/`](../contract) for an example of each message, which the tests of both sides read. The window's code runs on the UI thread and shares `server::Shared` with the server. Never hold one of its locks during network, adb or Windows calls: both the window and the Show's requests wait on them.
