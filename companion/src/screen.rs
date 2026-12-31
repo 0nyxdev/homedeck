@@ -12,6 +12,9 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+#[path = "screen_video.rs"]
+mod video;
+
 /// What the driver calls its display adapter. Vibepollo's own virtual display is another driver, closed to other apps.
 const DRIVER: &str = "Virtual Display Driver";
 pub const DRIVER_PAGE: &str = "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest";
@@ -35,6 +38,8 @@ pub struct Screen {
     pub copy: AtomicBool,
     /// 60 pictures a second at most, rather than 30.
     pub fast: AtomicBool,
+    /// Use JPEG even when the Show supports hardware video.
+    pub force_jpeg: AtomicBool,
     /// The extra screen stays while the Show isn't looking.
     pub keep: AtomicBool,
     /// This app is about to start again, and takes the extra screen over.
@@ -42,6 +47,7 @@ pub struct Screen {
     last: Mutex<Last>,
     wanted: Condvar,
     seen: Condvar,
+    video_viewer: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -311,13 +317,22 @@ fn change(d: &DISPLAY_DEVICEW, to: Area) {
     }
 }
 
-/// The pixels of `from`, pointer included, as 4 bytes each: blue, green, red, unused.
-// ponytail: GDI, 6 ms for this small a screen. A copy of a large one takes 28 ms at 2560x1440, so some 27 pictures a
-// second, and an HDR one looks paler; Desktop Duplication would fix both, at a few hundred lines.
-fn grab(from: Area, (w, h): (i32, i32)) -> Option<Vec<u8>> {
-    unsafe {
-        let screen = GetDC(None);
-        let memory = CreateCompatibleDC(Some(screen));
+fn grab(from: Area, size: (i32, i32)) -> Option<Vec<u8>> {
+    Some(GdiCapture::new(size)?.pixels(from)?.to_vec())
+}
+
+/// Holds the desktop DC and a top-down BGRA bitmap for as long as one caller is looking.
+struct GdiCapture {
+    screen: HDC,
+    memory: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+    bits: std::ptr::NonNull<u8>,
+    size: (i32, i32),
+}
+
+impl GdiCapture {
+    fn new((w, h): (i32, i32)) -> Option<Self> {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -330,23 +345,61 @@ fn grab(from: Area, (w, h): (i32, i32)) -> Option<Vec<u8>> {
             },
             ..Default::default()
         };
-        let mut bits = std::ptr::null_mut();
-        let pixels = CreateDIBSection(Some(memory), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok().and_then(|bitmap| {
-            let before = SelectObject(memory, bitmap.into());
+        unsafe {
+            let screen = GetDC(None);
+            if screen.is_invalid() {
+                return None;
+            }
+            let memory = CreateCompatibleDC(Some(screen));
+            if memory.is_invalid() {
+                ReleaseDC(None, screen);
+                return None;
+            }
+            let mut bits = std::ptr::null_mut();
+            let Ok(bitmap) = CreateDIBSection(Some(memory), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                let _ = DeleteDC(memory);
+                ReleaseDC(None, screen);
+                return None;
+            };
+            let Some(bits) = std::ptr::NonNull::new(bits.cast()) else {
+                let _ = DeleteObject(bitmap.into());
+                let _ = DeleteDC(memory);
+                ReleaseDC(None, screen);
+                return None;
+            };
+            let previous = SelectObject(memory, bitmap.into());
             SetStretchBltMode(memory, HALFTONE);
-            let done = StretchBlt(memory, 0, 0, w, h, Some(screen), from.x, from.y, from.w, from.h, SRCCOPY).as_bool();
-            let pixels = done.then(|| {
-                draw_pointer(memory, from, w as f32 / from.w as f32);
+            Some(Self { screen, memory, bitmap, previous, bits, size: (w, h) })
+        }
+    }
+
+    /// Native-size captures only copy pixels. Scale with HALFTONE when mirroring a larger monitor.
+    fn pixels(&mut self, from: Area) -> Option<&[u8]> {
+        let (w, h) = self.size;
+        unsafe {
+            let done = if (w, h) == (from.w, from.h) {
+                BitBlt(self.memory, 0, 0, w, h, Some(self.screen), from.x, from.y, SRCCOPY).is_ok()
+            } else {
+                StretchBlt(self.memory, 0, 0, w, h, Some(self.screen), from.x, from.y, from.w, from.h, SRCCOPY).as_bool()
+            };
+            done.then(|| {
+                draw_pointer(self.memory, from, w as f32 / from.w as f32);
                 let _ = GdiFlush();
-                std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec()
-            });
-            SelectObject(memory, before);
-            let _ = DeleteObject(bitmap.into());
-            pixels
-        });
-        let _ = DeleteDC(memory);
-        ReleaseDC(None, screen);
-        pixels
+                // The selected DIB owns these bytes, and another draw requires an exclusive borrow.
+                std::slice::from_raw_parts(self.bits.as_ptr(), (w * h * 4) as usize)
+            })
+        }
+    }
+}
+
+impl Drop for GdiCapture {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.memory, self.previous);
+            let _ = DeleteObject(self.bitmap.into());
+            let _ = DeleteDC(self.memory);
+            ReleaseDC(None, self.screen);
+        }
     }
 }
 

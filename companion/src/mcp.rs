@@ -27,7 +27,7 @@ const PRIVATE: &str = "lluPatientId";
 const PICTURE: &str = "PICTURE";
 
 /// This app's switches: name in the registry, what it is called in the window, and whether it starts on.
-const SWITCHES: [(&str, &str, bool); 10] = [
+const SWITCHES: [(&str, &str, bool); 11] = [
     ("CloseToTray", "Close to tray", true),
     ("StartInTray", "Start in tray", false),
     ("AutoUpdateCheck", "Update automatically", true),
@@ -37,6 +37,7 @@ const SWITCHES: [(&str, &str, bool); 10] = [
     ("PcScreen", "Use the Echo Show as a PC screen", false),
     ("PcScreenCopy", "The PC screen copies the main screen (off = an extra screen)", false),
     ("PcScreenFast", "The PC screen shows up to 60 pictures a second (off = 30)", true),
+    ("PcScreenVideo", "Use hardware video on the Echo Show (off = JPEG for sharper fine colors)", true),
     ("PcScreenKeep", "Keep the PC screen connected while the Echo Show is on another page", false),
 ];
 const AUTOSTART: &str = "StartWithWindows";
@@ -232,6 +233,7 @@ impl Tools {
                 "PcScreen" => ui.set_pc_screen(on),
                 "PcScreenCopy" => ui.set_pc_screen_copy(on),
                 "PcScreenFast" => ui.set_pc_screen_fast(on),
+                "PcScreenVideo" => ui.set_pc_screen_video(on),
                 "PcScreenKeep" => ui.set_pc_screen_keep(on),
                 _ => return,
             }

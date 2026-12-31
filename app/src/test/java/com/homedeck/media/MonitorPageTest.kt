@@ -17,6 +17,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,6 +51,14 @@ class MonitorPageTest {
     }.toByteArray()
 
     private fun shown() = rule.onAllNodesWithContentDescription("PC screen").fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun videoConfigUsesOnlyTheParameterSetsWithNormalizedStartCodes() {
+        val accessUnit = byteArrayOf(0, 0, 0, 1, 103, 42, 0, 0, 1, 104, 43, 0, 0, 0, 1, 101, 44)
+        val (sps, pps) = avcParameterSets(accessUnit)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 1, 103, 42), sps)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 1, 104, 43), pps)
+    }
 
     @Test
     fun keptPictureStaysButRequestsPauseWhileThePageIsHidden() {

@@ -2,6 +2,9 @@ package com.homedeck.media
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -35,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.homedeck.ui.LocalPalette
@@ -47,8 +51,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** How far a finger moves for one notch of the PC's mouse wheel. */
@@ -80,7 +87,7 @@ private class PictureDecoder {
 }
 
 /**
- * A screen of the PC, requested only while [onPage]. With [keep], the last decoded picture stays ready on return
+ * A screen of the PC, requested only while [onPage]. In JPEG mode, [keep] retains the last picture on return
  * while the first new picture arrives. A tap clicks there, holding right-clicks and moving up or down scrolls;
  * sideways still changes the page. [onLive] says whether the page has received a picture since it became visible.
  */
@@ -91,6 +98,11 @@ internal fun MonitorPage(code: String?, onPage: () -> Boolean, keep: StateFlow<B
     val live by rememberUpdatedState(onLive)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val picture = remember { mutableStateOf<ImageBitmap?>(null) }
+    val hardwareDecoder = remember { hardwareAvcDecoder() }
+    var videoActive by remember(client) { mutableStateOf(false) }
+    var videoReady by remember(client) { mutableStateOf(false) }
+    var videoRatio by remember(client) { mutableStateOf(2f) }
+    var videoSurface by remember(client) { mutableStateOf<Surface?>(null) }
     var message by remember { mutableStateOf(CONNECTING) }
     LaunchedEffect(client, lifecycle) {
         picture.value = null
@@ -102,10 +114,44 @@ internal fun MonitorPage(code: String?, onPage: () -> Boolean, keep: StateFlow<B
             (onPage && state.isAtLeast(Lifecycle.State.STARTED)) to kept
         }.collectLatest { (on, kept) ->
             live(false)
+            videoReady = false
+            videoActive = false
             message = CONNECTING
             // Unless it is kept, nothing of the PC's screen stays behind once it is off the page, or out of reach.
             if (!kept) picture.value = null
             if (client == null || !on) return@collectLatest
+            if (hardwareDecoder != null) {
+                videoActive = true
+                try {
+                    val surface = withTimeoutOrNull(1_500) { snapshotFlow { videoSurface }.filterNotNull().first() }
+                    if (surface != null) {
+                        for (attempt in 0..1) {
+                            try {
+                                playPcScreenVideo(
+                                    client.screenVideo(), hardwareDecoder, surface,
+                                    onSize = { width, height -> videoRatio = width / height.toFloat() },
+                                    onFrame = { _, _ ->
+                                        if (!videoReady) {
+                                            videoReady = true
+                                            picture.value = null
+                                            live(true)
+                                        }
+                                    },
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // If the stream worked, retry once after a display change or network interruption.
+                            }
+                            if (!videoReady) break
+                            videoReady = false
+                            live(false)
+                        }
+                    }
+                } finally {
+                    videoActive = false
+                }
+            }
             while (true) {
                 try {
                     coroutineScope {
@@ -139,7 +185,7 @@ internal fun MonitorPage(code: String?, onPage: () -> Boolean, keep: StateFlow<B
     val shape by remember { derivedStateOf { picture.value?.let { it.width / it.height.toFloat() } } }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        val ratio = shape
+        val ratio = if (videoActive) videoRatio else shape
         if (ratio == null) {
             if (message == CONNECTING) Skeleton(Modifier.fillMaxSize(), onPage, RectangleShape)
             Text(message, Modifier.padding(horizontal = 60.dp), color = LocalPalette.current.muted, fontSize = 20.sp, textAlign = TextAlign.Center)
@@ -167,6 +213,36 @@ internal fun MonitorPage(code: String?, onPage: () -> Boolean, keep: StateFlow<B
                         if (notches != 0) touch(change.position, size.width, size.height, "scroll", notches)
                     }
                 },
-        )
+        ) {
+            if (videoActive) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        TextureView(context).apply {
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                private var surface: Surface? = null
+
+                                override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                                    surface = Surface(texture).also { videoSurface = it }
+                                }
+
+                                override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                                    if (videoSurface === surface) videoSurface = null
+                                    surface?.release()
+                                    surface = null
+                                    return true
+                                }
+
+                                override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+                                override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+                            }
+                        }
+                    },
+                )
+                if (!videoReady && picture.value == null) {
+                    Text(message, Modifier.align(Alignment.Center), color = LocalPalette.current.muted, fontSize = 20.sp)
+                }
+            }
+        }
     }
 }

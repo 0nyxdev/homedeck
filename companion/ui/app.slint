@@ -131,6 +131,7 @@ export component AppWindow inherits Window {
     in-out property <bool> pc-screen;
     in-out property <bool> pc-screen-copy;
     in-out property <bool> pc-screen-fast;
+    in-out property <bool> pc-screen-video;
     in-out property <bool> pc-screen-keep;
     // Whether Windows has the driver an extra screen needs.
     in property <bool> pc-screen-driver;
@@ -1345,8 +1346,17 @@ export component AppWindow inherits Window {
                             }
                             if root.pc-screen: SettingRow {
                                 divider: true;
+                                title: "Hardware video";
+                                description: "Uses the Echo Show’s video decoder. Turn off to use JPEG if fine colored text looks blurry. Reopen the PC screen page after changing.";
+                                Switch {
+                                    checked <=> root.pc-screen-video;
+                                    toggled => { root.pref-toggled("PcScreenVideo", self.checked); }
+                                }
+                            }
+                            if root.pc-screen: SettingRow {
+                                divider: true;
                                 title: "Keep it connected";
-                                description: root.pc-screen-copy ? "Keep the last picture ready until you return. Streaming pauses while the page is hidden." : "Keep the extra screen and its windows in Windows while the Echo Show is on another page or off. Streaming pauses while hidden. With this switch off, Windows removes the extra screen after about a minute.";
+                                description: root.pc-screen-copy ? "In JPEG mode, keep the last picture ready until you return. Streaming pauses while the page is hidden." : "Keep the extra screen and its windows in Windows while the Echo Show is on another page or off. Streaming pauses while hidden. With this switch off, Windows removes the extra screen after about a minute.";
                                 Switch {
                                     checked <=> root.pc-screen-keep;
                                     toggled => { root.pref-toggled("PcScreenKeep", self.checked); }

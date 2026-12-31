@@ -376,6 +376,18 @@ fn answer(shared: &Shared, jobs: &mpsc::Sender<Job>, request: Request) -> Answer
     }
     *shared.show_ip.lock().unwrap() = Some(request.from);
     *shared.last_seen.lock().unwrap() = Some(Instant::now());
+    if request.method == Method::Get && request.path == "/v1/screen/video" && shared.screen.on.load(std::sync::atomic::Ordering::Relaxed) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if shared.screen.force_jpeg.load(Relaxed) {
+            return Answer::Reply(Reply::empty(404));
+        }
+        let (screen, token) = (shared.screen.clone(), shared.token.clone());
+        return Answer::Stream(Box::new(move |out| {
+            let _ = screen.stream_video(out, || {
+                !screen.force_jpeg.load(Relaxed) && authorized(request.authorization.as_deref(), &token.read().unwrap())
+            });
+        }));
+    }
     // Runs as long as the Show listens, on its connection's own thread.
     if request.path == "/v1/audio" && shared.audio.load(std::sync::atomic::Ordering::Relaxed) {
         let (on, token) = (shared.audio.clone(), shared.token.clone());
@@ -498,8 +510,13 @@ mod tests {
         s.audio.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(matches!(ask("/v1/audio", Some("Bearer t")), Answer::Stream(_)));
         assert!(matches!(ask("/v1/screen/0", Some("Bearer t")), Answer::Reply(r) if r.status == 404), "nobody sees the screen until it is switched on");
+        assert!(!matches!(ask("/v1/screen/video", Some("Bearer t")), Answer::Stream(_)));
         s.screen.on.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(matches!(ask("/v1/screen/0", Some("Bearer x")), Answer::Last(r) if r.status == 401));
+        assert!(matches!(ask("/v1/screen/video", Some("Bearer x")), Answer::Last(r) if r.status == 401));
+        assert!(matches!(ask("/v1/screen/video", Some("Bearer t")), Answer::Stream(_)));
+        s.screen.force_jpeg.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(matches!(ask("/v1/screen/video", Some("Bearer t")), Answer::Reply(r) if r.status == 404));
         assert!(matches!(ask("/v1/screen/x", Some("Bearer t")), Answer::Reply(r) if r.status == 400));
         std::thread::spawn(move || queue.recv().map(|job| job.reply.send(Reply::empty(204))));
         assert!(matches!(ask("/v1/media", Some("Bearer t")), Answer::Reply(r) if r.status == 204));

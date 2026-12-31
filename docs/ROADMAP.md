@@ -59,6 +59,7 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 - [x] Wake PC button on the PC page while the PC is away (Wake on LAN, same network only) - `WakePcTest`. UNVERIFIED: waking a real PC.
 - [x] Background picture behind any page, chosen in the PC companion - `ClockWallpaperTest`, `wallpaper.rs` tests. Checked on a real Show.
 - [x] The Show as a PC screen: an extra one through Virtual Display Driver, or a copy of the main one, with touch - `screen.rs`, `ContractTest`.
+- [x] Hardware H.264 decoding for the PC screen, with JPEG fallback and a companion switch for fine colored details - `screen_video.rs`, `PcScreenVideo.kt`. Checked on a real Show with a 960 × 480 Windows test fixture.
 - [x] Page order: the clock in the middle, or your own order, on the Show and in the companion - `Pages.kt`, `ScreenTest`.
 - [x] Weather on the clock from Home Assistant, off by default - `HomeAssistantClientTest`
 - [ ] Quick controls overlay, app drawer, system settings access

@@ -33,6 +33,7 @@ arboard = { version = "3", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "ico"] }
 rfd = { version = "0.18", default-features = false }
 winreg = "0.56"
+openh264 = "0.9.10"
 
 [build-dependencies]
 slint-build = "1.19.1"
