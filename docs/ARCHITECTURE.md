@@ -11,7 +11,7 @@ Kotlin, Jetpack Compose, Room, DataStore, OkHttp, kotlinx.serialization. One Gra
 | (root) | `HomeDeckApp`: wiring, alarm inputs, mute, phone presence, weather. `MainActivity`: brightness, screen off, and the pager (Game wheel, Games, PC, Clock, Glucose, Home, Quick). `HomeOverlays`: Settings and the quick page |
 | `glucose` | `LibreLinkUpClient` (HTTP), `GlucoseRepository` (session, Room history, the one `GlucoseState`), `GlucosePollService` (foreground poll loop and backoff), `demo/` |
 | `alarm` | `AlarmFeed` (what the rules are given) and `AlarmEvaluator` (the rules), both pure; `AlarmController` (sound, wake lock, notification), `AlarmActivity`, `PhonePresence` |
-| `settings` | `Settings` and `SettingsRepository` (DataStore), `SecretStore` (Keystore), screens, `ConfigIO` (files), `RemoteSettings` (every setting the companion can edit, listed once) |
+| `settings` | `Settings` (and what makes one valid), `Schedules` (quiet and alarm hours), `StoredSettings` (each setting's place in the file, listed once), `SettingsRepository` (DataStore, logins), `SecretStore` (Keystore), screens, `ConfigIO` (files), `RemoteSettings` (every setting the companion can edit, listed once) |
 | `media` | The companion's client: `PcClient`, `PcTls` (pinning), `PcDoor` (where the companion connects), `PcDiscovery`, `CompanionSync`, and the PC, Games and Game wheel pages |
 | `home` | The Home page: `HomeState` (Home Assistant tiles), `Kuma` (status page), `HaSignIn`, `HomeAssistantClient` |
 | `ui`, `widget`, `device`, `diagnostics`, `update`, `admin` | Panels and theme; room light; diagnostics; self-update; remote support |
