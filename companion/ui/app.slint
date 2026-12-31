@@ -271,13 +271,15 @@ export component AppWindow inherits Window {
                     badge: root.show-update;
                     clicked => { root.go(0, -1); }
                 }
-                for p[i] in root.show-pages: NavItem {
-                    glyph: p.glyph;
-                    label: p.name;
-                    selected: root.settings-form && !root.searching && root.page == i;
-                    changes: p.changes;
-                    invalid: p.invalid > 0;
-                    clicked => { root.go(0, i); }
+                for p[i] in root.show-pages: VerticalLayout {
+                    if !root.glucose-off || p.name != "Alarms" || p.changes > 0 || root.page == i: NavItem {
+                        glyph: p.glyph;
+                        label: p.name;
+                        selected: root.settings-form && !root.searching && root.page == i;
+                        changes: p.changes;
+                        invalid: p.invalid > 0;
+                        clicked => { root.go(0, i); }
+                    }
                 }
                 NavHeading { text: "This PC"; }
                 Rectangle { height: 2px; }

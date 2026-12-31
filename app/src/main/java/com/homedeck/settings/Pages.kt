@@ -2,10 +2,10 @@ package com.homedeck.settings
 
 /** The pages. This order is what the automatic one is made from, see [pagesShown]. [tag] is how the instrumented tests find them. */
 internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) {
-    WHEEL("panel-wheel", { it.wheelPage }),
-    GAMES("panel-games", { it.gamesPage }),
     /** Turned on in the companion, not in Settings. */
     SCREEN("panel-screen", { false }),
+    WHEEL("panel-wheel", { it.wheelPage }),
+    GAMES("panel-games", { it.gamesPage }),
     PC("panel-pc", { it.pcPage }),
     CLOCK("panel-clock", { it.clockPage }),
     GLUCOSE("panel-glucose", { it.glucoseEnabled && it.glucosePage }),

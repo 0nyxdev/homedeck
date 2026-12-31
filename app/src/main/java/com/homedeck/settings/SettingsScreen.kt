@@ -321,7 +321,9 @@ internal fun SettingsScreen(
                 modifier = Modifier.width(156.dp).selectableGroup().verticalScroll(rememberScrollState()).padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                SettingsPage.entries.forEach { item ->
+                // Alarms stays until glucose being off is saved: until then they still sound.
+                val alarms = d.glucoseEnabled || settings.glucoseEnabled || page == SettingsPage.ALARMS
+                SettingsPage.entries.filter { it != SettingsPage.ALARMS || alarms }.forEach { item ->
                     val selected = item == page
                     val fg = MaterialTheme.colorScheme.onSurface
                     Text(
