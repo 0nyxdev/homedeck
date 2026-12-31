@@ -59,28 +59,32 @@ If the Echo Show is on a separate IoT network, the router must allow the PC to r
 
 ## API
 
-All requests need `Authorization: Bearer <token>`, except the three pairing routes marked "No token". A 503 means Windows was busy for 3 seconds (a permission prompt on the PC, say) and the request was given up.
+All requests need `Authorization: Bearer <token>`, except the pairing routes marked "No token". [`contract/`](../contract) has an example of each message, tested by both sides. A 503 means Windows was busy for 3 seconds (a permission prompt on the PC, say) and the request was given up.
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `/v1/media` | `{available, source, title, artist, playing, canToggle, canPrevious, canNext, artId, muted}`; `muted` is absent when the PC has no speakers |
+| GET | `/v1/media` | `{available, source, title, artist, playing, canToggle, canPrevious, canNext, artId, muted?, hideCard?}`; `muted` is absent when the PC has no speakers |
 | GET | `/v1/media/art` | Album art bytes, 404 when none |
 | POST | `/v1/media/{toggle,previous,next}` | 204 done, 409 refused by the player |
 | POST | `/v1/media/{volume-up,volume-down,mute}` | 204 done, 500 `{error}` |
-| GET | `/v1/buttons` | `[{id, label, color, caption, image?, active?}]`; `image` is a hash that changes with the picture, `active` is true while a microphone button's mic is muted |
+| GET | `/v1/buttons` | `[{id, label, color, caption, image?, active?, half?}]`; `image` is a hash that changes with the picture, `active` is true while a microphone button's mic is muted |
 | GET | `/v1/buttons/{id}/image` | The button's picture as PNG, 404 when none |
 | POST | `/v1/buttons/{id}` | 204 ran, 404 unknown, 500 `{error}` |
 | GET | `/v1/hello` | No token: `{app, name}`, how the Show finds the PC |
 | POST | `/v1/pair` | No token: body `{device}`; `{id}`, and the PC shows an Allow prompt (409 while another Show is asking) |
 | GET | `/v1/pair/{id}` | No token: 202 waiting, 200 `{token}` once allowed (handed over once), 403 denied, 404 expired after 2 minutes |
-| POST | `/v1/settings` | Body `{fields, applied, error, status?}` from the Show; replies `{id, edits, mute?, audio?}` (id 0: nothing to apply; `mute` until the Show's status matches; `audio` while PC sound is turned on) |
+| DELETE | `/v1/pair/{id}` | No token: takes the prompt off the PC; 204 |
+| POST | `/v1/settings` | Body `{fields, applied, error?, status?, haEntities?}` from the Show; replies `{id, edits, mute?, testAlarm?, testVolume?, testSound?, audio?, haSignIn?, haEntities?}` (id 0: nothing to apply; `mute` until the Show's status matches; `audio` while PC sound is turned on) |
 | GET | `/v1/games` | `{ready, games: [{id, name, store, cover}]}`, most recently played first; `ready` is false during the first scan |
 | GET | `/v1/games/{id}/cover` | 160×240 JPEG, or 404 |
 | POST | `/v1/games/{id}` | Starts it: 204, 404 unknown, 500 `{error}` |
 | GET | `/v1/wheel` | The wheel as this PC sees it: `{me, group, people, slices, round?}`. Asking counts as having the page open |
 | GET | `/v1/wheel/cover` | Cover of the game it landed on, or 404 |
-| POST | `/v1/wheel/{start,spin,yes,no,finish,leave,launch}` | Moves the round on, or starts the game on this PC |
+| POST | `/v1/wheel/{start,spin,yes,no,finish}` | Moves the round on: 200 with the wheel as it is now, 409 when it can't be done now |
+| POST | `/v1/wheel/leave` | This Show closed the page: 204 |
+| POST | `/v1/wheel/launch` | Starts the game it landed on here, or opens its Steam page: 204, 404 nothing to start, 500 `{error}` |
 | POST | `/v1/wheel/name` | Body `{name}`: what the others see |
+| POST | `/v1/wheel/games/{id}` | Adds an installed Steam game: 204, 404 unknown, 409 `{error}` already listed or full |
 | GET | `/v1/audio` | What the PC is playing, as endless 48 kHz stereo 16-bit little-endian PCM; 404 while turned off |
 
 ## Releases

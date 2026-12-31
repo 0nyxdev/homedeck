@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.games
 
 import android.app.Application
 import android.content.ComponentName
@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import com.homedeck.media.PcGame
+import com.homedeck.media.PcGames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -81,6 +83,14 @@ class GamesPageTest {
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
+    }
+
+    @Test
+    fun aRestartOpensWithTheLastList() {
+        val file = java.io.File(folder.root, "list.json")
+        fun state() = GamesState({ PcGames(true, listOf(PcGame("1", "One"))) }, { null }, {}, java.io.File(folder.root, "covers"), file)
+        kotlinx.coroutines.runBlocking { state().refresh() }
+        org.junit.Assert.assertEquals(listOf("One"), state().games.map { it.name })
     }
 
     @Test

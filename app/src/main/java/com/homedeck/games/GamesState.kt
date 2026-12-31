@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.games
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +12,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.scale
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcGame
+import com.homedeck.media.PcGames
+import com.homedeck.media.PcRefused
+import com.homedeck.media.isUnreachable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -21,6 +26,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -49,13 +56,15 @@ internal class GamesState(
     private val fetchCover: suspend (String) -> ByteArray?,
     private val start: suspend (String) -> Unit,
     private val folder: File,
+    /** The list as last seen, so the page opens full while the PC is asked again. */
+    private val saved: File? = null,
 ) {
-    constructor(client: PcClient, folder: File) : this(client::games, client::gameCover, client::startGame, folder)
+    constructor(client: PcClient, folder: File) : this(client::games, client::gameCover, client::startGame, folder, File("${folder.path}.json"))
 
-    var games by mutableStateOf<List<PcGame>>(emptyList())
+    var games by mutableStateOf(runCatching { Json.decodeFromString<PcGames>(saved!!.readText()).games }.getOrDefault(emptyList()))
         private set
     /** Why there is nothing to show, or what happened to the last tap. */
-    var message by mutableStateOf("Looking for games on your PC…")
+    var message by mutableStateOf(if (games.isEmpty()) "Looking for games on your PC…" else "")
         private set
     /** Goes up when a tile on screen is ready, so the grid is drawn again. */
     var arrived by mutableIntStateOf(0)
@@ -92,6 +101,7 @@ internal class GamesState(
                 found.games.forEach { if (before[it.id] != it) tiles.remove(it.id) }
                 games = found.games
                 forgetOldCovers(found.games)
+                withContext(Dispatchers.IO) { runCatching { saved?.writeText(Json.encodeToString(found)) } }
             }
             retry += failed
             failed.clear()

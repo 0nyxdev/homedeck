@@ -17,7 +17,7 @@ Glucose is optional: setup offers to skip it, and Settings > Glucose (or the com
 | High | 250 mg/dL |
 | Hysteresis | 5 mg/dL |
 | Stale after | 20 min |
-| Snooze: urgent low / low / high / stale | 15 / 10 / 30 / 15 min |
+| Snooze, every type | 15 min |
 
 `Settings`, `AlarmSettings` and the `SettingsRepository` fallbacks all use these defaults.
 
@@ -47,7 +47,7 @@ A condition raised stays raised until the value moves back past the threshold by
 ## Acknowledge and snooze
 
 - **Acknowledge** silences the current sound for that type while the condition persists. It clears any pending snooze. It does not mean glucose is back in range.
-- **Snooze** acknowledges and sets an expiry (per-type snooze duration). When it expires, the acknowledgement is dropped and the alarm re-fires if still active.
+- **Snooze** acknowledges and sets an expiry (the one Snooze setting). When it expires, the acknowledgement is dropped and the alarm re-fires if still active.
 - **Urgent low cap:** urgent-low snooze is capped at 15 min regardless of configuration. If urgent low is acknowledged without a snooze, it gets a 15 min snooze. It cannot be silenced indefinitely.
 - When a condition resolves, its acknowledgement and snooze are forgotten.
 

@@ -265,7 +265,7 @@ class AlarmControllerTest {
     private fun feed(mgdl: Int, sound: String = BUILT_IN_SOUND, volume: Int = 80, startFull: Boolean = true) {
         val now = System.currentTimeMillis()
         AlarmController.update(
-            GlucoseReading(now, mgdl), AlarmSettings(), volume, now,
+            GlucoseReading(now, mgdl), AlarmSettings(snoozeMinutes = 10), volume, now,
             sounds = AlarmType.entries.associateWith { sound }, startFull = startFull,
         )
     }

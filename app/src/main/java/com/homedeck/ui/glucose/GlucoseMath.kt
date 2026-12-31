@@ -1,9 +1,12 @@
 package com.homedeck.ui.glucose
 
-import com.homedeck.alarm.MGDL_PER_MMOL
-import com.homedeck.glucose.FreshnessState
+import com.homedeck.glucose.GlucoseBand
 import com.homedeck.glucose.GlucoseEntity
-import com.homedeck.settings.GlucoseUnit
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.MGDL_PER_MMOL
+import com.homedeck.glucose.bandOf
+import com.homedeck.glucose.isLive
+import com.homedeck.glucose.sortedUnique
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -17,26 +20,8 @@ import kotlin.math.sqrt
 const val CHART_GAP_MS = 20 * 60_000L
 
 private const val MIN_MS = 60_000L
-private const val LIVE_DELAY_MS = 2 * MIN_MS
-private const val BESIDE_MS = 30_000L
 private const val SMOOTH_MS = 5 * MIN_MS
 private const val PAD_FRACTION = 0.12
-
-/** Sorts by time and drops duplicate timestamps (first one wins). Handles out-of-order input. */
-fun sortedUnique(readings: List<GlucoseEntity>): List<GlucoseEntity> =
-    readings.sortedBy { it.timestamp }.distinctBy { it.timestamp }
-
-/**
- * LibreLinkUp sends each moment twice: a live reading within about a minute, unsmoothed, and a smoothed history point
- * 15 or more minutes later. The two can differ by over 0.5 mmol/L, so a line or slope through both zigzags.
- */
-private fun isLive(r: GlucoseEntity): Boolean = r.receivedAt == null || r.receivedAt - r.timestamp <= LIVE_DELAY_MS
-
-/** Live readings, plus history only where no live reading covers it: for the rate, which must not lag. */
-internal fun liveReadings(points: List<GlucoseEntity>): List<GlucoseEntity> {
-    val live = points.filter(::isLive)
-    return points.filter { p -> isLive(p) || live.none { abs(it.timestamp - p.timestamp) < BESIDE_MS } }
-}
 
 /**
  * What the chart draws, like the Libre app: smoothed history wherever there is any, then the live readings since,
@@ -92,15 +77,6 @@ fun nearestReading(sorted: List<GlucoseEntity>, timeMs: Long): GlucoseEntity? {
     val candidate = sorted[lo]
     val before = sorted.getOrNull(lo - 1)
     return if (before != null && abs(before.timestamp - timeMs) <= abs(candidate.timestamp - timeMs)) before else candidate
-}
-
-/** Where the reading sits against the configured alarm thresholds. */
-enum class GlucoseBand { Low, High, InRange }
-
-fun bandOf(mgdl: Double, lowMgdl: Int, highMgdl: Int): GlucoseBand = when {
-    mgdl.roundToInt() <= lowMgdl -> GlucoseBand.Low
-    mgdl.roundToInt() >= highMgdl -> GlucoseBand.High
-    else -> GlucoseBand.InRange
 }
 
 /** Value axis: padded bounds that always include the target band and every value, and a tick step. */
@@ -239,23 +215,6 @@ class ChartMap(
     }
 }
 
-/**
- * Rate of change in mg/dL per minute: the least-squares slope through the last 15 minutes of readings,
- * ending at [mgdl] at [at]. Live readings jitter by a mmol/L or more minute to minute, so a slope between
- * two of them flips the arrow to a false double arrow; fitting the whole window is how a smoothed trend
- * reads. Null with fewer than five readings or under five minutes of history.
- */
-fun ratePerMinute(points: List<GlucoseEntity>, at: Long, mgdl: Double): Double? {
-    val window = liveReadings(points.filter { it.timestamp in at - 15 * 60_000L until at })
-        .map { it.timestamp to it.mgdl } + (at to mgdl)
-    if (window.size < 5 || window.minOf { it.first } > at - 5 * 60_000L) return null
-    val meanT = window.sumOf { (t, _) -> (t - at) / 60_000.0 } / window.size
-    val meanG = window.sumOf { it.second } / window.size
-    val cov = window.sumOf { (t, g) -> ((t - at) / 60_000.0 - meanT) * (g - meanG) }
-    val varT = window.sumOf { (t, _) -> ((t - at) / 60_000.0 - meanT).let { it * it } }
-    return cov / varT
-}
-
 /** Calculated change over five minutes in the user's unit, signed. Null when unknown. */
 fun formatDelta(perMinuteMgdl: Double?, units: GlucoseUnit): String? {
     if (perMinuteMgdl == null || !perMinuteMgdl.isFinite()) return null
@@ -272,10 +231,6 @@ fun formatDelta(perMinuteMgdl: Double?, units: GlucoseUnit): String? {
     else String.format(Locale.UK, "%.1f", magnitude)
     return sign + text
 }
-
-/** True when the reading may be shown as current (not stale, not delayed past the threshold). */
-fun isCurrent(state: FreshnessState): Boolean =
-    state == FreshnessState.Live || state == FreshnessState.Delayed
 
 private const val AXIS_FLOOR_MGDL = 36.0
 private const val MIN_SPAN_MGDL = 126.0 // 7 mmol/L: normal daily swings read as calm, not dramatic

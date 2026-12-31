@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck
 
 import com.homedeck.settings.Settings
 import org.junit.Assert.assertEquals

@@ -17,6 +17,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.MonitoringIssue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,12 +38,12 @@ object AlarmController {
 
     /** Presentation hints from the caller. Defaults keep the overlay usable without them. */
     data class Display(
-        val mmol: Boolean = false,
+        val units: GlucoseUnit = GlucoseUnit.MMOL,
         val brightness: Float = 1f,
         val trend: String? = null,
         val trendDirection: com.homedeck.glucose.Trend? = null,
         val monitoringIssue: MonitoringIssue? = null,
-        val snoozeMinutes: Int = 10,
+        val snoozeMinutes: Int = 15,
     )
 
     data class Status(

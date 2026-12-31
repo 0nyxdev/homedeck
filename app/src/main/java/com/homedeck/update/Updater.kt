@@ -170,7 +170,7 @@ internal class Updater(private val app: HomeDeckApp) {
                 }
                 if (hash.digest().joinToString("") { "%02x".format(it) } != want.lowercase()) throw IOException("The download was damaged")
                 if (byItself) {
-                    if (!quiet()) throw IOException("waiting for a quiet moment") // an alarm or a touch since
+                    if (!quiet()) throw NotNow() // an alarm or a touch since
                     prefs.edit(commit = true) { putString("tried", apk.version) }
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
@@ -189,6 +189,8 @@ internal class Updater(private val app: HomeDeckApp) {
             withContext(Dispatchers.IO) { block() }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: NotNow) {
+            state.value = state.value.copy(message = null) // nothing failed: it goes back to waiting
         } catch (e: Exception) {
             Log.w("Updater", doing, e)
             if (!quietly) state.value = state.value.copy(message = "Update failed: ${e.message ?: "no connection"}")
@@ -198,6 +200,9 @@ internal class Updater(private val app: HomeDeckApp) {
         }
     }
 }
+
+/** The Show came into use while an update downloaded by itself. */
+private class NotNow : Exception()
 
 // What the companion reads as `result=N`; 0 is an older HomeDeck that doesn't know the question.
 internal const val RESTART = 1

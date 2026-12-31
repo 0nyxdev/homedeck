@@ -1,7 +1,6 @@
 package com.homedeck.glucose
 
 import com.homedeck.diagnostics.DiagLog
-import com.homedeck.ui.glucose.ratePerMinute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow

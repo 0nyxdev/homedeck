@@ -4,17 +4,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.File
 import java.io.InterruptedIOException
 import java.math.BigDecimal
 import kotlin.math.roundToInt
@@ -123,13 +128,17 @@ class HomeState(
     private val ha: HomeAssistantClient,
     private val config: suspend () -> Pair<String, String>?,
     private val scope: CoroutineScope,
+    /** The last answers, so the page opens with them after a restart too. */
+    private val saved: File? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    var tiles by mutableStateOf(emptyList<HomeTile>())
+    var tiles by mutableStateOf(
+        runCatching { Json.decodeFromString<Map<String, JsonObject>>(saved!!.readText()).map { homeTile(it.key, it.value) } }.getOrDefault(emptyList()),
+    )
         private set
 
     /** Shown in place of the tiles. */
-    var message by mutableStateOf<String?>("Loading…")
+    var message by mutableStateOf("Loading…".takeIf { tiles.isEmpty() })
         private set
 
     /** Until when a tile keeps what the tap made of it: Home Assistant reports the old state for a moment. */
@@ -162,12 +171,17 @@ class HomeState(
         }
         misses = 0
         val rest = coroutineScope { ids.drop(1).map { async { ha.entity(base, token, it) } }.awaitAll() }
+        val answers = ids.zip(listOf(first) + rest).mapNotNull { (id, result) -> result.getOrNull()?.let { id to it } }.toMap()
         val before = tiles.associateBy { it.id }
         tiles = ids.zip(listOf(first) + rest) { id, result ->
             before[id]?.takeIf { started < (held[id] ?: 0) } ?: result.fold(
                 onSuccess = { homeTile(id, it) },
                 onFailure = { HomeTile(id, readable(id.substringAfter('.')), if ((it as? HomeAssistantException)?.missing == true) "Not found" else "No answer") },
             )
+        }
+        // Only when something on the page changed, to spare the flash.
+        if (saved != null && answers.isNotEmpty() && tiles != before.values.toList()) {
+            withContext(Dispatchers.IO) { runCatching { saved.writeText(Json.encodeToString(answers)) } }
         }
         tiles.forEach { t -> t.level?.takeIf { it > 0 }?.let { lastLevel[t.id] = it } }
         message = null

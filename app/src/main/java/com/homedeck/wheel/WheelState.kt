@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.wheel
 
 import android.graphics.BitmapFactory
 import android.os.SystemClock
@@ -7,52 +7,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcRefused
+import com.homedeck.media.WheelRound
+import com.homedeck.media.WheelView
+import com.homedeck.media.isUnreachable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlin.math.PI
+import kotlin.math.atan
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
-
-@Serializable
-internal data class WheelSeat(val id: String, val name: String = "", val here: Boolean = false, val online: Boolean = false)
-
-@Serializable
-internal data class WheelSlice(val id: String, val name: String)
-
-@Serializable
-internal data class WheelRound(
-    /** Changes each time the round moves on. */
-    val n: String,
-    val ageMs: Long = 0,
-    val players: List<String> = emptyList(),
-    val spinner: String = "",
-    val canSpin: Boolean = false,
-    /** The slice it lands on, decided the moment someone spins, and how far across it. */
-    val pick: Int? = null,
-    val land: Float = .5f,
-    val votes: Map<String, Boolean> = emptyMap(),
-    val voteMs: Long = 45_000,
-    val outcome: Boolean? = null,
-    val decidedMs: Long = 0,
-    /** "installed" on this Show's PC, "store" when only its Steam page can be opened, or "". */
-    val launch: String = "",
-)
-
-/** The game wheel as the companion last described it. [round] is null between games. */
-@Serializable
-internal data class WheelView(
-    val me: String,
-    val group: Boolean = false,
-    val people: List<WheelSeat> = emptyList(),
-    val slices: List<WheelSlice> = emptyList(),
-    val round: WheelRound? = null,
-) {
-    val myName get() = people.firstOrNull { it.id == me }?.name.orEmpty()
-}
 
 /** What is on the screen. All but the lobby follow from how long ago the round moved on, so every Show agrees. */
 internal enum class Scene { LOBBY, DRAW, READY, SPIN, REVEAL, VOTE, PASSED, FAILED }
@@ -100,6 +68,12 @@ internal fun sliceAt(angle: Float, count: Int): Int = (across(angle, count)).toI
 internal fun across(angle: Float, count: Int): Float = ((-angle % 360f + 360f) % 360f) / 360f * count
 
 /**
+ * How many degrees past the middle a peg is when the pointer slips off it. The wheel is drawn this far ahead, so the
+ * pointer flicks onto a slice at the moment that slice counts as the one it is on. Less when the pegs are close together.
+ */
+internal fun pegLead(count: Int): Float = (180f / count).coerceAtMost(6f)
+
+/**
  * The pointer as a springy thing with weight. A peg pushes it along until it slips off; then it snaps back, past the
  * middle, and shivers to a stop. The wheel has the say while a peg touches it, and the spring the rest of the time.
  */
@@ -119,16 +93,16 @@ internal class Flapper {
             speed += (-STIFF * angle - DRAG * speed) * dt / 4
             angle += speed * dt / 4
         }
-        // Pegs come past as this counts down. They touch it over the same stretch of rim however many there are.
-        val toPeg = across - floor(across)
-        val touching = (count * .016f).coerceIn(.06f, .55f)
+        // The peg on its way carries the tip down with it, and lets go as [across] passes a whole number.
+        val toGo = across - floor(across)
+        val lead = pegLead(count)
+        val carried = bent(lead - toGo * 360f / count)
         val passed = floor(across) != floor(was)
         was = across
         val push = when {
-            toPeg < touching -> FURTHEST * (1 - toPeg / touching)
             // Went by between two frames: it was carried most of the way.
-            passed -> FURTHEST * (.65f + .35f * toPeg)
-            else -> 0f
+            passed -> bent(lead) * (.65f + .35f * toGo)
+            else -> carried
         }
         if (push > 0f && push > angle) {
             angle = push
@@ -138,7 +112,13 @@ internal class Flapper {
     }
 
     private companion object {
-        const val FURTHEST = 34f
+        /** In screen units, 480 to its height: the pegs' radius, pivot to peg, and how early the two meet. */
+        const val PEG = 290f
+        const val ARM = 55f
+        const val TOUCH = 6f
+
+        /** How far a peg this many degrees past the middle bends it; nothing, or less, before they meet. */
+        fun bent(past: Float) = atan((past * PI.toFloat() / 180 * PEG + TOUCH) / ARM) * 180 / PI.toFloat()
         /** About eight swings a second, dying out over four or five of them. */
         const val STIFF = 2_500f
         const val DRAG = 15f

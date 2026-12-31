@@ -1,0 +1,4 @@
+{
+  "id": 8, "edits": {"nightBrightness": "10"}, "mute": true, "testAlarm": "LOW", "testVolume": 50, "testSound": "low.mp3",
+  "audio": true, "haSignIn": {"code": "c", "clientId": "http://localhost", "baseUrl": "http://ha.example.test:8123"}, "haEntities": 3
+}

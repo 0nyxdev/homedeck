@@ -4,14 +4,8 @@ import com.homedeck.glucose.FUTURE_TOLERANCE_MILLIS
 
 /** Supplementary glucose alarms. Not a certified medical device. */
 
-const val MGDL_PER_MMOL = 18.0182
-
 /** Declaration order ranks glucose thresholds. Monitoring interruptions yield to fresh threshold alarms. */
 enum class AlarmType { URGENT_LOW, LOW, STALE, HIGH }
-
-object GlucoseUnits {
-    fun mgdlToMmol(mgdl: Int): Double = mgdl / MGDL_PER_MMOL
-}
 
 data class GlucoseReading(val timestampMillis: Long, val mgdl: Int)
 
@@ -34,21 +28,15 @@ data class AlarmSettings(
      */
     val monitoringStartedMillis: Long = 0L,
     val monitoringInterrupted: Boolean = false,
-    /** Snooze length per type. Urgent low is capped at [URGENT_LOW_SNOOZE_CAP_MINUTES] regardless. */
-    val snoozeMinutes: Map<AlarmType, Int> = mapOf(
-        AlarmType.URGENT_LOW to 15,
-        AlarmType.LOW to 10,
-        AlarmType.HIGH to 30,
-        AlarmType.STALE to 15,
-    ),
+    /** For urgent low at most [URGENT_LOW_SNOOZE_CAP_MINUTES]; see [snoozeMillis]. */
+    val snoozeMinutes: Int = 15,
 ) {
     /** Ordering and non-negative hysteresis; caller should reject the settings otherwise. */
     fun thresholdsConsistent(): Boolean =
         urgentLowMgdl < lowMgdl && lowMgdl < highMgdl && hysteresisMgdl >= 0 && staleMinutes > 0
 
     fun snoozeMillis(type: AlarmType): Long {
-        val minutes = snoozeMinutes[type] ?: 0
-        val capped = if (type == AlarmType.URGENT_LOW) minOf(minutes, URGENT_LOW_SNOOZE_CAP_MINUTES) else minutes
+        val capped = if (type == AlarmType.URGENT_LOW) minOf(snoozeMinutes, URGENT_LOW_SNOOZE_CAP_MINUTES) else snoozeMinutes
         return capped * MINUTE_MILLIS
     }
 
@@ -158,30 +146,6 @@ object AlarmEvaluator {
 
 internal const val MINUTE_MILLIS = 60_000L
 
-/** This many checks in a row without an answer and the phone counts as away; one can be missed while it is there. */
-const val PHONE_AWAY_AFTER_CHECKS = 2
-
 /** Low/high/no-data alarms sound only when switched on, not paused, and the phone (if set) is in range. */
 fun alarmsActive(enabled: Boolean, phoneAway: Boolean, pausedUntilMillis: Long, nowMillis: Long): Boolean =
     enabled && !phoneAway && nowMillis >= pausedUntilMillis
-
-/** Alarm hours starting on one day, e.g. 22 to 7. The same hour twice means all day. */
-data class HourWindow(val from: Int, val to: Int) {
-    val allDay get() = from == to
-    val wraps get() = from > to
-}
-
-/**
- * Whether [hour] on [day] is inside the alarm hours, where [windowFor] gives the window starting on a day.
- * A window that wraps midnight belongs to the day it starts on, so 03:00 Saturday is in Friday's 22 to 7.
- */
-fun inAlarmHours(day: java.time.DayOfWeek, hour: Int, windowFor: (java.time.DayOfWeek) -> HourWindow): Boolean {
-    val today = windowFor(day)
-    val yesterday = windowFor(day.minus(1))
-    return today.allDay ||
-        (if (today.wraps) hour >= today.from else hour in today.from until today.to) ||
-        (yesterday.wraps && hour < yesterday.to)
-}
-
-/** Whether [missed] checks in a row mean the phone is away. */
-fun phoneAway(missed: Int): Boolean = missed >= PHONE_AWAY_AFTER_CHECKS
