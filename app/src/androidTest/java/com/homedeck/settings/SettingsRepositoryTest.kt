@@ -2,10 +2,14 @@ package com.homedeck.settings
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +45,30 @@ class SettingsRepositoryTest {
         )
         repo.save(saved)
         assertEquals(saved, repo.settings.first())
+    }
+
+    @Test
+    fun changesMadeAtOnceAreAllKept() = runBlocking {
+        listOf(
+            async(Dispatchers.IO) { repeat(20) { repo.update { it.copy(alarmVolumePercent = it.alarmVolumePercent - 1) } } },
+            async(Dispatchers.IO) { repeat(20) { repo.update { it.copy(lowMgDl = it.lowMgDl + 1) } } },
+            async(Dispatchers.IO) { repo.applyEdits(mapOf("gamesPage" to "true")) },
+        ).awaitAll()
+        val s = repo.settings.first()
+        val d = Settings()
+        assertEquals(Triple(d.alarmVolumePercent - 20, d.lowMgDl + 20, true), Triple(s.alarmVolumePercent, s.lowMgDl, s.gamesPage))
+    }
+
+    @Test
+    fun editsFromTheCompanionAreAllOrNothing() = runBlocking {
+        repo.save(Settings(haBaseUrl = "http://ha.example.test:8123"))
+        repo.setHaToken("ha-token-value")
+        val before = repo.settings.first()
+        assertTrue(repo.applyEdits(mapOf("gamesPage" to "true", "alarmVolumePercent" to "900")).isFailure)
+        assertEquals(before, repo.settings.first())
+        assertEquals("ha-token-value", repo.haToken())
+        repo.applyEdits(mapOf("haBaseUrl" to "http://elsewhere.example.test")).getOrThrow()
+        assertNull("a token never follows a changed address", repo.haToken())
     }
 
     @Test

@@ -8,7 +8,7 @@ import org.junit.Test
 
 class AlarmEvaluatorTest {
 
-    private val settings = AlarmSettings()
+    private val settings = AlarmSettings(snoozeMinutes = 10)
     private val now = 1_000_000_000L
     private val fresh = now // reading taken right now
 
@@ -219,7 +219,7 @@ class AlarmEvaluatorTest {
     }
 
     @Test fun urgentLowSnoozeIsCappedAt15Minutes() {
-        val s = settings.copy(snoozeMinutes = mapOf(AlarmType.URGENT_LOW to 60))
+        val s = settings.copy(snoozeMinutes = 60)
         assertEquals(15 * 60_000L, s.snoozeMillis(AlarmType.URGENT_LOW))
         val snoozed = eval(50, s = s).state.snooze(AlarmType.URGENT_LOW, now, s)
         assertEquals(now + 15 * 60_000L, snoozed.snoozedUntil[AlarmType.URGENT_LOW])
@@ -247,10 +247,6 @@ class AlarmEvaluatorTest {
         assertFalse(AlarmSettings(lowMgdl = 55).thresholdsConsistent())
         assertFalse(AlarmSettings(highMgdl = 70).thresholdsConsistent())
         assertFalse(AlarmSettings(staleMinutes = 0).thresholdsConsistent())
-    }
-
-    @Test fun unitConversion() {
-        assertEquals(3.885, GlucoseUnits.mgdlToMmol(70), 0.001)
     }
 }
 

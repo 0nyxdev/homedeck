@@ -157,6 +157,7 @@ private val specs: List<Spec> = listOf(
         get = { it.muteHours.toString() },
         set = { s, v -> s.copy(muteHours = v.toIntOrNull()?.takeIf { it in MUTE_HOUR_CHOICES } ?: throw IllegalArgumentException("Unknown mute length")) }),
     number("mutedBrightnessPercent", "Alarms", "Screen brightness while muted (100 = unchanged)", "%", SettingsLimits.BRIGHTNESS, { it.mutedBrightnessPercent }) { copy(mutedBrightnessPercent = it) },
+    bool("muteScreenControl", "Alarms", "Mute button also turns off the screen and media sound", { it.muteScreenControl }) { copy(muteScreenControl = it) },
     Spec("alarmPhoneBluetooth", "Alarms", "Only alarm when this phone is in the room", "choice",
         options = { s, paired, _ ->
             listOf(RemoteOption("", "Off (always alarm)")) +
@@ -180,6 +181,10 @@ private val specs: List<Spec> = listOf(
         set = { s, v -> s.copy(defaultPanel = Panel.entries.firstOrNull { it.name == v }
             ?: throw IllegalArgumentException("Unknown start screen")) }),
     number("autoReturnMinutes", "Screens", "Return to start after (0 = off)", "min", SettingsLimits.AUTO_RETURN_MINUTES, { it.autoReturnMinutes }) { copy(autoReturnMinutes = it) },
+    bool("clockPage", "Screens", "Clock page", { it.clockPage }) { copy(clockPage = it) },
+    bool("pcPage", "Screens", "PC page", { it.pcPage }) { copy(pcPage = it) },
+    bool("quickPage", "Screens", "Quick controls page", { it.quickPage }) { copy(quickPage = it) },
+    bool("glucosePage", "Screens", "Glucose page (alarms don't depend on it)", { it.glucosePage }) { copy(glucosePage = it) },
 
     Spec("haBaseUrl", "Connections", "Home Assistant URL (a new one needs signing in again)", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
     Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
@@ -216,6 +221,7 @@ internal fun remoteFields(
  * What an exported config file carries. No logins, patient ID, thresholds, alarm behaviour or
  * onboarding flag: a file shared between devices must not change who is monitored or how alarms sound.
  * That includes the phone that pauses alarms: another home's phone would always count as away.
+ * Nor which of the usual pages are hidden: a file from before they could be would bring them all back.
  */
 private val exportKeys = setOf(
     "units", "haBaseUrl", "clock24h", "clockShowSeconds",

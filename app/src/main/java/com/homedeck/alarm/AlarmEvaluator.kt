@@ -9,10 +9,6 @@ const val MGDL_PER_MMOL = 18.0182
 /** Declaration order ranks glucose thresholds. Monitoring interruptions yield to fresh threshold alarms. */
 enum class AlarmType { URGENT_LOW, LOW, STALE, HIGH }
 
-object GlucoseUnits {
-    fun mgdlToMmol(mgdl: Int): Double = mgdl / MGDL_PER_MMOL
-}
-
 data class GlucoseReading(val timestampMillis: Long, val mgdl: Int)
 
 data class AlarmSettings(
@@ -34,21 +30,15 @@ data class AlarmSettings(
      */
     val monitoringStartedMillis: Long = 0L,
     val monitoringInterrupted: Boolean = false,
-    /** Snooze length per type. Urgent low is capped at [URGENT_LOW_SNOOZE_CAP_MINUTES] regardless. */
-    val snoozeMinutes: Map<AlarmType, Int> = mapOf(
-        AlarmType.URGENT_LOW to 15,
-        AlarmType.LOW to 10,
-        AlarmType.HIGH to 30,
-        AlarmType.STALE to 15,
-    ),
+    /** For urgent low at most [URGENT_LOW_SNOOZE_CAP_MINUTES]; see [snoozeMillis]. */
+    val snoozeMinutes: Int = 15,
 ) {
     /** Ordering and non-negative hysteresis; caller should reject the settings otherwise. */
     fun thresholdsConsistent(): Boolean =
         urgentLowMgdl < lowMgdl && lowMgdl < highMgdl && hysteresisMgdl >= 0 && staleMinutes > 0
 
     fun snoozeMillis(type: AlarmType): Long {
-        val minutes = snoozeMinutes[type] ?: 0
-        val capped = if (type == AlarmType.URGENT_LOW) minOf(minutes, URGENT_LOW_SNOOZE_CAP_MINUTES) else minutes
+        val capped = if (type == AlarmType.URGENT_LOW) minOf(snoozeMinutes, URGENT_LOW_SNOOZE_CAP_MINUTES) else snoozeMinutes
         return capped * MINUTE_MILLIS
     }
 

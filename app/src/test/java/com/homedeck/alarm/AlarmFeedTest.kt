@@ -248,9 +248,9 @@ class AlarmFeedTest {
         val settings = watching.copy(units = GlucoseUnit.MMOL, alarmBrightnessPercent = 40, alarmSnoozeMinutes = 7, staleMinutes = 9)
         val update = decide(reading(54.6, trend = Trend.FALLING_QUICKLY), settings).update!!
         assertEquals("rounded as shown", 55, update.reading!!.mgdl)
-        assertEquals(AlarmController.Display(true, .4f, "Falling fast", Trend.FALLING_QUICKLY, null, 7), update.display)
+        assertEquals(AlarmController.Display(GlucoseUnit.MMOL, .4f, "Falling fast", Trend.FALLING_QUICKLY, null, 7), update.display)
         assertEquals(9, update.settings.staleMinutes)
-        assertTrue(AlarmType.entries.all { update.settings.snoozeMinutes[it] == 7 })
-        assertFalse(decide(reading(110.0), settings.copy(units = GlucoseUnit.MG_DL)).update!!.display.mmol)
+        assertEquals(7, update.settings.snoozeMinutes)
+        assertEquals(GlucoseUnit.MG_DL, decide(reading(110.0), settings.copy(units = GlucoseUnit.MG_DL)).update!!.display.units)
     }
 }

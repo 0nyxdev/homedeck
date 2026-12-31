@@ -4,7 +4,6 @@ import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.glucose.Trend
 import com.homedeck.glucose.monitoringIssue
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import com.homedeck.settings.inAlarmHours
 import java.time.LocalDateTime
@@ -95,7 +94,7 @@ internal class AlarmFeed {
             glucoseConfigured = configured,
             monitoringStartedMillis = monitoringStarted,
             monitoringInterrupted = issue != null,
-            snoozeMinutes = AlarmType.entries.associateWith { settings.alarmSnoozeMinutes },
+            snoozeMinutes = settings.alarmSnoozeMinutes,
         )
         return decision.copy(
             update = Update(
@@ -104,7 +103,7 @@ internal class AlarmFeed {
                 settings = if (thresholds.thresholdsConsistent()) thresholds
                 else AlarmSettings().let { d -> thresholds.copy(urgentLowMgdl = d.urgentLowMgdl, lowMgdl = d.lowMgdl, highMgdl = d.highMgdl) },
                 display = AlarmController.Display(
-                    mmol = settings.units == GlucoseUnit.MMOL,
+                    units = settings.units,
                     brightness = settings.alarmBrightnessPercent / 100f,
                     trend = trendLabel(latest?.trend),
                     trendDirection = latest?.trend,

@@ -11,7 +11,6 @@ import com.homedeck.home.HomeAssistantException
 import com.homedeck.mutedUntilText
 import com.homedeck.settings.Settings
 import com.homedeck.settings.alarmsQuietUntil
-import com.homedeck.settings.applyRemoteEdits
 import com.homedeck.settings.remoteFields
 import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.trendArrow
@@ -97,8 +96,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 reply?.haSignIn?.let { signInToHa(it) }
                 if (reply != null && reply.id != 0L && reply.id != applied) {
-                    val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
-                    result.getOrNull()?.let { settingsRepo.saveFromOutside(it) }
+                    val result = settingsRepo.applyEdits(reply.edits)
                     applied = reply.id
                     error = result.exceptionOrNull()?.message ?: ""
                     continue // report the outcome straight away

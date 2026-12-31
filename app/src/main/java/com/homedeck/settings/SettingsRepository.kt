@@ -3,6 +3,7 @@ package com.homedeck.settings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -293,96 +294,112 @@ class SettingsRepository(context: Context) {
     }
 
     /** Saves all non-secret settings. Callers validate with [Settings.validationError] first. */
-    suspend fun save(s: Settings) = save(s, fromOutside = false)
+    suspend fun save(s: Settings) {
+        store.edit { it.write(s, fromOutside = false) }
+    }
 
-    private suspend fun save(s: Settings, fromOutside: Boolean) {
-        store.edit {
-            if (fromOutside && !sameServer(it[HA_BASE_URL].orEmpty(), s.haBaseUrl)) it.remove(HA_TOKEN)
-            it[ONBOARDING] = s.onboardingComplete
-            it[GLUCOSE_ENABLED] = s.glucoseEnabled
-            it[UNITS] = s.units.name
-            it[LLU_PATIENT] = s.lluPatientId.trim()
-            it[HA_BASE_URL] = s.haBaseUrl.trim()
-            it[HA_WEATHER] = s.haWeatherEntity.trim()
-            it[VOLUME_KEYS_PC] = s.volumeKeysPc
-            it[AUTO_UPDATE] = s.autoUpdate
-            it[GAMES_PAGE] = s.gamesPage
-            it[WHEEL_PAGE] = s.wheelPage
-            it[CLOCK_PAGE] = s.clockPage
-            it[PC_PAGE] = s.pcPage
-            it[QUICK_PAGE] = s.quickPage
-            it[GLUCOSE_PAGE] = s.glucosePage
-            it[MUTE_SCREEN_CONTROL] = s.muteScreenControl
-            it[HOME_PAGE] = s.homePage
-            it[HOME_ENTITIES] = s.homeEntities.trim()
-            it[KUMA_URL] = s.kumaUrl.trim()
-            it[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
-            it[ALARM_PHONE_CHECK] = s.alarmPhoneCheckSeconds
-            it[CLOCK_24H] = s.clock24h
-            it[CLOCK_SECONDS] = s.clockShowSeconds
-            it[CLOCK_LEADING_ZERO] = s.clockLeadingZero
-            it[CLOCK_FONT] = s.clockFont.name
-            it[CLOCK_BOLD] = s.clockBold
-            it[CLOCK_BACKDROP] = s.clockBackdrop.name
-            if (s.clockColorRgb == null) it.remove(CLOCK_COLOR) else it[CLOCK_COLOR] = s.clockColorRgb
-            it[CLOCK_GLUCOSE] = s.clockShowGlucose
-            it[CLOCK_MEDIA] = s.clockMediaControls
-            it[PAGE_INDICATORS] = s.showPageIndicators
-            it[ANIMATIONS] = s.animationsEnabled
-            it[THEME] = s.themeMode.name
-            it[NIGHT_STYLE] = s.nightStyle.name
-            it[DEFAULT_PANEL] = s.defaultPanel.name
-            it[AUTO_RETURN] = s.autoReturnMinutes
-            it[NIGHT_START] = s.nightDimStartHour
-            it[NIGHT_END] = s.nightDimEndHour
-            it[NIGHT_BRIGHTNESS] = s.nightBrightness
-            it[DAY_BRIGHTNESS] = s.dayBrightnessPercent
-            it[ALARM_BRIGHTNESS] = s.alarmBrightnessPercent
-            it[INACTIVITY_DIM] = s.inactivityDimMinutes
-            it[SCREEN_TIMEOUT] = s.screenTimeoutMinutes
-            it[QUIET_HOURS_BLANK] = s.blankDuringQuietHours
-            it[QUIET_DAYS] = s.quietDays
-            it[QUIET_WEEKEND] = s.quietWeekendSeparate
-            it[QUIET_WEEKEND_START] = s.quietWeekendStartHour
-            it[QUIET_WEEKEND_END] = s.quietWeekendEndHour
-            it[ALARM_QUIET_HOURS] = s.alarmQuietHours
-            it[AMBIENT_DIM] = s.ambientDim
-            it[LIT_ROOM_OVERRIDES_NIGHT] = s.litRoomOverridesNight
-            it[REMOTE_SUPPORT] = s.remoteSupport
-            it[DARK_SCREEN_OFF] = s.darkScreenOff
-            it[DARK_OFF_MINUTES] = s.darkScreenOffMinutes
-            it[DARK_LUX] = s.darkLux
-            it[FULL_LUX] = s.fullLux
-            it[ALARM_HOURS_LIMITED] = s.alarmHoursLimited
-            it[ALARM_FROM_HOUR] = s.alarmFromHour
-            it[ALARM_TO_HOUR] = s.alarmToHour
-            it[MUTE_HOURS] = s.muteHours
-            it[MUTED_BRIGHTNESS] = s.mutedBrightnessPercent
-            it[ALARM_WEEKEND] = s.alarmWeekendSeparate
-            it[ALARM_WEEKEND_FROM] = s.alarmWeekendFromHour
-            it[ALARM_WEEKEND_TO] = s.alarmWeekendToHour
-            it[URGENT_LOW] = s.urgentLowMgDl
-            it[LOW] = s.lowMgDl
-            it[HIGH] = s.highMgDl
-            it[HYSTERESIS] = s.hysteresisMgDl
-            it[STALE] = s.staleMinutes
-            it[POLL_SECONDS] = s.pollIntervalSeconds
-            it[HISTORY_DAYS] = s.historyRetentionDays
-            it[ALARM_ENABLED] = s.alarmEnabled
-            it[ALARM_HIGH] = s.alarmHigh
-            it[ALARM_NO_DATA] = s.alarmNoData
-            it[SNOOZE] = s.alarmSnoozeMinutes
-            it[ALARM_VOLUME] = s.alarmVolumePercent
-            it[ALARM_START_FULL] = s.alarmStartFull
-            for (type in AlarmType.entries) it[alarmSoundKey(type)] = s.alarmSounds[type] ?: BUILT_IN_SOUND
+    /** Changes the settings as they are now, in one step, so nothing saved from elsewhere meanwhile is lost. */
+    suspend fun update(change: (Settings) -> Settings) {
+        store.edit { it.write(change(it.toSettings()), fromOutside = false) }
+    }
+
+    /** Applies the companion's [edits] to the settings as they are now, or saves nothing and says why. */
+    internal suspend fun applyEdits(edits: Map<String, String>): Result<Settings> {
+        var result = Result.failure<Settings>(IllegalStateException())
+        store.edit { stored ->
+            result = applyRemoteEdits(stored.toSettings(), edits).onSuccess { stored.write(it, fromOutside = true) }
         }
+        return result
+    }
+
+    private fun MutablePreferences.write(s: Settings, fromOutside: Boolean) {
+        if (fromOutside && !sameServer(this[HA_BASE_URL].orEmpty(), s.haBaseUrl)) remove(HA_TOKEN)
+        this[ONBOARDING] = s.onboardingComplete
+        this[GLUCOSE_ENABLED] = s.glucoseEnabled
+        this[UNITS] = s.units.name
+        this[LLU_PATIENT] = s.lluPatientId.trim()
+        this[HA_BASE_URL] = s.haBaseUrl.trim()
+        this[HA_WEATHER] = s.haWeatherEntity.trim()
+        this[VOLUME_KEYS_PC] = s.volumeKeysPc
+        this[AUTO_UPDATE] = s.autoUpdate
+        this[GAMES_PAGE] = s.gamesPage
+        this[WHEEL_PAGE] = s.wheelPage
+        this[CLOCK_PAGE] = s.clockPage
+        this[PC_PAGE] = s.pcPage
+        this[QUICK_PAGE] = s.quickPage
+        this[GLUCOSE_PAGE] = s.glucosePage
+        this[MUTE_SCREEN_CONTROL] = s.muteScreenControl
+        this[HOME_PAGE] = s.homePage
+        this[HOME_ENTITIES] = s.homeEntities.trim()
+        this[KUMA_URL] = s.kumaUrl.trim()
+        this[ALARM_PHONE_BLUETOOTH] = s.alarmPhoneBluetooth.trim()
+        this[ALARM_PHONE_CHECK] = s.alarmPhoneCheckSeconds
+        this[CLOCK_24H] = s.clock24h
+        this[CLOCK_SECONDS] = s.clockShowSeconds
+        this[CLOCK_LEADING_ZERO] = s.clockLeadingZero
+        this[CLOCK_FONT] = s.clockFont.name
+        this[CLOCK_BOLD] = s.clockBold
+        this[CLOCK_BACKDROP] = s.clockBackdrop.name
+        if (s.clockColorRgb == null) remove(CLOCK_COLOR) else this[CLOCK_COLOR] = s.clockColorRgb
+        this[CLOCK_GLUCOSE] = s.clockShowGlucose
+        this[CLOCK_MEDIA] = s.clockMediaControls
+        this[PAGE_INDICATORS] = s.showPageIndicators
+        this[ANIMATIONS] = s.animationsEnabled
+        this[THEME] = s.themeMode.name
+        this[NIGHT_STYLE] = s.nightStyle.name
+        this[DEFAULT_PANEL] = s.defaultPanel.name
+        this[AUTO_RETURN] = s.autoReturnMinutes
+        this[NIGHT_START] = s.nightDimStartHour
+        this[NIGHT_END] = s.nightDimEndHour
+        this[NIGHT_BRIGHTNESS] = s.nightBrightness
+        this[DAY_BRIGHTNESS] = s.dayBrightnessPercent
+        this[ALARM_BRIGHTNESS] = s.alarmBrightnessPercent
+        this[INACTIVITY_DIM] = s.inactivityDimMinutes
+        this[SCREEN_TIMEOUT] = s.screenTimeoutMinutes
+        this[QUIET_HOURS_BLANK] = s.blankDuringQuietHours
+        this[QUIET_DAYS] = s.quietDays
+        this[QUIET_WEEKEND] = s.quietWeekendSeparate
+        this[QUIET_WEEKEND_START] = s.quietWeekendStartHour
+        this[QUIET_WEEKEND_END] = s.quietWeekendEndHour
+        this[ALARM_QUIET_HOURS] = s.alarmQuietHours
+        this[AMBIENT_DIM] = s.ambientDim
+        this[LIT_ROOM_OVERRIDES_NIGHT] = s.litRoomOverridesNight
+        this[REMOTE_SUPPORT] = s.remoteSupport
+        this[DARK_SCREEN_OFF] = s.darkScreenOff
+        this[DARK_OFF_MINUTES] = s.darkScreenOffMinutes
+        this[DARK_LUX] = s.darkLux
+        this[FULL_LUX] = s.fullLux
+        this[ALARM_HOURS_LIMITED] = s.alarmHoursLimited
+        this[ALARM_FROM_HOUR] = s.alarmFromHour
+        this[ALARM_TO_HOUR] = s.alarmToHour
+        this[MUTE_HOURS] = s.muteHours
+        this[MUTED_BRIGHTNESS] = s.mutedBrightnessPercent
+        this[ALARM_WEEKEND] = s.alarmWeekendSeparate
+        this[ALARM_WEEKEND_FROM] = s.alarmWeekendFromHour
+        this[ALARM_WEEKEND_TO] = s.alarmWeekendToHour
+        this[URGENT_LOW] = s.urgentLowMgDl
+        this[LOW] = s.lowMgDl
+        this[HIGH] = s.highMgDl
+        this[HYSTERESIS] = s.hysteresisMgDl
+        this[STALE] = s.staleMinutes
+        this[POLL_SECONDS] = s.pollIntervalSeconds
+        this[HISTORY_DAYS] = s.historyRetentionDays
+        this[ALARM_ENABLED] = s.alarmEnabled
+        this[ALARM_HIGH] = s.alarmHigh
+        this[ALARM_NO_DATA] = s.alarmNoData
+        this[SNOOZE] = s.alarmSnoozeMinutes
+        this[ALARM_VOLUME] = s.alarmVolumePercent
+        this[ALARM_START_FULL] = s.alarmStartFull
+        for (type in AlarmType.entries) this[alarmSoundKey(type)] = s.alarmSounds[type] ?: BUILT_IN_SOUND
     }
 
     /**
      * Saves settings that weren't typed on the Show: the companion or a file. If they point
      * Home Assistant somewhere else, its token is forgotten; otherwise whoever sent them could have it sent to their own server.
      */
-    suspend fun saveFromOutside(s: Settings) = save(s, fromOutside = true)
+    suspend fun saveFromOutside(s: Settings) {
+        store.edit { it.write(s, fromOutside = true) }
+    }
 
     suspend fun setLluCredentials(email: String, password: String) {
         store.edit {

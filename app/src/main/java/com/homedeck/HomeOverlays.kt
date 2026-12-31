@@ -35,7 +35,6 @@ import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.quick.QuickPanel
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.resolveNight
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -135,8 +134,7 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
     val away by app.phoneAway.collectAsState()
     val mutedUntil by app.mutedUntil.collectAsState()
     val night = resolveNight(settings.themeMode, settings.inQuietHours(localDateTime(now)))
-    // Settings are read fresh before each save so a toggle never writes back a stale copy.
-    fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
+    fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.update(change) }
     QuickPanel(
         glucoseOn = settings.glucoseEnabled,
         alarmsOn = settings.alarmEnabled,

@@ -54,6 +54,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
+import com.homedeck.ui.formatGlucose
+import com.homedeck.ui.unitLabel
 
 /** Full-screen alarm overlay, launched by the AlarmController notification or a test alarm. */
 class AlarmActivity : ComponentActivity() {
@@ -196,8 +198,8 @@ private fun AlarmScreen(
             Spacer(Modifier.weight(1f))
 
             if (reading != null && showReading) {
-                val mmol = display.mmol
-                val big = if (mmol) "%.1f".format(GlucoseUnits.mgdlToMmol(reading.mgdl)) else reading.mgdl.toString()
+                // The whole number the alarm judged, so it can't seem to contradict the threshold it crossed.
+                val big = formatGlucose(reading.mgdl.toDouble(), display.units)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         big,
@@ -217,7 +219,7 @@ private fun AlarmScreen(
                 Spacer(Modifier.height(4.dp))
                 // Separate texts (not one string) so the trend word stays findable for accessibility and tests.
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val parts = listOfNotNull(if (mmol) "mmol/L" else "mg/dL", display.trend, ageText(now - reading.timestampMillis))
+                    val parts = listOfNotNull(unitLabel(display.units), display.trend, ageText(now - reading.timestampMillis))
                     parts.forEachIndexed { i, part ->
                         if (i > 0) Text("·", color = muted, fontSize = 24.sp)
                         Text(part, color = muted, fontSize = 24.sp)
