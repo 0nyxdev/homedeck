@@ -202,7 +202,7 @@ internal class GamesState(
     private suspend fun forgetOldCovers(games: List<PcGame>) = withContext(Dispatchers.IO) {
         if (games.isEmpty()) return@withContext
         val wanted = games.mapTo(HashSet()) { fileName(it.id) }
-        folder.listFiles()?.forEach { if (it.name !in wanted) it.delete() }
+        folder.listFiles()?.forEach { if (it.name.removeSuffix(".part") !in wanted) it.delete() }
     }
 
     suspend fun launch(game: PcGame) {
@@ -222,7 +222,7 @@ internal class GamesState(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val LOOKING = "Looking for games on your PC…"
 
         /** The PC chooses the ids, so none is used as a path. */

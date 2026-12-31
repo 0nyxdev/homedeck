@@ -27,7 +27,6 @@ jobs:
     outputs:
       app: ${{ steps.p.outputs.app }}
       companion: ${{ steps.p.outputs.companion }}
-      phone: ${{ steps.p.outputs.phone }}
       release: ${{ steps.p.outputs.release }}
       version: ${{ steps.p.outputs.version }}
       reuse_apk: ${{ steps.p.outputs.reuse_apk }}
@@ -61,17 +60,13 @@ jobs:
           echo "app=$([ "$app_src$both$phone_src" != falsefalsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "companion=$([ "$companion_src$both$fields" != falsefalsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           release=false
-          if [ "$GITHUB_REF" = refs/heads/main ] && { [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = push ] && [ "$app_src$companion_src" != falsefalse ]; }; }; then
+          if [ "$GITHUB_REF" = refs/heads/main ] && { [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = push ] && [ "$app_src$companion_src$phone_src" != falsefalsefalse ]; }; }; then
             release=true
           fi
           # Re-running an old commit's checks must not ship it again as the newest version.
           # Asked from the server: checkout points its own origin/main at the commit being checked.
           if [ "$release" = true ] && [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then release=false; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
-          # The phone app has a release of its own, so a change to it alone offers Shows and PCs nothing.
-          phone=false
-          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$phone_src" = true ] && [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" ]; then phone=true; fi
-          echo "phone=$phone" >> "$GITHUB_OUTPUT"
           if [ "$release" = true ] && [ "$EVENT" = push ] && [ -n "$released" ] && [ "$app_src" = false ]; then
             echo "reuse_apk=$released" >> "$GITHUB_OUTPUT"
           fi
@@ -186,7 +181,7 @@ jobs:
 
   phone-release:
     needs: plan
-    if: needs.plan.outputs.phone == 'true'
+    if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -258,7 +253,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [plan, android-test, android-lint, companion-test, android-release, companion-release]
+    needs: [plan, android-test, android-lint, companion-test, android-release, phone-release, companion-release]
     # Checks that didn't need to run are skipped, not failed; any failure or timeout stops the release.
     if: needs.plan.outputs.release == 'true' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
@@ -277,29 +272,13 @@ jobs:
           NOTES: ${{ needs.plan.outputs.notes }}
         run: |
           [ -z "$NOTES" ] || NOTES="## What's new"$'\n'"$NOTES"$'\n'
+          NOTES+=$'\n'"## Downloads
+          - **Phone:** [HomeDeck-Phone.apk](https://github.com/$GITHUB_REPOSITORY/releases/latest/download/HomeDeck-Phone.apk). Open it on an Android phone.
+          - **PC:** HomeDeckCompanionSetup-$V.exe. The companion then updates itself.
+          - **Echo Show:** $(ls homedeck-*.apk). An Echo Show that has HomeDeck updates itself."$'\n'
+          # The phone app keeps one name, so its link stays the same. It must not start with "homedeck-": that is how Shows and
+          # companions know the APK for the Show.
           # Safe to re-run: a release that already exists is left alone.
           gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
-            gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
+            gh release create "v$V" homedeck-*.apk HomeDeck-Phone.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HomeDeck $V" --notes "$NOTES" --generate-notes
-
-  # Never in the releases above: companions from before 2026.12.80 put the first .apk they find there on the Show.
-  phone-publish:
-    needs: [plan, android-test, android-lint, phone-release]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      V: ${{ needs.plan.outputs.version }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: phone
-      # One release that is replaced each time, so its link stays the same. A pre-release is never the "latest" one.
-      - run: |
-          gh release view phone > /dev/null 2>&1 ||
-            gh release create phone --prerelease --target "$GITHUB_SHA" --title "HomeDeck for phones" --notes ""
-          gh release upload phone HomeDeck-Phone.apk --clobber
-          gh release edit phone --prerelease --notes "Version $V. Changes the Echo Show's settings, swipes between its pages and silences its alarms, on the same network. On the Echo Show: Settings, Connections, Pair a phone."

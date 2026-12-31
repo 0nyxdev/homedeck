@@ -177,9 +177,11 @@ class GamesPageTest {
     @Test
     fun coversOfGamesThatAreGoneAreDeleted() {
         val stale = folder.newFile("0123")
+        val saving = folder.newFile(GamesState.fileName("steam-599") + ".part") // too far down to be loaded here
         show(state())
         settle(20)
         assertFalse(stale.exists())
+        assertTrue("one being saved is left alone", saving.exists())
     }
 
     @Test
