@@ -83,6 +83,30 @@ class AlarmControllerTest {
     }
 
     @Test
+    fun aPhoneSilencesOnlyTheAlarmItSaw() {
+        feed(65)
+        assertEquals(AlarmType.LOW, sounding)
+        assertFalse(AlarmController.silence(AlarmType.HIGH, snooze = false))
+        feed(50) // got worse while the finger was on its way
+        assertFalse(AlarmController.silence(AlarmType.LOW, snooze = false))
+        assertEquals(AlarmType.URGENT_LOW, sounding)
+        assertTrue(AlarmController.silence(AlarmType.URGENT_LOW, snooze = false))
+        assertNull(sounding)
+        val state = AlarmController.status.value.state
+        assertTrue("still comes back", AlarmType.URGENT_LOW in state.snoozedUntil)
+    }
+
+    @Test
+    fun aPhoneEndsATestWithoutTouchingAlarms() {
+        val before = AlarmController.status.value.state
+        AlarmController.test(AlarmType.LOW)
+        assertTrue(AlarmController.status.value.test)
+        assertTrue(AlarmController.silence(AlarmType.LOW, snooze = false))
+        assertNull(sounding)
+        assertEquals(before, AlarmController.status.value.state)
+    }
+
+    @Test
     fun aVolumeChosenDuringTheAlarmIsKept() {
         feed(50)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, 2, 0)

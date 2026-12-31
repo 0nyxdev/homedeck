@@ -135,6 +135,8 @@ data class Settings(
     val ambientDim: Boolean = true,
     /** A lit room (not dark by [darkLux]) keeps the day look and brightness through the night hours. */
     val litRoomOverridesNight: Boolean = true,
+    /** The night look and brightness while the camera cover is closed, whatever the hour or the light. */
+    val cameraCoverDims: Boolean = true,
     /** Tailscale running, so the Show can be reached for remote support. Needs HomeDeck as device owner. */
     val remoteSupport: Boolean = true,
     /** Turn the screen off once the room has been dark for two minutes. */

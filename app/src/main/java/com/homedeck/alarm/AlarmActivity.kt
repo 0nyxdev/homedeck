@@ -264,8 +264,7 @@ private fun AlarmScreen(
         }
 
         // Actions: each says what it will do. Dismiss is the filled primary and the larger target.
-        val snoozeFor = if (type == AlarmType.URGENT_LOW) minOf(display.snoozeMinutes, AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES)
-        else display.snoozeMinutes
+        val snoozeFor = AlarmController.snoozeMinutes(type, display.snoozeMinutes)
         Column(
             modifier = Modifier.width(250.dp).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -280,11 +279,7 @@ private fun AlarmScreen(
             ) { onSnooze(type) }
             AlarmButton(
                 label = "Dismiss",
-                detail = when (type) {
-                    AlarmType.URGENT_LOW -> "returns in ${AlarmSettings.URGENT_LOW_SNOOZE_CAP_MINUTES} min if still low"
-                    AlarmType.STALE -> "checks again in ${display.snoozeMinutes} min"
-                    else -> "until back in range"
-                },
+                detail = AlarmController.dismissDetail(type, display.snoozeMinutes),
                 container = Color.White,
                 content = Color.Black,
                 border = null,

@@ -3,6 +3,9 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- HomeDeck for your phone: change every setting, swipe between the pages, dismiss or pause alarms, and set a photo as the background. The phone itself never sounds an alarm. Pair it on the Echo Show under Settings, Connections.
+- A small arrow in the clock's corner shows when an update is ready. Tap it to see what's new.
+- Closing the camera cover dims the screen, like at night. Turn it off under Settings, Display.
 - AI apps such as Claude can change every setting for you, on the Echo Show and in the companion. Turn it on in the companion under App settings.
 - Pull the edge of the game wheel down and let go to spin it.
 - The game wheel no longer shows on the page to its left. The voting timer lines up with the buttons.

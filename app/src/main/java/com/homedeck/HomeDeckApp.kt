@@ -17,6 +17,7 @@ import com.homedeck.alarm.AlarmFeed
 import com.homedeck.alarm.PhoneWatch
 import com.homedeck.home.HomeAssistantClient
 import com.homedeck.home.HomeAssistantException
+import com.homedeck.device.cameraCovered
 import com.homedeck.device.roomLux
 import com.homedeck.diagnostics.MonitoringAudit
 import com.homedeck.glucose.GlucosePollService
@@ -27,6 +28,7 @@ import com.homedeck.glucose.LibreLinkUpCredentials
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -40,7 +42,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -101,6 +105,7 @@ open class HomeDeckApp : Application() {
             .onEach { com.homedeck.admin.RemoteSupport.apply(this, it) }
             .launchIn(scope)
         syncCompanionSettings(scope)
+        listenForPhones(scope)
         updater.start(scope)
     }
 
@@ -234,6 +239,13 @@ open class HomeDeckApp : Application() {
     /** Room light in lux from the ambient light sensor; null until the first reading. */
     val roomLux: StateFlow<Float?> by lazy { roomLux(this).stateIn(scope, SharingStarted.Eagerly, null) }
 
+    /** The camera cover is closed, and that is set to dim the screen. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val coverDims: StateFlow<Boolean> by lazy {
+        settingsRepo.settings.map { it.cameraCoverDims }.distinctUntilChanged()
+            .flatMapLatest { if (it) cameraCovered() else flowOf(false) }.stateIn(scope, SharingStarted.Eagerly, false)
+    }
+
     val mutedUntil: StateFlow<Long> by lazy {
         combine(settingsRepo.mutedUntil, settingsRepo.settings) { until, s -> if (s.canMute) until else 0L }.stateIn(scope, SharingStarted.Eagerly, 0L)
     }
@@ -250,6 +262,11 @@ open class HomeDeckApp : Application() {
 
     /** The Show has woken up. */
     val screenOn = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** The page on screen, and the ones a paired phone moves to. */
+    internal val pageShown = MutableStateFlow<com.homedeck.settings.Page?>(null)
+    internal val pageMoves = MutableSharedFlow<com.homedeck.settings.Page>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    internal val phoneDoor by lazy { phoneDoor() }
 
     /**
      * Under LineageOS the Show's top (mic/camera) button is a power key: it turns the screen off. The clock keeps the

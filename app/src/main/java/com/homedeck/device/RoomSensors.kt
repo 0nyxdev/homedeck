@@ -5,10 +5,15 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import java.io.File
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -37,6 +42,23 @@ fun roomLux(context: Context): Flow<Float> = callbackFlow {
     manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
     awaitClose { manager.unregisterListener(listener) }
 }.distinctUntilChanged()
+
+/**
+ * Whether the sliding cover is over the camera. LineageOS switches the cover's own event off (`disabled_switches 9`), so this
+ * reads the pin behind it. Open, and no more reads, where the pin can't be read.
+ */
+fun cameraCovered(pins: File = File("/sys/kernel/debug/gpio")): Flow<Boolean> = flow {
+    while (true) {
+        val covered = runCatching { coverClosed(pins.readText()) }.getOrNull()
+        emit(covered == true)
+        if (covered == null) break
+        delay(1_000)
+    }
+}.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+/** The cover's line in the kernel's list of pins, low while closed; null without one. */
+internal fun coverClosed(pins: String): Boolean? =
+    Regex("""\|Camera Lens Cover\s*\)\s+in\s+(hi|lo)\b""").find(pins)?.let { it.groupValues[1] == "lo" }
 
 /** Share of the chosen brightness for a room at [lux]: all of it from [fullLux], down to a tenth in the dark, in 5% steps. */
 internal fun roomScale(lux: Float, fullLux: Int): Float {

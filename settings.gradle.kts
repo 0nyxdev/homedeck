@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "HomeDeck"
-include(":app")
+include(":app", ":link", ":phone")

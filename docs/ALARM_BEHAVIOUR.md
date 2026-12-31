@@ -49,6 +49,7 @@ A condition raised stays raised until the value moves back past the threshold by
 - **Acknowledge** silences the current sound for that type while the condition persists. It clears any pending snooze. It does not mean glucose is back in range.
 - **Snooze** acknowledges and sets an expiry (the one Snooze setting). When it expires, the acknowledgement is dropped and the alarm re-fires if still active.
 - **Urgent low cap:** urgent-low snooze is capped at 15 min regardless of configuration. If urgent low is acknowledged without a snooze, it gets a 15 min snooze. It cannot be silenced indefinitely.
+- **From the phone app:** the same two, and the same limits. They name the alarm that was on the phone's screen, and do nothing when another is sounding by then, so a low being dismissed can't silence an urgent low. The phone can also switch alarms off or on, pause them for up to 2 h, mute, and test sounds. It never sounds an alarm itself: it only shows the Show's while its app is open.
 - When a condition resolves, its acknowledgement and snooze are forgotten.
 
 ## Monitoring interruptions

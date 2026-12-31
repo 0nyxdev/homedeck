@@ -1,8 +1,9 @@
 package com.homedeck.media
 
 import com.homedeck.home.HomeEntity
-import com.homedeck.settings.RemoteField
-import com.homedeck.settings.RemoteOption
+import com.homedeck.link.RemoteField
+import com.homedeck.link.RemoteOption
+import com.homedeck.link.ShowStatus
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse

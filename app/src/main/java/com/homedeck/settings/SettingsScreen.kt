@@ -191,6 +191,8 @@ internal fun SettingsScreen(
     configuration: @Composable () -> Unit = {},
     /** PC companion pairing controls, shown under Connections. */
     pcSettings: @Composable () -> Unit = {},
+    /** Pairing with the phone app, shown under Connections. */
+    phoneSettings: @Composable () -> Unit = {},
     /** Plays a 10-second test of an alarm sound at the given volume percent. */
     onTestAlarm: ((AlarmType, Int, String) -> Unit)? = null,
     /** Reports a connection-test result message. The caller performs the fetch. */
@@ -388,6 +390,9 @@ internal fun SettingsScreen(
                                     IntRow("Dark below", d.darkLux, "lux") { d = d.copy(darkLux = it) }
                                     IntRow("Full brightness from", d.fullLux, "lux", 5) { d = d.copy(fullLux = it) }
                                 }
+                            }
+                            Group("Camera cover", footer = "The night look and brightness, at any hour. Alarms keep their own brightness.") {
+                                ToggleRow("Dim while the cover is closed", d.cameraCoverDims) { d = d.copy(cameraCoverDims = it) }
                             }
                             Group("When idle", footer = "0 turns a timer off.") {
                                 IntRow("Dim after", d.inactivityDimMinutes, "min") { d = d.copy(inactivityDimMinutes = it) }
@@ -653,6 +658,9 @@ internal fun SettingsScreen(
                                 ToggleRow("Mute button turns off screen and media audio", d.muteScreenControl) { d = d.copy(muteScreenControl = it) }
                                 Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSettings() } }
                             }
+                            Group("Phone app", footer = "Changes these settings and swipes between pages from a phone on the same network.") {
+                                Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { phoneSettings() } }
+                            }
                         }
                         SettingsPage.TOOLS -> {
                             Group("Updates", footer = "By itself, it checks every 6 hours and updates when no alarm is on, glucose isn't close to one and the screen hasn't been touched for 10 minutes. HomeDeck restarts, which takes a few seconds.") {
@@ -729,7 +737,7 @@ internal fun backdropLabel(b: ClockBackdrop) = when (b) {
     ClockBackdrop.NONE -> "Off"
     ClockBackdrop.AURORA -> "Aurora"
     ClockBackdrop.STARS -> "Stars"
-    ClockBackdrop.PICTURE -> "Picture from the PC"
+    ClockBackdrop.PICTURE -> "Your own picture"
 }
 
 internal fun panelLabel(p: Panel) = when (p) {

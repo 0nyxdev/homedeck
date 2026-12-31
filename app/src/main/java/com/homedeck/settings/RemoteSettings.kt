@@ -6,35 +6,19 @@ import com.homedeck.alarm.soundChoices
 import com.homedeck.alarm.soundLabel
 import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.formatGlucose
-import kotlinx.serialization.Serializable
+import com.homedeck.link.RemoteField
+import com.homedeck.link.RemoteOption
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 
-/**
- * The settings the PC companion can edit, described once here so the companion renders them
+/*
+ * The settings the PC companion and the phone app can edit, described once here so they render them
  * without knowing HomeDeck. Logins and tokens stay on the device: they are never sent or accepted.
  * Values travel as text; [applyRemoteEdits] parses them and runs the same validation as the settings screen.
  */
-@Serializable
-internal data class RemoteField(
-    val key: String,
-    val section: String,
-    val label: String,
-    /** bool, number, text, choice, days, or order: its options from left to right, blank for the order they come in. */
-    val type: String,
-    val value: String,
-    val unit: String = "",
-    val options: List<RemoteOption> = emptyList(),
-    /** What a number may be, so the companion can say so before sending it. */
-    val min: Int? = null,
-    val max: Int? = null,
-)
-
-@Serializable
-internal data class RemoteOption(val value: String, val label: String)
 
 private class Spec(
     val key: String,
@@ -111,6 +95,7 @@ private val specs: List<Spec> = listOf(
     hour("quietWeekendEndHour", "Display", "Weekend quiet hours end", { it.quietWeekendEndHour }) { copy(quietWeekendEndHour = it) },
     bool("blankDuringQuietHours", "Display", "Screen off in quiet hours", { it.blankDuringQuietHours }) { copy(blankDuringQuietHours = it) },
     bool("ambientDim", "Display", "Dim with room light", { it.ambientDim }) { copy(ambientDim = it) },
+    bool("cameraCoverDims", "Display", "Dim while the camera cover is closed", { it.cameraCoverDims }) { copy(cameraCoverDims = it) },
     bool("litRoomOverridesNight", "Display", "Lit room overrides night dimming", { it.litRoomOverridesNight }) { copy(litRoomOverridesNight = it) },
     bool("darkScreenOff", "Display", "Screen off in the dark", { it.darkScreenOff }) { copy(darkScreenOff = it) },
     number("darkScreenOffMinutes", "Display", "In the dark, screen off after", "min", SettingsLimits.DARK_OFF_MINUTES, { it.darkScreenOffMinutes }) { copy(darkScreenOffMinutes = it) },
@@ -256,7 +241,7 @@ private val exportKeys = setOf(
     "clockMediaControls", "showPageIndicators", "pageOrder", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
-    "ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
+    "ambientDim", "cameraCoverDims", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
     "homePage", "homeEntities", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 ) + BACKGROUND_PAGES.keys.map { "background$it" }

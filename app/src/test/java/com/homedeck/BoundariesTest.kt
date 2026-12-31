@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
 
-/** Which package may use which. The root package wires them together and may use them all. */
+/** Which package may use which; `link` is the module shared with the phone app. The root package wires them together and may use them all. */
 class BoundariesTest {
     private val uses = mapOf(
         "admin" to "",
@@ -14,9 +14,10 @@ class BoundariesTest {
         "games" to "media ui wheel",
         "glucose" to "diagnostics",
         "home" to "settings ui",
-        "media" to "alarm diagnostics home settings ui",
-        "settings" to "admin alarm diagnostics glucose home update",
-        "ui" to "glucose settings",
+        "media" to "alarm diagnostics home link settings ui",
+        "remote" to "diagnostics link",
+        "settings" to "admin alarm diagnostics glucose home link update",
+        "ui" to "glucose link settings",
         "update" to "alarm",
         "wheel" to "media ui",
         "widget" to "",

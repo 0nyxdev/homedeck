@@ -47,7 +47,7 @@ android {
             ?: gitOut("rev-list", "--count", "HEAD")?.toIntOrNull()
             ?: 1
         versionName = (findProperty("homedeck.versionName") as String?)
-            ?: gitOut("describe", "--tags", "--abbrev=0")?.removePrefix("v")
+            ?: gitOut("describe", "--tags", "--abbrev=0", "--match", "v*")?.removePrefix("v")
             ?: "0.1.0"
         testInstrumentationRunner = if (providers.gradleProperty("homedeck.mockLibreLinkUp").orNull == "true") {
             "com.homedeck.glucose.MockLibreLinkUpRunner"
@@ -101,6 +101,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":link"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

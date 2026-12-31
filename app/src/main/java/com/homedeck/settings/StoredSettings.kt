@@ -106,6 +106,7 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     number("quiet_weekend_end", HOURS, Settings::quietWeekendEndHour) { copy(quietWeekendEndHour = it) },
     flag("alarm_quiet_hours", Settings::alarmQuietHours) { copy(alarmQuietHours = it) },
     flag("ambient_dim", Settings::ambientDim) { copy(ambientDim = it) },
+    flag("camera_cover_dims", Settings::cameraCoverDims) { copy(cameraCoverDims = it) },
     flag("lit_room_overrides_night", Settings::litRoomOverridesNight) { copy(litRoomOverridesNight = it) },
     flag("remote_support", Settings::remoteSupport) { copy(remoteSupport = it) },
     flag("dark_screen_off", Settings::darkScreenOff) { copy(darkScreenOff = it) },
