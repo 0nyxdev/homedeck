@@ -1,0 +1,4 @@
+[
+  {"id": "mic", "label": "Microphone", "color": "#3a3a3c", "caption": "Microphone", "image": "ab12", "active": true, "half": true},
+  {"id": "b1", "label": "Notes", "color": "#0a84ff", "caption": "App"}
+]
