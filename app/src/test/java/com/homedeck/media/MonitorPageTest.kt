@@ -17,6 +17,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,6 +30,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** The PC's screen on simulated Android, from a PC whose picture changes each time it is asked for. */
@@ -50,7 +52,7 @@ class MonitorPageTest {
     private fun shown() = rule.onAllNodesWithContentDescription("PC screen").fetchSemanticsNodes().isNotEmpty()
 
     @Test
-    fun picturesFollowEachOtherAndOnlyAKeptOneStaysOffThePage() {
+    fun keptPictureStaysButRequestsPauseWhileThePageIsHidden() {
         val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.certificate.encoded).joinToString("") { "%02x".format(it) }
         val asked = AtomicInteger()
@@ -74,6 +76,16 @@ class MonitorPageTest {
             onPage = false
             rule.waitUntil(5_000) { !live }
             assertTrue("kept, so it is there when the page comes back", shown())
+            while (pc.takeRequest(0, TimeUnit.MILLISECONDS) != null) {
+                // Drain requests made while the page was visible.
+            }
+            assertEquals("no picture requests while kept and hidden", null, pc.takeRequest(500, TimeUnit.MILLISECONDS))
+
+            onPage = true
+            rule.waitUntil(5_000) { shown() && live }
+
+            onPage = false
+            rule.waitUntil(5_000) { !live }
             keep.value = false
             rule.waitUntil(5_000) { !shown() }
             assertFalse(live)

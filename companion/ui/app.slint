@@ -1346,7 +1346,7 @@ export component AppWindow inherits Window {
                             if root.pc-screen: SettingRow {
                                 divider: true;
                                 title: "Keep it connected";
-                                description: root.pc-screen-copy ? "The picture stays ready while the Echo Show is on another page." : "The extra screen stays in Windows, with its windows on it, while the Echo Show is on another page or off. Otherwise it goes after a minute.";
+                                description: root.pc-screen-copy ? "Keep the last picture ready until you return. Streaming pauses while the page is hidden." : "Keep the extra screen and its windows in Windows while the Echo Show is on another page or off. Streaming pauses while hidden. With this switch off, Windows removes the extra screen after about a minute.";
                                 Switch {
                                     checked <=> root.pc-screen-keep;
                                     toggled => { root.pref-toggled("PcScreenKeep", self.checked); }
