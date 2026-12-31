@@ -1,9 +1,14 @@
 package com.homedeck.ui.glucose
 
-import com.homedeck.alarm.MGDL_PER_MMOL
 import com.homedeck.glucose.FreshnessState
+import com.homedeck.glucose.GlucoseBand
 import com.homedeck.glucose.GlucoseEntity
-import com.homedeck.settings.GlucoseUnit
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.MGDL_PER_MMOL
+import com.homedeck.glucose.bandOf
+import com.homedeck.glucose.isCurrent
+import com.homedeck.glucose.ratePerMinute
+import com.homedeck.glucose.sortedUnique
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

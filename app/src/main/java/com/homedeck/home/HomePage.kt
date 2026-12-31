@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.homedeck.HomeDeckApp
 import com.homedeck.settings.Settings
 import com.homedeck.settings.entityIds
 import com.homedeck.ui.LocalPalette
@@ -67,8 +66,7 @@ private val Gap = 12.dp
 
 /** Home Assistant tiles, and a line on what Uptime Kuma sees. Asks for either only while it is on the screen. */
 @Composable
-internal fun HomePage(app: HomeDeckApp, settings: Settings, onPage: () -> Boolean) {
-    val state = app.home
+internal fun HomePage(state: HomeState, settings: Settings, onPage: () -> Boolean) {
     val ids = remember(settings.homeEntities) { entityIds(settings.homeEntities) }
     var kuma by remember(settings.kumaUrl) { mutableStateOf<KumaStatus?>(null) }
     WhileShown(onPage, ids, settings.haBaseUrl, every = 5_000) { state.refresh(ids) }

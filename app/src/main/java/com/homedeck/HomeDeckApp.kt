@@ -1,6 +1,5 @@
 package com.homedeck
 
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.core.content.edit
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -13,10 +12,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmFeed
-import com.homedeck.alarm.PHONE_AWAY_AFTER_CHECKS
-import com.homedeck.alarm.bluetoothReady
-import com.homedeck.alarm.phoneAway
-import com.homedeck.alarm.phoneInRange
+import com.homedeck.alarm.PhoneWatch
 import com.homedeck.home.HomeAssistantClient
 import com.homedeck.home.HomeAssistantException
 import com.homedeck.device.roomLux
@@ -26,11 +22,8 @@ import com.homedeck.glucose.GlucoseRepository
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.LibreLinkUpClient
 import com.homedeck.glucose.LibreLinkUpCredentials
-import com.homedeck.media.syncCompanionSettings
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsRepository
-import com.homedeck.settings.exportJson
-import com.homedeck.settings.importJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,7 +43,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.IOException
 import java.time.LocalDateTime
 
 /** Application-level wiring. Plain lazy singletons, no DI container. */
@@ -61,6 +53,7 @@ open class HomeDeckApp : Application() {
     val settingsRepo by lazy { SettingsRepository(this) }
     val glucose: GlucoseRepository by lazy { GlucosePollService.repository(this) }
     val ha by lazy { HomeAssistantClient() }
+    val phone by lazy { PhoneWatch(this, settingsRepo.settings) }
     internal val updater by lazy { com.homedeck.update.Updater(this) }
 
     /** Lives as long as the app: saves started from a screen finish even when that screen closes straight after. */
@@ -73,6 +66,7 @@ open class HomeDeckApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AlarmController.init(this)
+        GlucosePollService.createClient = ::createLibreLinkUpClient
         GlucosePollService.credentialsProvider = {
             settingsRepo.lluCredentials()?.let { (email, password) -> LibreLinkUpCredentials(email, password) }
         }
@@ -94,7 +88,7 @@ open class HomeDeckApp : Application() {
         settingsRepo.settings.map { it.lluPatientId }.distinctUntilChanged().drop(1)
             .onEach { restartMonitoring { glucose.forgetSession() } }
             .launchIn(scope)
-        watchPhonePresence()
+        phone.start(scope)
         watchMuteButton()
         watchMutedMedia()
         watchWeather()
@@ -195,7 +189,7 @@ open class HomeDeckApp : Application() {
         }
         val settingsAndPause = combine(settingsRepo.settings, settingsRepo.alarmsPausedUntil, ::Pair)
         // The mute button pauses alarms the same way an absent phone does.
-        val held = combine(phoneAway, muteButton) { away, muted -> away || muted }
+        val held = combine(phone.away, muteButton) { away, muted -> away || muted }
         combine(glucose.state, settingsAndPause, GlucosePollService.health, held, ticks) { state, (settings, pausedUntil), poll, isHeld, _ ->
             AlarmInputs(state, settings, pausedUntil, poll.startRefused, isHeld)
         }
@@ -208,18 +202,6 @@ open class HomeDeckApp : Application() {
     }
 
     private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val pausedUntil: Long, val startRefused: Boolean, val held: Boolean)
-
-    /** True while the paired phone has missed its last [PHONE_AWAY_AFTER_CHECKS] checks. */
-    val phoneAway = MutableStateFlow(false)
-
-    /** Whether the phone answered the latest check; false until the first one finishes. */
-    val phoneAnswered = MutableStateFlow(false)
-
-    /**
-     * When the phone was last in range (or monitoring start), in [SystemClock.elapsedRealtime] time. Not wall-clock:
-     * the Show boots with a clock weeks behind, and the jump once it syncs would count as weeks away and pause alarms.
-     */
-    val phoneLastSeen = MutableStateFlow(SystemClock.elapsedRealtime())
 
     /** "12° Cloudy" from the Home Assistant weather entity for the clock; null when off or unavailable. */
     val weather = MutableStateFlow<String?>(null)
@@ -296,52 +278,6 @@ open class HomeDeckApp : Application() {
                 } else if (!mute && audioPrefs.getBoolean("owns_media_mute", false)) {
                     audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
                     audioPrefs.edit { remove("owns_media_mute") }
-                }
-            }
-        }
-    }
-
-    /** Replaced in tests. */
-    internal var phoneCheck: suspend (String) -> Boolean = { phoneInRange(this, it) }
-
-    /**
-     * Address of the phone that is away, kept over a restart: an update or power cut must not sound an alarm that
-     * was paused. SharedPreferences, because it has to be known before the first alarm evaluation.
-     */
-    private val presence by lazy { getSharedPreferences("phone_presence", Context.MODE_PRIVATE) }
-
-    private fun setPhoneAway(phone: String, away: Boolean) {
-        phoneAway.value = away
-        if (away != (presence.getString("away", null) == phone)) presence.edit { if (away) putString("away", phone) else remove("away") }
-    }
-
-    private fun watchPhonePresence() {
-        phoneAway.value = presence.contains("away")
-        scope.launch {
-            // Restarts at once when another phone is chosen, so the new phone starts afresh.
-            settingsRepo.settings.map { if (it.glucoseEnabled) it.alarmPhoneBluetooth.trim() else "" }.distinctUntilChanged().collectLatest { phone ->
-                val wasAway = phone.isNotEmpty() && presence.getString("away", null) == phone
-                phoneLastSeen.value = SystemClock.elapsedRealtime()
-                var missed = if (wasAway) PHONE_AWAY_AFTER_CHECKS else 0
-                if (!wasAway) presence.edit { remove("away") }
-                phoneAway.value = wasAway
-                phoneAnswered.value = false
-                if (phone.isEmpty()) return@collectLatest
-                // A phone that can't be checked counts as here, so give Bluetooth a minute to start before asking.
-                if (wasAway) withTimeoutOrNull(60_000L) { while (!bluetoothReady(this@HomeDeckApp)) delay(1_000L) }
-                var lastCheck: Long? = null
-                while (true) {
-                    // Wake often so a new interval applies quickly, but only page the phone on its interval.
-                    val interval = settingsRepo.settings.first().alarmPhoneCheckSeconds * 1_000L
-                    val now = SystemClock.elapsedRealtime()
-                    if (lastCheck == null || now - lastCheck >= interval) {
-                        lastCheck = now
-                        phoneAnswered.value = phoneCheck(phone)
-                        if (phoneAnswered.value) phoneLastSeen.value = SystemClock.elapsedRealtime()
-                        missed = if (phoneAnswered.value) 0 else missed + 1
-                        setPhoneAway(phone, phoneAway(missed))
-                    }
-                    delay(10_000L)
                 }
             }
         }

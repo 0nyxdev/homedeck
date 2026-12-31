@@ -10,7 +10,6 @@ import com.homedeck.MainActivity
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.diagnostics.MonitoringAudit
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import kotlinx.coroutines.delay

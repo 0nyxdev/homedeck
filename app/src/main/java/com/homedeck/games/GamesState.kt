@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.games
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +12,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.scale
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcGame
+import com.homedeck.media.PcGames
+import com.homedeck.media.PcRefused
+import com.homedeck.media.isUnreachable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope

@@ -2,10 +2,11 @@ package com.homedeck.settings
 
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.BUILT_IN_SOUND
-import com.homedeck.alarm.MGDL_PER_MMOL
 import com.homedeck.alarm.validSoundName
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.MGDL_PER_MMOL
+import com.homedeck.glucose.formatGlucose
 import com.homedeck.home.kumaApi
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -15,7 +16,6 @@ import kotlin.math.roundToInt
 internal fun Settings.glucoseSetupAfter(before: Settings): Settings =
     if (glucoseEnabled && !before.glucoseEnabled && !before.lluEmailPresent) copy(onboardingComplete = false) else this
 
-enum class GlucoseUnit { MG_DL, MMOL }
 enum class Panel { CLOCK, GLUCOSE }
 enum class ThemeMode { AUTO, DAY, NIGHT }
 
@@ -163,11 +163,6 @@ data class Settings(
     val alarmSounds: Map<AlarmType, String> = emptyMap(),
 )
 
-/** Reads a glucose value in mg/dL as text in the chosen unit. */
-fun mgdlToDisplay(mgdl: Int, units: GlucoseUnit): String =
-    if (units == GlucoseUnit.MG_DL) mgdl.toString()
-    else String.format(Locale.US, "%.1f", mgdl / MGDL_PER_MMOL)
-
 /** Parses user text in the chosen unit to mg/dL, or null when it is not a finite number. */
 fun displayToMgdl(text: String, units: GlucoseUnit): Int? {
     val v = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
@@ -176,7 +171,7 @@ fun displayToMgdl(text: String, units: GlucoseUnit): Int? {
 
 /** A threshold as typed, in mg/dL. mmol/L text is rounded, so text that still reads as [stored] keeps its exact value. */
 internal fun typedThreshold(text: String, stored: Int, units: GlucoseUnit): Int? =
-    if (text.trim() == mgdlToDisplay(stored, units)) stored else displayToMgdl(text, units)
+    if (text.trim() == formatGlucose(stored.toDouble(), units)) stored else displayToMgdl(text, units)
 
 /** Whether two base URLs are the same address, however they were typed. */
 internal fun sameServer(a: String, b: String): Boolean = a.trim().trimEnd('/').equals(b.trim().trimEnd('/'), ignoreCase = true)

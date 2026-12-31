@@ -1,15 +1,14 @@
 package com.homedeck.alarm
 
 import com.homedeck.glucose.GlucoseState
+import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.glucose.Trend
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 import com.homedeck.glucose.GlucoseReading as StoredReading

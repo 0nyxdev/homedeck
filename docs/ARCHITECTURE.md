@@ -8,13 +8,16 @@ Kotlin, Jetpack Compose, Room, DataStore, OkHttp, kotlinx.serialization. One Gra
 
 | Package | What it does |
 |---|---|
-| (root) | `HomeDeckApp`: wiring, alarm inputs, mute, phone presence, weather. `MainActivity`: brightness, screen off, and the pager (Game wheel, Games, PC, Clock, Glucose, Home, Quick). `HomeOverlays`: Settings and the quick page |
-| `glucose` | `LibreLinkUpClient` (HTTP), `GlucoseRepository` (session, Room history, the one `GlucoseState`), `GlucosePollService` (foreground poll loop and backoff), `demo/` |
-| `alarm` | `AlarmFeed` (what the rules are given) and `AlarmEvaluator` (the rules), both pure; `AlarmController` (sound, wake lock, notification), `AlarmActivity`, `PhonePresence` |
+| (root) | `HomeDeckApp`: wiring, alarm inputs, mute, weather. `CompanionSync`: reports to the companion and applies its edits. `MainActivity`: screen off, day or night, and the pager. `Pages` (which pages, in what order) and `Brightness` are pure. `HomeOverlays`: Settings and the quick page |
+| `glucose` | `LibreLinkUpClient` (HTTP), `GlucoseRepository` (session, Room history, the one `GlucoseState`), `GlucosePollService` (foreground poll loop and backoff), `Readings` and `GlucoseUnit` (trend, bands, units; pure), `demo/` |
+| `alarm` | `AlarmFeed` (what the rules are given) and `AlarmEvaluator` (the rules), both pure; `AlarmController` (sound, wake lock, notification), `AlarmActivity`, `PhoneWatch` (is the phone away?) and `PhonePresence` (asking it over Bluetooth) |
 | `settings` | `Settings` (and what makes one valid), `Schedules` (quiet and alarm hours), `StoredSettings` (each setting's place in the file, listed once), `SettingsRepository` (DataStore, logins), `SecretStore` (Keystore), screens, `ConfigIO` (files), `RemoteSettings` (every setting the companion can edit, listed once) |
-| `media` | The companion's client: `PcClient`, `PcTls` (pinning), `PcDoor` (where the companion connects), `PcDiscovery`, `CompanionSync`, and the PC, Games and Game wheel pages |
+| `media` | The companion's client: `PcClient` and `PcMessages` (all that is sent), `PcTls` (pinning), `PcDoor` (where the companion connects), `PcDiscovery`, and the PC page |
+| `games`, `wheel` | The Games page and the Game Night Wheel, both through `PcClient` |
 | `home` | The Home page: `HomeState` (Home Assistant tiles), `Kuma` (status page), `HaSignIn`, `HomeAssistantClient` |
 | `ui`, `widget`, `device`, `diagnostics`, `update`, `admin` | Panels and theme; room light; diagnostics; self-update; remote support |
+
+Which package may use which is listed in `BoundariesTest`, and fails there when it changes. Only the root package knows them all.
 
 ```
 LibreLinkUp --> GlucoseRepository.poll() --> Room history --> charts
