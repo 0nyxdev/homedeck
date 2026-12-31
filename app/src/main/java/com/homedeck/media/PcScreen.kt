@@ -1,6 +1,7 @@
 package com.homedeck.media
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.Skeleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -103,12 +105,16 @@ private suspend fun <T> orNull(fetch: suspend () -> T): T? = try {
     null
 }
 
+private const val CONNECTING = "Connecting to PC…"
+
 internal class PcMediaState(private val client: PcClient) {
     private val requests = Mutex()
     var playback by mutableStateOf<PcPlayback?>(null)
         private set
-    var message by mutableStateOf("Connecting to PC…")
+    var message by mutableStateOf(CONNECTING)
         private set
+    /** Not heard from yet, rather than out of reach. */
+    val loading get() = message == CONNECTING
     /** Nothing answers at the PC's address: it's asleep, off, or not running the companion. */
     var unreachable by mutableStateOf(false)
         private set
@@ -413,7 +419,7 @@ private fun ClockTransportButton(
 /** The page left of the clock: PC buttons and volume once paired, otherwise finds the PC and pairs. */
 @Composable
 internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String?) -> Unit, macs: List<String> = emptyList(), onPage: () -> Boolean = { true }) {
-    if (state != null) return PcScreen(state, macs)
+    if (state != null) return PcScreen(state, macs, onPage)
     val p = LocalPalette.current
     val context = LocalContext.current
     val ip = remember { localIpv4(context) }
@@ -531,7 +537,7 @@ private fun ManualPair(ip: String?, onFound: (FoundPc) -> Unit) {
 }
 
 @Composable
-private fun PcScreen(state: PcMediaState, macs: List<String>, modifier: Modifier = Modifier) {
+private fun PcScreen(state: PcMediaState, macs: List<String>, onPage: () -> Boolean, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Column(
         // Bottom padding clears the page dots.
@@ -545,8 +551,13 @@ private fun PcScreen(state: PcMediaState, macs: List<String>, modifier: Modifier
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // The companion's Buttons tab can turn the music card off; the buttons then take the width.
             val card = state.playback?.hideCard != true
-            if (card) NowPlaying(state, macs, Modifier.width(300.dp).fillMaxHeight())
-            if (state.buttons.isEmpty()) {
+            if (state.loading) Skeleton(Modifier.width(300.dp).fillMaxHeight(), onPage, RoundedCornerShape(24.dp))
+            else if (card) NowPlaying(state, macs, Modifier.width(300.dp).fillMaxHeight())
+            if (state.loading && state.buttons.isEmpty()) Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
+                repeat(3) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { repeat(2) { Skeleton(Modifier.weight(1f).height(84.dp), onPage) } }
+                }
+            } else if (state.buttons.isEmpty()) {
                 Text("Add buttons in HomeDeck Companion on the PC. They appear here.", color = p.muted, fontSize = 17.sp,
                     modifier = Modifier.weight(1f).padding(top = 8.dp))
             } else {

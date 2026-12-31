@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.Skeleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,6 +46,8 @@ private const val SCROLL_STEP_DP = 28
 /** Whole wheel notches in [moved] px, and what is left over for the next move. */
 internal fun wheelNotches(moved: Float, step: Float): Pair<Int, Float> = (moved / step).toInt().let { it to moved - it * step }
 
+private const val CONNECTING = "Connecting to your PC…"
+
 /**
  * A screen of the PC, asked for one picture at a time and only while [onPage]. A tap clicks there, holding right-clicks
  * and moving up or down scrolls; sideways still changes the page. [onLive] says whether there is a picture.
@@ -54,13 +58,13 @@ internal fun MonitorPage(code: String?, onPage: () -> Boolean, onLive: (Boolean)
     val shown by rememberUpdatedState(onPage)
     val live by rememberUpdatedState(onLive)
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
-    var message by remember { mutableStateOf("Connecting to your PC…") }
+    var message by remember { mutableStateOf(CONNECTING) }
     LaunchedEffect(client) {
         snapshotFlow { shown() }.collectLatest { on ->
             // Nothing of the PC's screen stays behind once it is off the page, or out of reach.
             picture = null
             live(false)
-            message = "Connecting to your PC…"
+            message = CONNECTING
             if (!on || client == null) return@collectLatest
             var last = 0L
             while (true) {
@@ -85,6 +89,7 @@ internal fun MonitorPage(code: String?, onPage: () -> Boolean, onLive: (Boolean)
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         val image = picture
         if (image == null) {
+            if (message == CONNECTING) Skeleton(Modifier.fillMaxSize(), onPage, RectangleShape)
             Text(message, Modifier.padding(horizontal = 60.dp), color = LocalPalette.current.muted, fontSize = 20.sp, textAlign = TextAlign.Center)
             return@Box
         }

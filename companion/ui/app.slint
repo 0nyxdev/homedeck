@@ -30,6 +30,8 @@ export component AppWindow inherits Window {
     in property <string> st-glucose;
     in property <string> st-level;
     in property <string> st-alarms;
+    // The words an Echo Show reports for it, older versions included.
+    property <bool> glucose-off: root.st-known && root.st-alarms == "Glucose off";
     in property <string> st-mute;
     in property <string> st-screen;
     in property <bool> st-muted;
@@ -477,7 +479,7 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     spacing: 20px;
                     height: 44px;
-                    Text {
+                    if !root.glucose-off: Text {
                         vertical-alignment: center;
                         text: root.st-known && root.st-glucose != "" ? root.st-glucose : "––";
                         font-size: 24px;
@@ -503,7 +505,8 @@ export component AppWindow inherits Window {
                             Text {
                                 horizontal-stretch: 1;
                                 text: !root.show-connected ? "Not connected right now"
-                                    : !root.st-known ? "Connected"
+                                    : !root.st-known || (root.glucose-off && !root.st-muted) ? "Connected"
+                                    : root.glucose-off ? root.st-mute
                                     : root.st-muted ? root.st-mute + " · " + root.st-alarms : root.st-alarms;
                                 font-size: 14px;
                                 color: root.st-muted || !root.show-connected ? Theme.warn : Theme.text;
@@ -526,7 +529,7 @@ export component AppWindow inherits Window {
                         enabled: !root.updating;
                         clicked => { root.update-prompt = "show"; }
                     }
-                    if root.st-known: PillButton {
+                    if root.st-known && (!root.glucose-off || root.st-muted): PillButton {
                         y: 9px;
                         label: root.st-muted ? "Unmute" : "Mute";
                         clicked => { root.toggle-mute(); }
@@ -548,14 +551,17 @@ export component AppWindow inherits Window {
                 if root.show-pages.length > 0: Card {
                     clip: true;
                     VerticalLayout {
-                        for p[i] in root.show-pages: LinkRow {
-                            glyph: p.glyph;
-                            title: p.name;
-                            description: p.about;
-                            divider: i > 0;
-                            changes: p.changes;
-                            invalid: p.invalid > 0;
-                            clicked => { root.go(0, i); }
+                        // With glucose off, its pages are only in the sidebar, which is where to turn it on again.
+                        for p[i] in root.show-pages: VerticalLayout {
+                            if !root.glucose-off || (p.name != "Glucose" && p.name != "Alarms"): LinkRow {
+                                glyph: p.glyph;
+                                title: p.name;
+                                description: p.about;
+                                divider: i > 0;
+                                changes: p.changes;
+                                invalid: p.invalid > 0;
+                                clicked => { root.go(0, i); }
+                            }
                         }
                     }
                 }

@@ -57,6 +57,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.homedeck.settings.Settings
 import com.homedeck.settings.entityIds
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.Skeleton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
@@ -78,7 +79,11 @@ internal fun HomePage(state: HomeState, settings: Settings, onPage: () -> Boolea
         var screen by rememberSaveable { mutableIntStateOf(0) }
         val at = screen.coerceIn(0, maxOf(0, screens.lastIndex))
         val message = state.message
-        if (message != null) {
+        if (state.loading) repeat(ROWS) {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(Gap)) {
+                repeat(COLUMNS) { Skeleton(Modifier.weight(1f).fillMaxHeight(), onPage) }
+            }
+        } else if (message != null) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(message, Modifier.padding(horizontal = 60.dp), color = p.muted, fontSize = 20.sp, textAlign = TextAlign.Center)
             }

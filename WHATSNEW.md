@@ -10,4 +10,6 @@ release's update pop-ups show the lines added since the release before it.
 - The clock is the middle page now, and you can put the pages in your own order.
 - With glucose off, the button on top turns the screen off and on, instead of muting alarms.
 - Every page now shifts by a pixel or so each minute, to protect the screen.
+- Pages are ready before you open them, the game wheel included. Anything still loading shows its outline.
+- With glucose off, the companion's Overview leaves it out.
 - Updates tell you what's new, before and after they install.

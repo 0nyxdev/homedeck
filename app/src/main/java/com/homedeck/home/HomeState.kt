@@ -113,6 +113,8 @@ internal fun homeTile(id: String, json: JsonObject): HomeTile {
     }
 }
 
+private const val LOADING = "Loading…"
+
 private const val FAN_SET_SPEED = 1 // Home Assistant FanEntityFeature.SET_SPEED
 
 private fun readable(s: String) = s.replace('_', ' ').replaceFirstChar(Char::uppercase)
@@ -138,8 +140,10 @@ class HomeState(
         private set
 
     /** Shown in place of the tiles. */
-    var message by mutableStateOf("Loading…".takeIf { tiles.isEmpty() })
+    var message by mutableStateOf(LOADING.takeIf { tiles.isEmpty() })
         private set
+    /** Not known yet, rather than out of reach. */
+    val loading get() = message == LOADING
 
     /** Until when a tile keeps what the tap made of it: Home Assistant reports the old state for a moment. */
     private val held = HashMap<String, Long>()

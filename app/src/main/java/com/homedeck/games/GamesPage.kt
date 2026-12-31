@@ -1,5 +1,8 @@
 package com.homedeck.games
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -77,10 +80,12 @@ import com.homedeck.media.PcGame
 import com.homedeck.media.PcPairing
 import com.homedeck.media.PcRefused
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.Skeleton
 import com.homedeck.wheel.WheelPrompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -91,6 +96,8 @@ import kotlin.math.roundToInt
 private const val PRESS_MS = 80L
 
 private const val LABELS_MS = 400L
+
+private const val AHEAD_MS = 5_000L
 
 /** Where the tiles are, in pixels, with nothing scrolled. */
 internal class GameLayout(width: Int, val gap: Int, private val count: Int) {
@@ -161,13 +168,20 @@ private fun GamesPage(state: GamesState?, addGame: (suspend (String) -> Unit)?, 
             },
         )
     }
+    state?.let { Refresh(it, onPage) }
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
             Text(state?.games?.size?.takeIf { it > 0 }?.let { "Games ($it)" } ?: "Games", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             Message(state, result)
         }
-        if (state != null) GameGrid(state, onPage, onLongPress = addGame?.let {
+        if (state?.waiting == true) Column(Modifier.clipToBounds(), Arrangement.spacedBy(12.dp)) {
+            repeat(2) {
+                Row(Modifier.wrapContentHeight(Alignment.Top, unbounded = true), Arrangement.spacedBy(12.dp)) {
+                    repeat(GameLayout.COLUMNS) { Skeleton(Modifier.weight(1f).aspectRatio(2 / 3f), onPage, RoundedCornerShape(12.dp)) }
+                }
+            }
+        } else if (state != null) GameGrid(state, onPage, onLongPress = addGame?.let {
             { game ->
                 result = null
                 selected = game
@@ -287,7 +301,22 @@ private fun DrawScope.drawTile(tile: Tile?, at: IntSize, colour: Color, pressed:
     if (pressed) drawRoundRect(colour, size = size, cornerRadius = corner, alpha = .2f)
 }
 
-/** Refreshes the list and loads tiles, only while the page is on screen. */
+/** Refreshes the list while the page is on screen, with or without a list to show yet. */
+@Composable
+private fun Refresh(state: GamesState, onPage: () -> Boolean) {
+    val lifecycle = (LocalContext.current as LifecycleOwner).lifecycle
+    LaunchedEffect(state, lifecycle) {
+        snapshotFlow(onPage).collectLatest { shown ->
+            if (shown) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                coroutineScope {
+                    launch { while (true) delay(if (state.refresh()) 60_000 else 2_000) }
+                }
+            }
+        }
+    }
+}
+
+/** Has the tiles of the list ready before the page is opened. */
 @Composable
 private fun Load(state: GamesState, tile: IntSize, onPage: () -> Boolean) {
     val lifecycle = (LocalContext.current as LifecycleOwner).lifecycle
@@ -297,16 +326,11 @@ private fun Load(state: GamesState, tile: IntSize, onPage: () -> Boolean) {
     val style = LocalTextStyle.current.merge(TextStyle(fontSize = 15.sp, lineHeight = 18.sp, textAlign = TextAlign.Center))
     LaunchedEffect(state, lifecycle, tile, density, style) {
         val room = Constraints(maxWidth = (tile.width - with(density) { 16.dp.roundToPx() }).coerceAtLeast(0))
-        snapshotFlow(onPage).collectLatest { shown ->
-            if (shown) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                coroutineScope {
-                    launch { while (true) delay(if (state.refresh()) 60_000 else 2_000) }
-                    launch {
-                        // Off the main thread, so each name gets a measurer of its own: they can't be shared between threads.
-                        state.load(tile) { TextMeasurer(fonts, density, direction, 0).measure(it, style, TextOverflow.Ellipsis, maxLines = 5, constraints = room) }
-                    }
-                }
-            }
+        // Once HomeDeck itself has started, or at once when the page is opened.
+        withTimeoutOrNull(AHEAD_MS) { snapshotFlow(onPage).first { it } }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Off the main thread, so each name gets a measurer of its own: they can't be shared between threads.
+            state.load(tile) { TextMeasurer(fonts, density, direction, 0).measure(it, style, TextOverflow.Ellipsis, maxLines = 5, constraints = room) }
         }
     }
 }

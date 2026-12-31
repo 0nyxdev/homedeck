@@ -64,6 +64,11 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_st_alarms("Alarms on".into());
             ui.set_st_screen("Screen 40% · room 12 lux".into());
         })),
+        ("show-glucose-off", Box::new(|ui: &AppWindow| {
+            ui.set_st_glucose("".into());
+            ui.set_st_level("stale".into());
+            ui.set_st_alarms("Glucose off".into());
+        })),
         ("show-status-muted", Box::new(|ui: &AppWindow| {
             ui.set_st_muted(true);
             ui.set_st_mute("Muted until 07:00".into());
