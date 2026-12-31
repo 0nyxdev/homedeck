@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- Keep the extra PC screen active in Windows without streaming pictures while the Echo Show is off or on another page.
 - The PC screen page is smoother, up to 60 pictures a second. Choose 60 or 30 in the companion under App settings.
 - Keep the PC screen connected while the Echo Show is on another page. It's a new switch in the same place.
 - Updates are found within about 10 minutes during the day.

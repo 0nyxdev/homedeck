@@ -35,6 +35,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.Skeleton
 import kotlinx.coroutines.CancellationException
@@ -57,9 +59,6 @@ internal fun wheelNotches(moved: Float, step: Float): Pair<Int, Float> = (moved 
 
 private const val CONNECTING = "Connecting to your PC…"
 
-/** With the PC's screen kept, how often its picture is refreshed for when the page comes back. */
-private const val KEPT_REFRESH_MS = 5_000L
-
 /**
  * Decodes pictures into three bitmaps in turn, as a new one each time would keep the memory clean-up busy: one is on
  * the screen, one may still be on its way off it, and one is free.
@@ -81,36 +80,34 @@ private class PictureDecoder {
 }
 
 /**
- * A screen of the PC, asked for one picture at a time and only while [onPage]; with [keep], now and then on other pages
- * too, so it is there at once. A tap clicks there, holding right-clicks and moving up or down scrolls; sideways still
- * changes the page. [onLive] says whether there is a picture to look at.
+ * A screen of the PC, requested only while [onPage]. With [keep], the last decoded picture stays ready on return
+ * while the first new picture arrives. A tap clicks there, holding right-clicks and moving up or down scrolls;
+ * sideways still changes the page. [onLive] says whether the page has received a picture since it became visible.
  */
 @Composable
 internal fun MonitorPage(code: String?, onPage: () -> Boolean, keep: StateFlow<Boolean>, onLive: (Boolean) -> Unit) {
     val client = remember(code) { code?.let(PcPairing::parse)?.let { PcClient(it) } }
     val shown by rememberUpdatedState(onPage)
     val live by rememberUpdatedState(onLive)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val picture = remember { mutableStateOf<ImageBitmap?>(null) }
     var message by remember { mutableStateOf(CONNECTING) }
-    LaunchedEffect(client) {
+    LaunchedEffect(client, lifecycle) {
         picture.value = null
         val decoder = PictureDecoder()
         suspend fun show(jpeg: ByteArray) {
             picture.value = withContext(Dispatchers.Default) { decoder.decode(jpeg) }
         }
-        combine(snapshotFlow { shown() }, keep, ::Pair).collectLatest { (on, kept) ->
+        combine(snapshotFlow { shown() }, lifecycle.currentStateFlow, keep) { onPage, state, kept ->
+            (onPage && state.isAtLeast(Lifecycle.State.STARTED)) to kept
+        }.collectLatest { (on, kept) ->
             live(false)
             message = CONNECTING
             // Unless it is kept, nothing of the PC's screen stays behind once it is off the page, or out of reach.
             if (!kept) picture.value = null
-            if (client == null || !on && !kept) return@collectLatest
+            if (client == null || !on) return@collectLatest
             while (true) {
                 try {
-                    if (!on) {
-                        client.screen(0)?.let { show(it.second) }
-                        delay(KEPT_REFRESH_MS)
-                        continue
-                    }
                     coroutineScope {
                         // The next picture travels while this one is decoded; if that takes longer, only the newest is shown.
                         val pictures = Channel<ByteArray>(Channel.CONFLATED)
