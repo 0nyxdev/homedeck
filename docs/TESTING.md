@@ -33,6 +33,18 @@ CI runs all but the last of these. A change to an alarm should break or extend o
 
 The first run downloads Robolectric's Android image (about 120 MB) to `~/.m2`.
 
+### Echo power button
+
+With glucose and screen-and-media mute disabled, press the top button from HomeDeck. An ADB power key exercises the same Android sleep broadcast. The hardware press also changes the physical mic light and needs a separate check.
+
+```sh
+adb -s <echo> shell input keyevent KEYCODE_POWER
+adb -s <echo> shell dumpsys power
+adb -s <echo> shell input keyevent KEYCODE_WAKEUP
+```
+
+Look for `Display Power: state=OFF` before waking, then check that HomeDeck is visible. If LineageOS keeps the panel on in `Dozing`, turn off Always-on display for that Echo with `adb -s <echo> shell settings put secure doze_always_on 0` and repeat.
+
 ## Companion
 
 On Windows: `cd companion && cargo test`, as CI does. On Linux, `scripts/companion-test.sh` builds the same tests for Windows and runs them under Wine; it lists what to install. Media, sound, tray and driver code still needs a real PC.

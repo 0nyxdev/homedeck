@@ -10,13 +10,11 @@ internal enum class TopButton { WAKE, TOGGLE_MUTE, SLEEP }
 
 /**
  * What the top button does. Never a mute nobody can see: under the black cover ([covered]) it only brings the screen back.
- * Each press also flips the red light, which the app can't set; [lightWentOff] says this press put it out. The screen then
- * stays on, so the light comes to mean the screen is off however the two started.
+ * When there is nothing to mute, let Android finish sleeping. The microphone light can be in either state before a press.
  */
-internal fun topButton(s: Settings, covered: Boolean, muted: Boolean, lightWentOff: Boolean = false): TopButton = when {
+internal fun topButton(s: Settings, covered: Boolean, muted: Boolean): TopButton = when {
     !s.onboardingComplete || (covered && !muted) -> TopButton.WAKE
     s.canMute -> TopButton.TOGGLE_MUTE
-    lightWentOff -> TopButton.WAKE
     else -> TopButton.SLEEP
 }
 

@@ -287,20 +287,15 @@ open class HomeDeckApp : Application() {
      * does; unless it is to sleep, the screen is woken straight back. An alarm screen in front is left alone.
      */
     private fun watchMuteButton() {
-        // Android reads the red light's switch as muting the microphone. On some Shows it is stuck, so only a change counts.
-        val audio = getSystemService(AudioManager::class.java)
-        var light = audio.isMicrophoneMute
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (!MainActivity.showingRecently()) return
                 val covered = screenBrightness == 0f
-                val lightWentOff = light && !audio.isMicrophoneMute
-                light = audio.isMicrophoneMute
                 val pending = goAsync() // keeps the Show awake until this is done
                 scope.launch {
                     try {
-                        val press = topButton(settingsRepo.settings.first(), covered, muteButton.value, lightWentOff)
-                        Log.i("TopButton", "light ${if (light) "on" else "off"}: $press")
+                        val press = topButton(settingsRepo.settings.first(), covered, muteButton.value)
+                        Log.i("TopButton", press.name)
                         if (press == TopButton.TOGGLE_MUTE) toggleMute()
                         if (press == TopButton.SLEEP) return@launch
                         @Suppress("DEPRECATION") // still the only way for an app to turn the screen back on from the background
@@ -315,7 +310,6 @@ open class HomeDeckApp : Application() {
         // Waking must never lead to HomeDeck's own black cover, which can come up while the Show sleeps.
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                light = audio.isMicrophoneMute
                 screenOn.tryEmit(Unit)
             }
         }, IntentFilter(Intent.ACTION_SCREEN_ON))

@@ -49,12 +49,16 @@ class ScreenTest {
         assertEquals("the button that muted it, and covered the screen, undoes both", TopButton.TOGGLE_MUTE,
             topButton(on.copy(muteScreenControl = true), covered = true, muted = true))
         val noGlucose = on.copy(glucoseEnabled = false)
-        assertEquals(TopButton.SLEEP, topButton(noGlucose, covered = false, muted = false))
         assertEquals(TopButton.WAKE, topButton(noGlucose, covered = true, muted = false))
         assertEquals(TopButton.TOGGLE_MUTE, topButton(noGlucose.copy(muteScreenControl = true), covered = false, muted = false))
-        assertEquals("the red light is on while the screen is off", TopButton.WAKE, topButton(noGlucose, covered = false, muted = false, lightWentOff = true))
-        assertEquals(TopButton.TOGGLE_MUTE, topButton(on, covered = false, muted = true, lightWentOff = true))
+        assertEquals(TopButton.TOGGLE_MUTE, topButton(on, covered = false, muted = true))
         assertEquals("setup", TopButton.WAKE, topButton(Settings(), covered = false, muted = false))
+    }
+
+    @Test
+    fun topButtonLetsAndroidSleepWhenThereIsNothingToMute() {
+        val settings = Settings(onboardingComplete = true, glucoseEnabled = false, muteScreenControl = false)
+        assertEquals(TopButton.SLEEP, topButton(settings, covered = false, muted = false))
     }
 
     @Test
