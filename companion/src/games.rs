@@ -422,4 +422,10 @@ mod tests {
         let sizes: Vec<_> = art.iter().filter_map(|a| shrink(a)).map(|j| j.len()).collect();
         println!("{} covers, {} bytes on average, {:?} each", sizes.len(), sizes.iter().sum::<usize>() / sizes.len().max(1), t.elapsed() / sizes.len().max(1) as u32);
     }
+
+    #[test]
+    fn matches_the_contract() {
+        let game = Game::new("steam-20".into(), "Game", "Steam", String::new(), Some(PathBuf::new()), 0);
+        assert_eq!(serde_json::to_value(Games { ready: true, games: vec![game] }).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/games.json")).unwrap());
+    }
 }

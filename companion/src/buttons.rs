@@ -209,4 +209,12 @@ mod tests {
         more.push(Button { id: "b1".into(), ..back[0].clone() });
         assert_eq!(new_id(&more), "b2");
     }
+
+    #[test]
+    fn matches_the_contract() {
+        let mic = PublicButton { id: "mic", label: "Microphone", color: "#3a3a3c", caption: Action::MicMute.caption(), image: Some("ab12"), active: Some(true), half: true };
+        let app = Action::Launch { target: String::new(), args: String::new() }.caption();
+        let notes = PublicButton { id: "b1", label: "Notes", color: "#0a84ff", caption: app, image: None, active: None, half: false };
+        assert_eq!(serde_json::to_value([mic, notes]).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/buttons.json")).unwrap());
+    }
 }

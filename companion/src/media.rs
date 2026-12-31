@@ -145,4 +145,13 @@ mod tests {
         assert_eq!(friendly_source("Some.Vendor.CoolPlayer"), "CoolPlayer");
         assert_eq!(friendly_source(""), "PC");
     }
+
+    #[test]
+    fn matches_the_contract() {
+        let playback = super::Playback {
+            available: true, source: "Spotify".into(), title: "Song".into(), artist: "Band".into(), playing: true, can_toggle: true,
+            can_previous: true, can_next: true, art_id: "a1".into(), muted: Some(true), hide_card: true,
+        };
+        assert_eq!(serde_json::to_value(playback).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/media.json")).unwrap());
+    }
 }

@@ -1,27 +1,5 @@
-//! HTTPS API for HomeDeck. Every request needs `Authorization: Bearer <token>`.
-//!
-//! GET  /v1/media                 -> Playback JSON
-//! GET  /v1/media/art             -> album art bytes (404 when none)
-//! POST /v1/media/{toggle|previous|next|volume-up|volume-down|mute}
-//! GET  /v1/buttons               -> [{id, label, color, caption}]
-//! GET  /v1/buttons/{id}/image    -> the button's picture as PNG (404 if none)
-//! POST /v1/buttons/{id}          -> runs that button (204, 404 unknown, 500 {error})
-//! POST /v1/settings              -> Show reports its settings; replies with edits to apply
-//! GET  /v1/games                 -> {ready, games: [{id, name, store, cover}]}
-//! GET  /v1/games/{id}/cover      -> its cover as a small JPEG (404 if none)
-//! POST /v1/games/{id}            -> starts that game (204, 404 unknown, 500 {error})
-//! GET  /v1/wheel                 -> the game wheel as this Show should draw it; asking means its page is open
-//! POST /v1/wheel/{start|spin|yes|no|finish|leave}  -> the same, after doing that; 409 when it can't be done now
-//! POST /v1/wheel/name            -> {name}: what the others see this player as
-//! POST /v1/wheel/games/{id}      -> adds an installed Steam game (204, 404 unknown, 409 already listed or full)
-//! GET  /v1/wheel/cover           -> a picture of the game it landed on (404 if none)
-//! POST /v1/wheel/launch          -> starts that game here, or opens its Steam page (204, 404 neither, 500 {error})
-//! GET  /v1/audio                 -> what the PC is playing, as endless PCM (404 while turned off)
-//!
-//! Without a token, only for finding and pairing:
-//! GET  /v1/hello                 -> {app, name}: lets the Show find this PC on the network
-//! POST /v1/pair                  -> {id}: asks to pair; the PC shows an Allow prompt
-//! GET  /v1/pair/{id}             -> 202 waiting, 200 {token} allowed, 403 denied, 404 expired
+//! HTTPS API for HomeDeck; the routes are listed in README.md. Every request needs `Authorization: Bearer <token>`,
+//! except `pairing_route`, which is only for finding this PC and pairing with it.
 
 use crate::action::{self, Action};
 use crate::buttons::{self, Button};

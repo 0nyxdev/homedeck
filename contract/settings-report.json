@@ -1,0 +1,13 @@
+{
+  "fields": [
+    {"key": "nightBrightness", "section": "Screen", "label": "Night brightness", "type": "number", "value": "5", "unit": "%",
+     "options": [{"value": "5", "label": "Five"}], "min": 1, "max": 100}
+  ],
+  "applied": 7,
+  "error": "Need urgent low < low < high",
+  "status": {
+    "glucose": "5.2", "unit": "mmol/L", "trend": "→", "level": "ok", "muted": true, "mute": "Muted until 07:00",
+    "alarms": "Alarms on", "brightness": 40, "lux": 12.5, "ha": "Signed in"
+  },
+  "haEntities": {"request": 3, "devices": [{"id": "light.desk", "name": "Desk"}], "error": "Home Assistant can't be reached"}
+}

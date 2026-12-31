@@ -53,9 +53,10 @@ jobs:
           app_paths='^(app/|gradle/|gradlew|[^/]*\.gradle\.kts$|gradle\.properties$)'
           app_src=$(has "$app_paths")
           companion_src=$(has '^companion/')
-          ci=$(has '^\.github/workflows/')
-          echo "app=$([ "$app_src$ci" != falsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "companion=$([ "$companion_src$ci" != falsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          both=$(has '^(\.github/workflows|contract)/') # tests both sides; ships neither by itself
+          fields=$(has '/settings/RemoteSettings\.kt$') # the companion's tests read the app's list of settings
+          echo "app=$([ "$app_src$both" != falsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "companion=$([ "$companion_src$both$fields" != falsefalsefalse ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           release=false
           if [ "$GITHUB_REF" = refs/heads/main ] && { [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = push ] && [ "$app_src$companion_src" != falsefalse ]; }; }; then
             release=true
