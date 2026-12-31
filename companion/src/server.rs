@@ -23,9 +23,10 @@
 //! POST /v1/pair                  -> {id}: asks to pair; the PC shows an Allow prompt
 //! GET  /v1/pair/{id}             -> 202 waiting, 200 {token} allowed, 403 denied, 404 expired
 
-use crate::buttons::{self, Action, Button};
-use crate::games;
+use crate::action::{self, Action};
+use crate::buttons::{self, Button};
 use crate::dial::{self, Dialer};
+use crate::games;
 use crate::http::{Answer, Method, Reply, Request, Server};
 use crate::media::{Media, Playback};
 use crate::pairing::{port, Pairing};
@@ -165,7 +166,7 @@ impl Windows {
 
 impl Pc for Windows {
     fn playback(&self) -> Playback {
-        Playback { muted: buttons::muted(), ..self.with(Media::playback).unwrap_or_default() }
+        Playback { muted: action::muted(), ..self.with(Media::playback).unwrap_or_default() }
     }
     fn art(&self) -> Option<(Vec<u8>, String)> {
         let (bytes, mime) = self.with(Media::art)??;
@@ -175,7 +176,7 @@ impl Pc for Windows {
         self.with(|m| m.send(action)).unwrap_or(false)
     }
     fn run(&self, action: &Action) -> Result<(), String> {
-        buttons::run(action)
+        action::run(action)
     }
 }
 
@@ -196,6 +197,21 @@ impl Reply {
     fn json(value: &impl serde::Serialize) -> Self {
         Reply { status: 200, body: serde_json::to_vec(value).unwrap_or_default(), content_type: "application/json".into() }
     }
+    /// What went wrong, in words the Show can put on its screen.
+    fn error(status: u16, message: &str) -> Self {
+        Reply { status, ..Reply::json(&serde_json::json!({ "error": message })) }
+    }
+    fn file(body: Option<Vec<u8>>, content_type: &str) -> Self {
+        body.map_or_else(|| Reply::empty(404), |body| Reply { status: 200, body, content_type: content_type.into() })
+    }
+    /// The answer to something the Show asked this PC to do; None when there is no such thing.
+    fn did(result: Option<Result<(), String>>) -> Self {
+        match result {
+            None => Reply::empty(404),
+            Some(Ok(())) => Reply::empty(204),
+            Some(Err(error)) => Reply::error(500, &error),
+        }
+    }
 }
 
 /// Routes one authorised request.
@@ -213,10 +229,7 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str) -> Reply
             // Built-in volume on the Show's PC page, through the same Core Audio path as volume buttons.
             v @ ("volume-up" | "volume-down" | "mute") => {
                 let keys = match v { "volume-up" => "volumeup", "volume-down" => "volumedown", _ => "volumemute" };
-                match pc.run(&Action::Hotkey { keys: keys.into() }) {
-                    Ok(()) => Reply::empty(204),
-                    Err(error) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
-                }
+                Reply::did(Some(pc.run(&Action::Hotkey { keys: keys.into() })))
             }
             _ => Reply::empty(404),
         },
@@ -228,37 +241,19 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str) -> Reply
         (Method::Get, p) if p.starts_with("/v1/buttons/") && p.ends_with("/image") => {
             let id = &p["/v1/buttons/".len()..p.len() - "/image".len()];
             let hash = shared.buttons.read().unwrap().iter().find(|b| b.id == id).and_then(|b| b.image.clone());
-            match hash.and_then(|h| buttons::image_path(&h)).and_then(|p| std::fs::read(p).ok()) {
-                Some(body) => Reply { status: 200, body, content_type: "image/png".into() },
-                None => Reply::empty(404),
-            }
+            Reply::file(hash.and_then(|h| buttons::image_path(&h)).and_then(|p| std::fs::read(p).ok()), "image/png")
         }
         (Method::Post, p) if p.starts_with("/v1/buttons/") => {
             let id = &p["/v1/buttons/".len()..];
             let button = shared.buttons.read().unwrap().iter().find(|b| b.id == id).cloned();
-            match button.map(|b| pc.run(&b.action)) {
-                None => Reply::empty(404),
-                Some(Ok(())) => Reply::empty(204),
-                Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
-            }
+            Reply::did(button.map(|b| pc.run(&b.action)))
         }
         (Method::Get, "/v1/games") => Reply::json(&games::list()),
         (Method::Get, p) if p.starts_with("/v1/games/") && p.ends_with("/cover") => {
-            match games::cover(&p["/v1/games/".len()..p.len() - "/cover".len()]) {
-                Some(body) => Reply { status: 200, body, content_type: "image/jpeg".into() },
-                None => Reply::empty(404),
-            }
+            Reply::file(games::cover(&p["/v1/games/".len()..p.len() - "/cover".len()]), "image/jpeg")
         }
-        (Method::Post, p) if p.starts_with("/v1/games/") => match games::find(&p["/v1/games/".len()..]).map(|g| pc.run(&g.launch)) {
-            None => Reply::empty(404),
-            Some(Ok(())) => Reply::empty(204),
-            Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
-        },
-        (Method::Post, "/v1/wheel/launch") => match shared.wheel.picked().and_then(|s| games::launch(&s.name, s.steam)).map(|a| pc.run(&a)) {
-            None => Reply::empty(404),
-            Some(Ok(())) => Reply::empty(204),
-            Some(Err(error)) => Reply { status: 500, ..Reply::json(&serde_json::json!({ "error": error })) },
-        },
+        (Method::Post, p) if p.starts_with("/v1/games/") => Reply::did(games::find(&p["/v1/games/".len()..]).map(|g| pc.run(&g.launch))),
+        (Method::Post, "/v1/wheel/launch") => Reply::did(shared.wheel.picked().and_then(|s| games::launch(&s.name, s.steam)).map(|a| pc.run(&a))),
         _ => Reply::empty(404),
     }
 }
@@ -281,7 +276,7 @@ fn wheel_route(wheel: &Arc<crate::wheel::Wheel>, method: &Method, path: &str, bo
         (Method::Get, "") => true,
         (Method::Get, "/cover") => {
             let cover = wheel.picked().and_then(|s| games::wheel_cover(&s.name, s.steam));
-            return Some(cover.map_or_else(|| Reply::empty(404), |body| Reply { status: 200, body, content_type: "image/jpeg".into() }));
+            return Some(Reply::file(cover, "image/jpeg"));
         }
         (Method::Post, game) if game.starts_with("/games/") => {
             let Some(game) = games::find(&game["/games/".len()..]).filter(|g| g.store == "Steam") else {
@@ -290,9 +285,7 @@ fn wheel_route(wheel: &Arc<crate::wheel::Wheel>, method: &Method, path: &str, bo
             return Some(if wheel.add([game.name]) > 0 {
                 Reply::empty(204)
             } else {
-                Reply { status: 409, ..Reply::json(&serde_json::json!({
-                    "error": "The game is already on the wheel or the wheel is full."
-                })) }
+                Reply::error(409, "The game is already on the wheel or the wheel is full.")
             });
         }
         (Method::Post, "/start") => wheel.start(),
@@ -409,7 +402,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buttons::{defaults, Action};
+    use crate::buttons::defaults;
     use std::cell::RefCell;
 
     #[derive(Default)]

@@ -1,7 +1,7 @@
 //! Signs the Echo Show in to Home Assistant from this PC's browser. Home Assistant sends the browser back here with a
 //! one-time code, which goes to the Show; the Show makes itself a token with it. No password or token comes here.
 
-use crate::buttons::{self, Action};
+use crate::action::{self, Action};
 use crate::show_settings::{HaCode, ShowSettings};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -23,7 +23,7 @@ pub fn start(base: &str, settings: Arc<Mutex<ShowSettings>>) -> Result<(), Strin
     getrandom::fill(&mut state).map_err(|e| e.to_string())?;
     let state = hex::encode(state);
     let here = format!("http%3A%2F%2F127.0.0.1%3A{port}%2F");
-    buttons::run(&Action::Url { url: format!("{base}/auth/authorize?response_type=code&client_id={here}&redirect_uri={here}&state={state}") })?;
+    action::run(&Action::Url { url: format!("{base}/auth/authorize?response_type=code&client_id={here}&redirect_uri={here}&state={state}") })?;
     let base_url = base.to_owned();
     std::thread::spawn(move || {
         if let Some(code) = wait(&listener, &state, Instant::now() + WAIT) {

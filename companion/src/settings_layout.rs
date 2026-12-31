@@ -306,8 +306,10 @@ mod tests {
     /// A switch added to the window without a line in APP_SETTINGS can't be searched for.
     #[test]
     fn every_switch_of_this_app_can_be_found() {
-        let ui = include_str!("../ui/app.slint");
-        for title in ui.split("SettingRow {").skip(1).filter(|row| row.split("}\n").next().unwrap().contains("Switch {")) {
+        let ui: String = std::fs::read_dir("ui").unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap()).collect();
+        let switches: Vec<_> = ui.split("SettingRow {").skip(1).filter(|row| row.split("}\n").next().unwrap().contains("Switch {")).collect();
+        assert!(switches.len() >= 5, "found only {} switches: has the window moved out of ui/?", switches.len());
+        for title in switches {
             let title = title.split("title: \"").nth(1).unwrap().split('"').next().unwrap();
             assert!(search_app(title).contains(&(APP, title)), "{title} is not in APP_SETTINGS");
         }

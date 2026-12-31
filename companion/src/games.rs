@@ -3,7 +3,7 @@
 //! Scanning reads every library drive, and a sleeping one takes seconds to answer, so it runs on its own
 //! thread and callers get the last result.
 
-use crate::buttons::Action;
+use crate::action::Action;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -182,7 +182,7 @@ pub fn steam_app(name: &str) -> Option<u32> {
     if here.is_some() {
         return here;
     }
-    let ask = crate::updater::agent().get("https://store.steampowered.com/api/storesearch/").query("term", name).query("l", "english").query("cc", "US");
+    let ask = crate::net::agent().get("https://store.steampowered.com/api/storesearch/").query("term", name).query("l", "english").query("cc", "US");
     let found: Found = ask.call().ok()?.body_mut().read_json().ok()?;
     best(name, found.items, |i| &i.name).map(|i| i.id)
 }
@@ -196,7 +196,7 @@ pub fn wheel_cover(name: &str, steam: u32) -> Option<Vec<u8>> {
     let local = installed(name, steam).and_then(|g| g.art).and_then(|a| image::open(a).ok());
     let art = local.or_else(|| {
         let url = format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{steam}/library_600x900.jpg");
-        let bytes = (steam != 0).then(|| crate::updater::agent().get(url).call().ok()?.body_mut().read_to_vec().ok()).flatten()?;
+        let bytes = (steam != 0).then(|| crate::net::agent().get(url).call().ok()?.body_mut().read_to_vec().ok()).flatten()?;
         image::load_from_memory(&bytes).ok()
     })?;
     let jpeg = jpeg(&art.resize_to_fill(300, 450, image::imageops::FilterType::Triangle))?;
