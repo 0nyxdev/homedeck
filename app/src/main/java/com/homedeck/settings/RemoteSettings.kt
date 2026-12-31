@@ -118,7 +118,7 @@ private val specs: List<Spec> = listOf(
     bool("clockBold", "Display", "Bold clock", { it.clockBold }) { copy(clockBold = it) },
     choice<ClockFont>("clockFont", "Display", "Clock font", { it.name.lowercase().replaceFirstChar(Char::uppercase) },
         { it.clockFont }) { copy(clockFont = it) },
-    choice<ClockBackdrop>("clockBackdrop", "Display", "Clock screensaver", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
+    choice<ClockBackdrop>("clockBackdrop", "Display", "Clock background", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
     Spec("clockColorRgb", "Display", "Clock colour (hex RRGGBB, blank = theme)", "text",
         get = { s -> s.clockColorRgb?.let { "%06X".format(it) }.orEmpty() },
         set = { s, v ->
@@ -189,7 +189,8 @@ private val specs: List<Spec> = listOf(
     bool("glucosePage", "Screens", "Glucose page (alarms don't depend on it)", { it.glucosePage }) { copy(glucosePage = it) },
 
     Spec("haBaseUrl", "Connections", "Home Assistant URL (a new one needs signing in again)", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
-    Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
+    bool("clockWeather", "Connections", "Weather on clock (from Home Assistant)", { it.haWeatherEntity.isNotBlank() }) { withClockWeather(it) },
+    Spec("haWeatherEntity", "Connections", "Weather entity (auto, or one such as weather.home)", "text",
         get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
     bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },
     bool("remoteSupport", "Connections", "Remote support (Tailscale)", { it.remoteSupport }) { copy(remoteSupport = it) },

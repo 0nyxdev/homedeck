@@ -540,7 +540,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                     )
                     Page.HOME -> HomePage(app.home, settings, onPage = { !covered && !settingsShown && currentPage() == Page.HOME })
                     Page.GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.GAMES })
-                    Page.PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing, onPage = { !settingsShown && currentPage() == Page.PC })
+                    Page.PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing,
+                        macs = app.settingsRepo.pcMacs.collectAsState(emptyList()).value, onPage = { !settingsShown && currentPage() == Page.PC })
                     Page.CLOCK -> {
                     ClockPanel(
                         settings = settings,
@@ -550,6 +551,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onTap = { secretTap(null) },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         weather = app.weather.collectAsState().value,
+                        wallpaper = app.wallpaper.file.collectAsState().value,
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
                             { ClockPcMedia(state, onOpen = { goTo(Page.PC) }) }
                         },

@@ -34,6 +34,8 @@ mod status;
 mod tray;
 mod tray_status;
 mod updates_tab;
+mod wake;
+mod wallpaper;
 mod wheel_tab;
 
 use pairing::Pairing;

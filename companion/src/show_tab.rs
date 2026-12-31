@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// The clock background that is a picture chosen here.
+const PICTURE: &str = "PICTURE";
+
 /// One drawn settings row: the Show's field with the value being edited.
 fn field_row(i: usize, f: &show_settings::Field, value: &str, changed: bool) -> FieldRow {
     let (title, note, kind) = match f.key.as_str() {
@@ -28,6 +31,7 @@ fn field_row(i: usize, f: &show_settings::Field, value: &str, changed: bool) -> 
         unit: f.unit.as_str().into(),
         options: ModelRc::new(VecModel::from(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
         option_index: f.options.iter().position(|o| o.value == value).map_or(-1, |p| p as i32),
+        picture: f.key == "clockBackdrop" && f.options.iter().any(|o| o.value == PICTURE),
         changed,
         child: settings_layout::is_child(&f.key),
         visible: true,
@@ -247,6 +251,25 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         if let Some(value) = value {
             e(i as usize, value);
         }
+    });
+    let (weak, f) = (ui.as_weak(), form.clone());
+    ui.on_choose_wallpaper(move |i| {
+        let Some(ui) = weak.upgrade() else { return };
+        let (weak, showing) = (weak.clone(), f.borrow().saved(i as usize).as_deref() == Some(PICTURE));
+        let dialog = rfd::FileDialog::new().set_title("Choose a picture for the clock").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]);
+        crate::buttons_tab::pick_file(&ui, dialog, move |path| {
+            let stored = crate::wallpaper::store(&path);
+            crate::on_ui(&weak, move |ui| {
+                if stored.is_ok() {
+                    ui.invoke_field_edited(i, PICTURE.into());
+                }
+                ui.set_toast(match stored {
+                    Err(e) => e.into(),
+                    Ok(()) if showing => "The Echo Show will change its picture in a moment.".into(),
+                    Ok(()) => "Select Apply to show it on the clock.".into(),
+                });
+            });
+        });
     });
     let (e, f) = (edit.clone(), form.clone());
     ui.on_field_reset(move |i| {

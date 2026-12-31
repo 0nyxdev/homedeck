@@ -6,6 +6,7 @@ import com.homedeck.alarm.validSoundName
 import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.MGDL_PER_MMOL
 import com.homedeck.glucose.formatGlucose
+import com.homedeck.home.AUTO_WEATHER
 import com.homedeck.home.kumaApi
 import kotlin.math.roundToInt
 
@@ -22,7 +23,7 @@ enum class ThemeMode { AUTO, DAY, NIGHT }
 /** Night look: the normal range colours dimmed (default, readable), or all-red for dark adaptation. */
 enum class NightStyle { DIM_COLOUR, RED }
 enum class ClockFont { SANS, SERIF, MONO }
-enum class ClockBackdrop { NONE, AURORA, STARS }
+enum class ClockBackdrop { NONE, AURORA, STARS, PICTURE }
 
 /** Inclusive ranges enforced by [Settings.validationError] and clamped on load. */
 object SettingsLimits {
@@ -59,7 +60,7 @@ data class Settings(
     val lluEmailPresent: Boolean = false,
     val lluPatientId: String = "",
     val haBaseUrl: String = "",
-    /** A Home Assistant weather entity (weather.home) shown on the clock; blank shows none. */
+    /** A Home Assistant weather entity (weather.home) shown on the clock, or [AUTO_WEATHER]; blank shows none. */
     val haWeatherEntity: String = "",
     /** The Show's volume buttons change the PC's volume while PC music is on screen. */
     val volumeKeysPc: Boolean = true,
@@ -90,7 +91,7 @@ data class Settings(
     val clockLeadingZero: Boolean = true,
     val clockFont: ClockFont = ClockFont.SANS,
     val clockBold: Boolean = false,
-    /** Slowly moving screensaver drawn behind the clock. */
+    /** Drawn behind the clock, moving slowly: a pattern, or the picture chosen in the companion. */
     val clockBackdrop: ClockBackdrop = ClockBackdrop.NONE,
     /** 0xRRGGBB, or null for the theme colour. */
     val clockColorRgb: Int? = null,
@@ -172,6 +173,10 @@ fun displayToMgdl(text: String, units: GlucoseUnit): Int? {
 /** A threshold as typed, in mg/dL. mmol/L text is rounded, so text that still reads as [stored] keeps its exact value. */
 internal fun typedThreshold(text: String, stored: Int, units: GlucoseUnit): Int? =
     if (text.trim() == formatGlucose(stored.toDouble(), units)) stored else displayToMgdl(text, units)
+
+/** Weather on the clock on or off; on finds a weather entity unless one is chosen already. */
+internal fun Settings.withClockWeather(on: Boolean): Settings =
+    copy(haWeatherEntity = if (!on) "" else haWeatherEntity.ifBlank { AUTO_WEATHER })
 
 /** Whether two base URLs are the same address, however they were typed. */
 internal fun sameServer(a: String, b: String): Boolean = a.trim().trimEnd('/').equals(b.trim().trimEnd('/'), ignoreCase = true)

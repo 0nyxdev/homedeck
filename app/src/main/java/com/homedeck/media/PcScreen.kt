@@ -109,6 +109,9 @@ internal class PcMediaState(private val client: PcClient) {
         private set
     var message by mutableStateOf("Connecting to PC…")
         private set
+    /** Nothing answers at the PC's address: it's asleep, off, or not running the companion. */
+    var unreachable by mutableStateOf(false)
+        private set
     var commandFailed by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
@@ -172,6 +175,7 @@ internal class PcMediaState(private val client: PcClient) {
     private suspend fun refreshPlayback() {
         try {
             playback = client.playback()
+            unreachable = false
             message = if (playback?.available == true) "" else "Nothing is playing on your PC."
             val id = playback?.artId.orEmpty()
             if (id != artId) {
@@ -185,8 +189,9 @@ internal class PcMediaState(private val client: PcClient) {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             playback = null
+            unreachable = isUnreachable(e)
             // The app finds the PC again by itself if DHCP moved it, so this only asks for something if it stays away.
             message = "Reconnecting to your PC… Check that it's on and HomeDeck Companion is running."
         }
@@ -407,8 +412,8 @@ private fun ClockTransportButton(
 
 /** The page left of the clock: PC buttons and volume once paired, otherwise finds the PC and pairs. */
 @Composable
-internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String?) -> Unit, onPage: () -> Boolean = { true }) {
-    if (state != null) return PcScreen(state)
+internal fun PcPage(state: PcMediaState?, code: String?, onSave: suspend (String?) -> Unit, macs: List<String> = emptyList(), onPage: () -> Boolean = { true }) {
+    if (state != null) return PcScreen(state, macs)
     val p = LocalPalette.current
     val context = LocalContext.current
     val ip = remember { localIpv4(context) }
@@ -526,7 +531,7 @@ private fun ManualPair(ip: String?, onFound: (FoundPc) -> Unit) {
 }
 
 @Composable
-private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
+private fun PcScreen(state: PcMediaState, macs: List<String>, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Column(
         // Bottom padding clears the page dots.
@@ -540,7 +545,7 @@ private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // The companion's Buttons tab can turn the music card off; the buttons then take the width.
             val card = state.playback?.hideCard != true
-            if (card) NowPlaying(state, Modifier.width(300.dp).fillMaxHeight())
+            if (card) NowPlaying(state, macs, Modifier.width(300.dp).fillMaxHeight())
             if (state.buttons.isEmpty()) {
                 Text("Add buttons in HomeDeck Companion on the PC. They appear here.", color = p.muted, fontSize = 17.sp,
                     modifier = Modifier.weight(1f).padding(top = 8.dp))
@@ -552,10 +557,18 @@ private fun PcScreen(state: PcMediaState, modifier: Modifier = Modifier) {
     }
 }
 
+private const val WAKING = "Waking your PC…"
+private const val WAKE_MS = 60_000L
+
 /** What the PC is playing, large, with its controls; or why nothing shows. */
 @Composable
-private fun NowPlaying(state: PcMediaState, modifier: Modifier) {
+private fun NowPlaying(state: PcMediaState, macs: List<String>, modifier: Modifier) {
     val p = LocalPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var waking by remember { mutableStateOf<String?>(null) }
+    val asleep = state.unreachable && macs.isNotEmpty()
+    LaunchedEffect(state.unreachable) { if (!state.unreachable) waking = null }
     val playback = state.playback?.takeIf { it.available }
     Column(
         modifier.clip(RoundedCornerShape(24.dp)).background(p.text.copy(alpha = .06f)).padding(16.dp),
@@ -573,9 +586,18 @@ private fun NowPlaying(state: PcMediaState, modifier: Modifier) {
         Column(Modifier.weight(1f)) {
             Text(playback?.title?.ifBlank { "${playback.source.ifBlank { "PC" }} media" } ?: "Nothing playing",
                 color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(playback?.artist ?: state.message, color = p.muted, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(playback?.artist ?: waking.takeIf { asleep } ?: state.message, color = p.muted, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         if (playback != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { Transport(state, playback) }
+        else if (asleep) Button(enabled = waking != WAKING, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
+            waking = WAKING
+            scope.launch {
+                if (wakePc(context, macs)) {
+                    delay(WAKE_MS)
+                    waking = "No answer yet. Sign in if the PC was shut down, and check Wake on LAN is on in its BIOS."
+                } else waking = "Couldn't send that. Check this Echo Show's Wi-Fi."
+            }
+        }) { Text("Wake PC", fontSize = 16.sp) }
     }
 }
 

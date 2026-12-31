@@ -171,6 +171,7 @@ export component AppWindow inherits Window {
     in property <[AppMatch]> app-matches;
     callback field-edited(int, string);
     callback field-chosen(int, int);
+    callback choose-wallpaper(int);
     callback field-step(int, bool);
     // Flips one day (0 = Monday) of a days field.
     callback field-day(int, int);
@@ -606,6 +607,10 @@ export component AppWindow inherits Window {
                                                     root.ha-picker-open = true;
                                                     root.ha-load-devices();
                                                 }
+                                            }
+                                            if f.picture: VerticalLayout {
+                                                alignment: center;
+                                                PillButton { label: "Choose picture\u{2026}"; clicked => { root.choose-wallpaper(f.index); } }
                                             }
                                             if f.kind != "ha-devices": FieldControl {
                                                 f: f;

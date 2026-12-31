@@ -104,6 +104,10 @@ internal data class SettingsEdits(
     val haSignIn: HaCode? = null,
     /** The companion wants to list what the Home page can show. */
     val haEntities: Long? = null,
+    /** The PC's network cards, kept for [wakePc]. */
+    val macs: List<String> = emptyList(),
+    /** Hash of the picture for behind the clock, fetched on its own when it changes. */
+    val wallpaper: String? = null,
 )
 
 @Serializable

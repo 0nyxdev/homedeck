@@ -26,6 +26,9 @@ import java.util.concurrent.TimeUnit
 /** [refused]: it answered, and doesn't accept the token. [missing]: it has no such entity. */
 class HomeAssistantException(message: String, cause: Throwable? = null, val refused: Boolean = false, val missing: Boolean = false) : Exception(message, cause)
 
+/** In place of a weather entity's id: whichever Home Assistant has. */
+const val AUTO_WEATHER = "auto"
+
 /** Minimal Home Assistant REST client: call a service, read entity state, test the connection. Never logs the token. */
 class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
     private val http = http.newBuilder()
@@ -44,12 +47,13 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
 
     /** What the Home page could show: GET {base}/api/states. */
     suspend fun entities(baseUrl: String, token: String): Result<List<HomeEntity>> =
-        execute { Request.Builder().url(apiUrl(baseUrl, "states")).header("Authorization", "Bearer $token").build() }
+        execute { statesRequest(baseUrl, token) }
             .mapCatching { homeEntities(Json.parseToJsonElement(it).jsonArray) }
 
-    /** The weather entity's state as "12° Cloudy". */
+    /** The weather entity's state as "12° Cloudy"; [AUTO_WEATHER] finds one. */
     suspend fun weather(baseUrl: String, token: String, entityId: String): Result<String> =
-        execute { stateRequest(baseUrl, token, entityId) }.mapCatching(::weatherText)
+        if (entityId == AUTO_WEATHER) execute { statesRequest(baseUrl, token) }.mapCatching { weatherText(firstWeather(it)) }
+        else execute { stateRequest(baseUrl, token, entityId) }.mapCatching(::weatherText)
 
     /** GET {base}/api/ with the token. Success proves the URL is reachable and the token is accepted. */
     suspend fun ping(baseUrl: String, token: String): Result<Unit> =
@@ -135,6 +139,12 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
             return if (temp == null) label else "${kotlin.math.round(temp).toInt()}° $label"
         }
 
+        /** The first weather entity in /api/states, as its own JSON. */
+        internal fun firstWeather(states: String): String = Json.parseToJsonElement(states).jsonArray.map { it.jsonObject }
+            .filter { it["entity_id"]?.jsonPrimitive?.content?.startsWith("weather.") == true }
+            .minByOrNull { it.getValue("entity_id").jsonPrimitive.content }?.toString()
+            ?: throw HomeAssistantException("Home Assistant has no weather")
+
         private val WEATHER_LABELS = mapOf(
             "clear-night" to "Clear", "cloudy" to "Cloudy", "exceptional" to "Unusual weather", "fog" to "Fog",
             "hail" to "Hail", "lightning" to "Thunder", "lightning-rainy" to "Thunderstorms", "partlycloudy" to "Partly cloudy",
@@ -153,6 +163,9 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
                 .post(body.toString().toRequestBody(JSON))
                 .build()
         }
+
+        private fun statesRequest(baseUrl: String, token: String): Request =
+            Request.Builder().url(apiUrl(baseUrl, "states")).header("Authorization", "Bearer $token").build()
 
         internal fun stateRequest(baseUrl: String, token: String, entityId: String): Request =
             Request.Builder()

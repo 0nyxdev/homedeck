@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
@@ -86,6 +87,14 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                     }
                     nextSearch = SystemClock.elapsedRealtime() + searchGap
                     searchGap = (searchGap * 2).coerceAtMost(PC_SEARCH_MAX_MS)
+                }
+                reply?.macs?.let { if (it != settingsRepo.pcMacs.first()) settingsRepo.setPcMacs(it) }
+                reply?.wallpaper?.let { hash ->
+                    try {
+                        wallpaper.update(hash) { client.wallpaper() }
+                    } catch (_: IOException) {
+                        // Asked for again on the next round.
+                    }
                 }
                 // The companion keeps asking until the status it gets back matches.
                 reply?.mute?.let { if (it != muteButton.value) setMute(it) }

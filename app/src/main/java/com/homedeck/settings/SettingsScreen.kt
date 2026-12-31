@@ -395,7 +395,7 @@ internal fun SettingsScreen(
                                 ToggleRow("Leading zero", d.clockLeadingZero) { d = d.copy(clockLeadingZero = it) }
                                 ToggleRow("Bold", d.clockBold) { d = d.copy(clockBold = it) }
                                 ChoiceRow("Font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
-                                ChoiceRow("Screensaver", d.clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { d = d.copy(clockBackdrop = it) }
+                                ChoiceRow("Background", d.clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { d = d.copy(clockBackdrop = it) }
                                 TextRow("Colour", clockColorHex, placeholder = "Theme (hex RRGGBB)") { clockColorHex = it }
                                 ToggleRow("Show glucose", d.clockShowGlucose) { d = d.copy(clockShowGlucose = it) }
                             }
@@ -602,7 +602,8 @@ internal fun SettingsScreen(
                                     if (!dirty || save()) haSigningIn = d.haBaseUrl.trim()
                                 }
                                 TextRow("Token", haToken, placeholder = "Or paste a long-lived access token", password = true) { haToken = it }
-                                TextRow("Weather", d.haWeatherEntity, placeholder = "weather.home (shown on the clock)") { d = d.copy(haWeatherEntity = it) }
+                                ToggleRow("Weather on clock", d.haWeatherEntity.isNotBlank()) { d = d.withClockWeather(it) }
+                                TextRow("Weather entity", d.haWeatherEntity, placeholder = "auto, or weather.home") { d = d.copy(haWeatherEntity = it) }
                                 ActionRow("Save token", enabled = haToken.isNotBlank()) {
                                     onSaveHaToken(haToken.trim()); haToken = ""
                                 }
@@ -706,6 +707,7 @@ internal fun backdropLabel(b: ClockBackdrop) = when (b) {
     ClockBackdrop.NONE -> "Off"
     ClockBackdrop.AURORA -> "Aurora"
     ClockBackdrop.STARS -> "Stars"
+    ClockBackdrop.PICTURE -> "Picture from the PC"
 }
 
 internal fun panelLabel(p: Panel) = when (p) {

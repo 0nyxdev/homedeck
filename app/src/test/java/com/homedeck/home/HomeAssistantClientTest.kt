@@ -49,6 +49,13 @@ class HomeAssistantClientTest {
     }
 
     @Test
+    fun autoWeatherIsTheFirstWeatherEntity() {
+        val states = """[{"entity_id":"sun.sun","state":"up"},{"entity_id":"weather.b","state":"rainy"},{"entity_id":"weather.a","state":"sunny","attributes":{"temperature":4}}]"""
+        assertEquals("4° Sunny", HomeAssistantClient.weatherText(HomeAssistantClient.firstWeather(states)))
+        assertThrows(HomeAssistantException::class.java) { HomeAssistantClient.firstWeather("[]") }
+    }
+
+    @Test
     fun weatherReadsConditionAndTemperature() {
         assertEquals("12° Partly cloudy", HomeAssistantClient.weatherText("""{"state":"partlycloudy","attributes":{"temperature":11.6}}"""))
         assertEquals("Rain", HomeAssistantClient.weatherText("""{"state":"rainy","attributes":{}}"""))

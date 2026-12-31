@@ -112,9 +112,20 @@ class SettingsRepository(context: Context) {
 
     internal suspend fun setPcPairing(pairing: String?) {
         store.edit {
-            if (pairing == null) it.remove(PC_PAIRING)
-            else it[PC_PAIRING] = SecretStore.encrypt(pairing)
+            if (pairing == null) {
+                it.remove(PC_PAIRING)
+                it.remove(PC_MACS)
+            } else it[PC_PAIRING] = SecretStore.encrypt(pairing)
         }
+    }
+
+    /** The paired PC's network cards, for waking it; empty until its companion has said. */
+    internal val pcMacs: Flow<List<String>> = store.data
+        .map { it[PC_MACS].orEmpty().split(',').filter(String::isNotEmpty) }
+        .distinctUntilChanged()
+
+    internal suspend fun setPcMacs(macs: List<String>) {
+        store.edit { it[PC_MACS] = macs.joinToString(",") }
     }
 
     suspend fun setHaToken(token: String) {
@@ -146,6 +157,7 @@ class SettingsRepository(context: Context) {
             it.remove(LLU_PASSWORD)
             it.remove(HA_TOKEN)
             it.remove(PC_PAIRING)
+            it.remove(PC_MACS)
         }
     }
 
@@ -157,5 +169,6 @@ class SettingsRepository(context: Context) {
         val MUTED_UNTIL = longPreferencesKey("muted_until")
         val HA_TOKEN = stringPreferencesKey("ha_token_enc")
         val PC_PAIRING = stringPreferencesKey("pc_spotify_pairing")
+        val PC_MACS = stringPreferencesKey("pc_macs")
     }
 }

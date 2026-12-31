@@ -38,7 +38,7 @@ pub const PAGES: &[Page] = &[
     Page { name: "Clock", glyph: "\u{E823}", about: "How the clock looks and what it shows", groups: &[
         group("Time", "", &["clock24h", "clockShowSeconds", "clockLeadingZero"]),
         group("Style", "", &["clockFont", "clockBold", "clockColorRgb", "clockBackdrop"]),
-        group("Shown with the clock", "", &["clockShowGlucose", "clockMediaControls", "haWeatherEntity"]),
+        group("Shown with the clock", "", &["clockShowGlucose", "clockMediaControls", "clockWeather", "haWeatherEntity"]),
     ] },
     Page { name: "Glucose", glyph: "\u{E95E}", about: "Readings, units, and the levels that count as low or high", groups: &[
         group("Readings", "The LibreLinkUp login is entered on the Echo Show itself.", &["glucoseEnabled", "lluPatientId"]),
@@ -129,6 +129,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
         "alarmPhoneCheckSeconds" if value("alarmPhoneBluetooth").is_some_and(|v| v.is_empty()) => Some("alarmPhoneBluetooth"),
         "alarmHigh" | "alarmNoData" if off("alarmEnabled") => Some("alarmEnabled"),
         "homeEntities" | "kumaUrl" if off("homePage") => Some("homePage"),
+        "haWeatherEntity" if off("clockWeather") => Some("clockWeather"),
         _ => None,
     }
 }
@@ -136,7 +137,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
     matches!(key, "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
-        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "kumaUrl")
+        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "kumaUrl" | "haWeatherEntity")
 }
 
 /// Words people look for that the label doesn't use.

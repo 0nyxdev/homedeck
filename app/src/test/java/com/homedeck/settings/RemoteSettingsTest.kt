@@ -13,6 +13,15 @@ class RemoteSettingsTest {
     private fun apply(vararg edits: Pair<String, String>) = applyRemoteEdits(base, edits.toMap())
 
     @Test
+    fun weatherOnTheClockIsASwitchThatKeepsAChosenEntity() {
+        val on = apply("clockWeather" to "true").getOrThrow()
+        assertEquals("auto", on.haWeatherEntity)
+        assertEquals("weather.home", apply("clockWeather" to "true", "haWeatherEntity" to "weather.home").getOrThrow().haWeatherEntity)
+        assertEquals("weather.home", applyRemoteEdits(base.copy(haWeatherEntity = "weather.home"), mapOf("clockWeather" to "true")).getOrThrow().haWeatherEntity)
+        assertEquals("", applyRemoteEdits(on, mapOf("clockWeather" to "false")).getOrThrow().haWeatherEntity)
+    }
+
+    @Test
     fun echoingEveryCurrentValueChangesNothing() {
         val fields = remoteFields(base, mapOf("AA:BB:CC:DD:EE:FF" to "Pixel"))
         assertEquals(fields.size, fields.map { it.key }.toSet().size)

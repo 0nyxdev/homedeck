@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.os.PowerManager
 import android.os.SystemClock
+import com.homedeck.ui.clock.ClockWallpaper
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmFeed
 import com.homedeck.alarm.PhoneWatch
@@ -202,6 +203,8 @@ open class HomeDeckApp : Application() {
     }
 
     private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val pausedUntil: Long, val startRefused: Boolean, val held: Boolean)
+
+    val wallpaper by lazy { ClockWallpaper(filesDir) }
 
     /** "12° Cloudy" from the Home Assistant weather entity for the clock; null when off or unavailable. */
     val weather = MutableStateFlow<String?>(null)

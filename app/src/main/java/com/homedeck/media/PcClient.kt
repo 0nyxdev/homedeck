@@ -121,6 +121,9 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
     /** Album art bytes, or null when the player has none. Capped at 4 MB. */
     suspend fun art(): ByteArray? = image(request(art = true).get().build())
 
+    /** The picture for behind the clock, or null when the PC has none. */
+    suspend fun wallpaper(): ByteArray? = image(authorized(pairing.url.resolve("v1/wallpaper")!!).get().build())
+
     /** A button's picture bytes, or null when it has none. */
     suspend fun buttonImage(id: String): ByteArray? =
         image(authorized(pairing.url.newBuilder().addPathSegments("v1/buttons").addPathSegment(id).addPathSegment("image").build()).get().build())

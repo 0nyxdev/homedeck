@@ -211,6 +211,7 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str) -> Reply
             }
             _ => Reply::empty(404),
         },
+        (Method::Get, "/v1/wallpaper") => Reply::file(crate::wallpaper::image(), "image/jpeg"),
         (Method::Get, "/v1/buttons") => {
             // Copied out: asking Windows about the microphone can take a while, and the window needs the lock.
             let list = shared.buttons.read().unwrap().clone();
@@ -244,7 +245,7 @@ fn settings_route(shared: &Shared, method: &Method, path: &str, body: &[u8]) -> 
     }
     let Ok(report) = serde_json::from_slice(body) else { return Some(Reply::empty(400)) };
     let audio = shared.audio.load(std::sync::atomic::Ordering::Relaxed);
-    Some(Reply::json(&crate::show_settings::Edits { audio, ..shared.settings.lock().unwrap().report(report) }))
+    Some(Reply::json(&crate::show_settings::Edits { audio, macs: crate::wake::macs(), wallpaper: crate::wallpaper::hash(), ..shared.settings.lock().unwrap().report(report) }))
 }
 
 /// The game wheel, apart from starting a game: asked for several times a second, and nothing to do with Windows, so it
