@@ -92,6 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         wheel: wheel::Wheel::load(),
         dialer: Default::default(),
     };
+    shared.screen.force_jpeg.store(!prefs::pref("PcScreenVideo", true), std::sync::atomic::Ordering::Relaxed);
 
     let ui = AppWindow::new()?;
     let snapshot_dir = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
@@ -116,6 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_pc_screen(prefs::pref("PcScreen", false));
     ui.set_pc_screen_copy(prefs::pref("PcScreenCopy", false));
     ui.set_pc_screen_fast(prefs::pref("PcScreenFast", true));
+    ui.set_pc_screen_video(prefs::pref("PcScreenVideo", true));
     ui.set_pc_screen_keep(prefs::pref("PcScreenKeep", false));
     ui.set_pc_screen_driver(screen::has_driver());
     ui.on_get_screen_driver(|| {
@@ -134,6 +136,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if name == "PcScreenFast" {
             pc_screen.fast.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+        if name == "PcScreenVideo" {
+            pc_screen.force_jpeg.store(!on, std::sync::atomic::Ordering::Relaxed);
         }
         if name == "PcScreenKeep" {
             pc_screen.keep.store(on, std::sync::atomic::Ordering::Relaxed);

@@ -56,6 +56,9 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
         .retryOnConnectionFailure(false)
         .callTimeout(4, TimeUnit.SECONDS)
         .build()
+    private val screenStreamHttp by lazy {
+        http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
+    }
 
     suspend fun playback(): PcPlayback = getJson(request().get().build())
 
@@ -123,6 +126,10 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
 
     /** The picture for behind the clock, or null when the PC has none. */
     suspend fun wallpaper(): ByteArray? = image(authorized(pairing.url.resolve("v1/wallpaper")!!).get().build())
+
+    /** A persistent H.264 connection, canceled when the Show stops looking. */
+    fun screenVideo(): Call =
+        screenStreamHttp.newCall(authorized(pairing.url.resolve("v1/screen/video")!!).get().build())
 
     /** The PC's screen once it differs from picture [after], and its number; null when it stayed the same for a second. */
     suspend fun screen(after: Long): Pair<Long, ByteArray>? = withContext(Dispatchers.IO) {
