@@ -39,7 +39,7 @@ private const val AHEAD = 100
 private const val KEPT = AHEAD * 2 + 72
 
 /** Two, so the Show's four slow cores have room left for the scrolling itself. */
-internal const val LOADERS = 2
+private const val LOADERS = 2
 
 /** A cover on disk is asked for again after this long: Steam does change them. */
 private const val COVER_AGE_MS = 7 * 24 * 3_600_000L
