@@ -100,6 +100,10 @@ data class Settings(
     val gamesPage: Boolean = false,
     /** Adds the game wheel, shared with friends through the PC companion. */
     val wheelPage: Boolean = false,
+    val clockPage: Boolean = true,
+    val pcPage: Boolean = true,
+    val quickPage: Boolean = true,
+    val glucosePage: Boolean = true,
     /** Blanks the display and mutes media while the physical mute mode is active. */
     val muteScreenControl: Boolean = false,
     /** Adds a page right of the clock with [homeEntities] from Home Assistant and the state of [kumaUrl]. */
@@ -304,6 +308,10 @@ class SettingsRepository(context: Context) {
             it[AUTO_UPDATE] = s.autoUpdate
             it[GAMES_PAGE] = s.gamesPage
             it[WHEEL_PAGE] = s.wheelPage
+            it[CLOCK_PAGE] = s.clockPage
+            it[PC_PAGE] = s.pcPage
+            it[QUICK_PAGE] = s.quickPage
+            it[GLUCOSE_PAGE] = s.glucosePage
             it[MUTE_SCREEN_CONTROL] = s.muteScreenControl
             it[HOME_PAGE] = s.homePage
             it[HOME_ENTITIES] = s.homeEntities.trim()
@@ -455,6 +463,10 @@ class SettingsRepository(context: Context) {
             autoUpdate = this[AUTO_UPDATE] ?: d.autoUpdate,
             gamesPage = this[GAMES_PAGE] ?: d.gamesPage,
             wheelPage = this[WHEEL_PAGE] ?: d.wheelPage,
+            clockPage = this[CLOCK_PAGE] ?: d.clockPage,
+            pcPage = this[PC_PAGE] ?: d.pcPage,
+            quickPage = this[QUICK_PAGE] ?: d.quickPage,
+            glucosePage = this[GLUCOSE_PAGE] ?: d.glucosePage,
             muteScreenControl = this[MUTE_SCREEN_CONTROL] ?: d.muteScreenControl,
             homePage = this[HOME_PAGE] ?: d.homePage,
             homeEntities = this[HOME_ENTITIES] ?: d.homeEntities,
@@ -542,6 +554,10 @@ class SettingsRepository(context: Context) {
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
         val GAMES_PAGE = booleanPreferencesKey("games_page")
         val WHEEL_PAGE = booleanPreferencesKey("wheel_page")
+        val CLOCK_PAGE = booleanPreferencesKey("clock_page")
+        val PC_PAGE = booleanPreferencesKey("pc_page")
+        val QUICK_PAGE = booleanPreferencesKey("quick_page")
+        val GLUCOSE_PAGE = booleanPreferencesKey("glucose_page")
         val MUTE_SCREEN_CONTROL = booleanPreferencesKey("mute_screen_control")
         val HOME_PAGE = booleanPreferencesKey("home_page")
         val HOME_ENTITIES = stringPreferencesKey("home_entities")

@@ -569,6 +569,18 @@ internal fun SettingsScreen(
                             }
                         }
                         SettingsPage.PANELS -> {
+                            Group("Pages", footer = "Quick Controls stays available if you hide every page.") {
+                                ToggleRow("Clock", d.clockPage) { d = d.copy(clockPage = it) }
+                                ToggleRow("PC", d.pcPage) { d = d.copy(pcPage = it) }
+                                ToggleRow("Quick Controls", d.quickPage) { d = d.copy(quickPage = it) }
+                                ToggleRow("Glucose", d.glucosePage) { d = d.copy(glucosePage = it) }
+                                ToggleRow("Games", d.gamesPage) { d = d.copy(gamesPage = it) }
+                                ToggleRow("Game Night Wheel", d.wheelPage) { d = d.copy(wheelPage = it) }
+                                ToggleRow("Home", d.homePage) { d = d.copy(homePage = it) }
+                            }
+                            Group("Clock appearance") {
+                                ChoiceRow("Clock font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
+                            }
                             Group("Navigation", footer = "0 stays on the current screen.") {
                                 ChoiceRow("Start on", d.defaultPanel, Panel.entries, ::panelLabel) { d = d.copy(defaultPanel = it) }
                                 IntRow("Return to start after", d.autoReturnMinutes, "min") { d = d.copy(autoReturnMinutes = it) }
