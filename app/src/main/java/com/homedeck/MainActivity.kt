@@ -280,8 +280,8 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
             }
         }
     }
-    val off = blanked || darkBlanked
     val muted by app.muteButton.collectAsState()
+    val off = blanked || darkBlanked || (settings.muteScreenControl && muted)
     val scale by remember(settings.ambientDim, settings.fullLux) {
         derivedStateOf { lux.value?.takeIf { settings.ambientDim }?.let { roomScale(it, settings.fullLux) } ?: 1f }
     }

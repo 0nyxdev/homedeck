@@ -100,6 +100,8 @@ data class Settings(
     val gamesPage: Boolean = false,
     /** Adds the game wheel, shared with friends through the PC companion. */
     val wheelPage: Boolean = false,
+    /** Blanks the display and mutes media while the physical mute mode is active. */
+    val muteScreenControl: Boolean = false,
     /** Adds a page right of the clock with [homeEntities] from Home Assistant and the state of [kumaUrl]. */
     val homePage: Boolean = false,
     /** Home Assistant entity ids, in the order shown; see [entityIds]. */
@@ -302,6 +304,7 @@ class SettingsRepository(context: Context) {
             it[AUTO_UPDATE] = s.autoUpdate
             it[GAMES_PAGE] = s.gamesPage
             it[WHEEL_PAGE] = s.wheelPage
+            it[MUTE_SCREEN_CONTROL] = s.muteScreenControl
             it[HOME_PAGE] = s.homePage
             it[HOME_ENTITIES] = s.homeEntities.trim()
             it[KUMA_URL] = s.kumaUrl.trim()
@@ -452,6 +455,7 @@ class SettingsRepository(context: Context) {
             autoUpdate = this[AUTO_UPDATE] ?: d.autoUpdate,
             gamesPage = this[GAMES_PAGE] ?: d.gamesPage,
             wheelPage = this[WHEEL_PAGE] ?: d.wheelPage,
+            muteScreenControl = this[MUTE_SCREEN_CONTROL] ?: d.muteScreenControl,
             homePage = this[HOME_PAGE] ?: d.homePage,
             homeEntities = this[HOME_ENTITIES] ?: d.homeEntities,
             kumaUrl = this[KUMA_URL] ?: d.kumaUrl,
@@ -538,6 +542,7 @@ class SettingsRepository(context: Context) {
         val AUTO_UPDATE = booleanPreferencesKey("auto_update")
         val GAMES_PAGE = booleanPreferencesKey("games_page")
         val WHEEL_PAGE = booleanPreferencesKey("wheel_page")
+        val MUTE_SCREEN_CONTROL = booleanPreferencesKey("mute_screen_control")
         val HOME_PAGE = booleanPreferencesKey("home_page")
         val HOME_ENTITIES = stringPreferencesKey("home_entities")
         val KUMA_URL = stringPreferencesKey("kuma_url")
