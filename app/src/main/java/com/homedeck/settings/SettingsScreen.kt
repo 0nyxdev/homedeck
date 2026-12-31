@@ -191,6 +191,8 @@ internal fun SettingsScreen(
     configuration: @Composable () -> Unit = {},
     /** PC companion pairing controls, shown under Connections. */
     pcSettings: @Composable () -> Unit = {},
+    /** Pairing with the phone app, shown under Connections. */
+    phoneSettings: @Composable () -> Unit = {},
     /** Plays a 10-second test of an alarm sound at the given volume percent. */
     onTestAlarm: ((AlarmType, Int, String) -> Unit)? = null,
     /** Reports a connection-test result message. The caller performs the fetch. */
@@ -652,6 +654,9 @@ internal fun SettingsScreen(
                                 ToggleRow("Game wheel page, for picking a game with friends", d.wheelPage) { d = d.copy(wheelPage = it) }
                                 ToggleRow("Mute button turns off screen and media audio", d.muteScreenControl) { d = d.copy(muteScreenControl = it) }
                                 Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { pcSettings() } }
+                            }
+                            Group("Phone app", footer = "Changes these settings and swipes between pages from a phone on the same network.") {
+                                Box(Modifier.padding(16.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { phoneSettings() } }
                             }
                         }
                         SettingsPage.TOOLS -> {

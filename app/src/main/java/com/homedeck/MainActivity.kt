@@ -508,7 +508,21 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         scope.launch { pagerState.animateScrollToPage(pages.indexOf(page)) }
     }
 
-    LaunchedEffect(pagerState) { snapshotFlow { currentPage() }.collect { lastPage = it.ordinal } }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { currentPage() }.collect {
+            lastPage = it.ordinal
+            app.pageShown.value = it
+        }
+    }
+
+    // Swiped on the phone. The latest wins, also in the middle of a move.
+    LaunchedEffect(Unit) {
+        app.pageMoves.collectLatest { page ->
+            settingsOpen = false
+            pongus = false
+            pages.indexOf(page).takeIf { it >= 0 }?.let { pagerState.animateScrollToPage(it) }
+        }
+    }
 
     // Alarm overlay, Home presses and rotation all land here; the clock is the resting page.
     LaunchedEffect(Unit) {

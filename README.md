@@ -4,14 +4,17 @@ A native Android home launcher for a rooted Amazon Echo Show 5 (2nd gen, codenam
 
 Unofficial. Not a medical device: it does not replace the Libre app or any alarm from a medical device.
 
-It has two parts:
+It has three parts:
 
 - **HomeDeck** (`app/`): the Android launcher on the Echo Show.
 - **HomeDeck Companion** (`companion/`): a small Windows tray app. It gives the Echo Show media controls and PC buttons, pairs with it automatically on the home network, and installs and updates HomeDeck on it.
+- **HomeDeck for phones** (`phone/`): changes the Echo Show's settings and swipes between its pages, from an Android phone (11 or newer) on the same network. It doesn't need the PC.
 
 ## Download
 
 Releases are on the [releases page](https://github.com/0nyxdev/homedeck/releases). On a Windows PC, run `HomeDeckCompanionSetup-<version>.exe`. The companion then installs HomeDeck on the Echo Show and keeps both up to date.
+
+The phone app is [HomeDeck-Phone.apk](https://github.com/0nyxdev/homedeck/releases/download/phone/HomeDeck-Phone.apk), always the newest; it doesn't update itself. Pair it on the Echo Show under Settings, Connections, Pair a phone.
 
 ## Documentation
 
@@ -41,7 +44,7 @@ Release builds come only from GitHub Actions ([ci.yml](.github/workflows/ci.yml)
 HomeDeck and the companion send nothing to the project or to any analytics service.
 
 - The Echo Show talks only to services you set up: LibreLinkUp (with the follower login you enter) and, if you add them, your Home Assistant and your Uptime Kuma status page.
-- The Echo Show and the companion talk to each other on your home network.
+- The Echo Show talks to the companion and the phone app on your home network. A paired phone sees your settings and, with glucose on, the latest reading.
 - "Let AI apps change settings" in the companion is off unless you turn it on. An AI app you then connect sees your settings, such as alarm levels, addresses and button names, and may send them to its provider. It never sees logins or glucose readings.
 - The companion asks GitHub for the latest release at start and every 6 hours. Nothing about you or your PC is sent. It then updates itself while its window is closed. The Echo Show asks GitHub just as often, and updates itself when no alarm is on and its screen hasn't been touched for 10 minutes; it restarts, which takes a few seconds. Each has its own Update automatically switch.
 

@@ -1,5 +1,6 @@
 package com.homedeck.media
 
+import com.homedeck.link.PinningTrustManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay

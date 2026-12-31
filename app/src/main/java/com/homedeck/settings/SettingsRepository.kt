@@ -158,7 +158,21 @@ class SettingsRepository(context: Context) {
             it.remove(HA_TOKEN)
             it.remove(PC_PAIRING)
             it.remove(PC_MACS)
+            it.remove(PHONES)
         }
+    }
+
+    /** Phones whose HomeDeck app may change settings here. */
+    internal val phones: Flow<List<PairedPhone>> = store.data
+        .map { it[PHONES].orEmpty().lines().filter(String::isNotEmpty).map { line -> PairedPhone(line.substringBefore(' '), line.substringAfter(' ')) } }
+        .distinctUntilChanged()
+
+    internal suspend fun addPhone(tokenHash: String, name: String) {
+        store.edit { it[PHONES] = it[PHONES].orEmpty() + "$tokenHash $name\n" }
+    }
+
+    internal suspend fun removePhone(tokenHash: String) {
+        store.edit { it[PHONES] = it[PHONES].orEmpty().lines().filterNot { l -> l.startsWith("$tokenHash ") }.joinToString("\n") }
     }
 
     /** What the settings file holds besides [storedSettings]. */
@@ -170,5 +184,9 @@ class SettingsRepository(context: Context) {
         val HA_TOKEN = stringPreferencesKey("ha_token_enc")
         val PC_PAIRING = stringPreferencesKey("pc_spotify_pairing")
         val PC_MACS = stringPreferencesKey("pc_macs")
+        val PHONES = stringPreferencesKey("phones")
     }
 }
+
+/** [tokenHash] is the SHA-256 of its token, which only the phone has. */
+internal data class PairedPhone(val tokenHash: String, val name: String)

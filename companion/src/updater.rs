@@ -71,7 +71,7 @@ pub fn parse_release(json: &serde_json::Value) -> Option<Release> {
         })
     };
     // The bare exe, not the installer, is what the companion swaps in.
-    Some(Release { version, apk: find("", ".apk"), exe: find("homedeck-companion-", ".exe") })
+    Some(Release { version, apk: find("homedeck-", ".apk"), exe: find("homedeck-companion-", ".exe") })
 }
 
 /// The points under "What's new" in a release's text; WHATSNEW.md is where they are written.

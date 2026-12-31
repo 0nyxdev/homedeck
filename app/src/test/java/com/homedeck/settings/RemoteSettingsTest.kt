@@ -83,7 +83,7 @@ class RemoteSettingsTest {
         for (f in numbers) {
             assertFalse(f.key, ok(f.key, f.min!! - 1) || ok(f.key, f.max!! + 1))
             // The two light levels also limit each other.
-            if (f.key != "darkLux" && f.key != "fullLux") assertTrue(f.key, ok(f.key, f.min) && ok(f.key, f.max!!))
+            if (f.key != "darkLux" && f.key != "fullLux") assertTrue(f.key, ok(f.key, f.min!!) && ok(f.key, f.max!!))
         }
         assertEquals(17, numbers.size)
     }

@@ -9,6 +9,7 @@ import com.homedeck.alarm.pairedDevices
 import com.homedeck.glucose.formatGlucose
 import com.homedeck.glucose.unitLabel
 import com.homedeck.home.HomeAssistantException
+import com.homedeck.link.ShowStatus
 import com.homedeck.media.HaEntities
 import com.homedeck.media.PcAudio
 import com.homedeck.media.PcClient
@@ -16,7 +17,6 @@ import com.homedeck.media.PcDiscovery
 import com.homedeck.media.PcDoor
 import com.homedeck.media.PcPairing
 import com.homedeck.media.SettingsReport
-import com.homedeck.media.ShowStatus
 import com.homedeck.media.isUnreachable
 import com.homedeck.media.localIpv4
 import com.homedeck.settings.Settings
@@ -137,8 +137,8 @@ private suspend fun HomeDeckApp.fetchHomeEntities(request: Long): HaEntities {
     )
 }
 
-/** What the Show is doing, for the companion's status card and tray icon. */
-private suspend fun HomeDeckApp.showStatus(): ShowStatus {
+/** What the Show is doing, for the companion's status card and tray icon, and the phone. */
+internal suspend fun HomeDeckApp.showStatus(): ShowStatus {
     val s = settingsRepo.settings.first()
     val now = System.currentTimeMillis()
     val g = glucose.state.value

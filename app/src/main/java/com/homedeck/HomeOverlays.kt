@@ -44,6 +44,8 @@ import com.homedeck.diagnostics.DiagnosticsScreen
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.media.PcSettings
+import com.homedeck.media.localIpv4
+import com.homedeck.remote.PhoneSettings
 import com.homedeck.settings.ConfigIOSection
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsScreen
@@ -128,6 +130,15 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                 onBack = onClose,
                 onOpenDiagnostics = { diagnosticsOpen = true },
                 pcSettings = { PcSettings(pcPairing, app.settingsRepo::setPcPairing) },
+                phoneSettings = {
+                    val phones by app.settingsRepo.phones.collectAsState(emptyList())
+                    PhoneSettings(app.phoneDoor, phones.associate { it.tokenHash to it.name }, { localIpv4(context) }) { hash ->
+                        app.scope.launch {
+                            app.settingsRepo.removePhone(hash)
+                            app.phoneDoor.forget(hash)
+                        }
+                    }
+                },
                 configuration = {
                     ConfigIOSection(
                         settings = settings,

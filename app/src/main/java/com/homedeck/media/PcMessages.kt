@@ -1,7 +1,8 @@
 package com.homedeck.media
 
 import com.homedeck.home.HomeEntity
-import com.homedeck.settings.RemoteField
+import com.homedeck.link.RemoteField
+import com.homedeck.link.ShowStatus
 import kotlinx.serialization.Serializable
 
 /** What the Show and the companion send each other; the other half is in companion/src. */
@@ -47,26 +48,6 @@ internal data class PcGame(val id: String, val name: String, val store: String =
 /** [ready] is false while the PC is still looking. */
 @Serializable
 internal data class PcGames(val ready: Boolean = false, val games: List<PcGame> = emptyList())
-
-/** What the Show is doing, for the companion's status card and tray icon. */
-@Serializable
-internal data class ShowStatus(
-    /** Latest reading as shown, e.g. "5.2"; blank when there is no recent one. */
-    val glucose: String = "",
-    val unit: String = "",
-    val trend: String = "",
-    /** urgent, low, high, ok, or stale. */
-    val level: String = "stale",
-    val muted: Boolean = false,
-    /** "Muted until 07:00" or "Muted"; blank when not muted. */
-    val mute: String = "",
-    val alarms: String = "",
-    /** Screen brightness 0-100, or -1 when unknown. */
-    val brightness: Int = -1,
-    val lux: Float? = null,
-    /** How signing in to Home Assistant stands, e.g. "Signed in". */
-    val ha: String = "",
-)
 
 /** Home Assistant's one-time code from its sign-in page, and the address that page was opened for. */
 @Serializable

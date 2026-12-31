@@ -9,7 +9,7 @@ Guidance for AI coding agents working in this repository.
 
 ## Rules
 
-- `app/` rules: target is only the Echo Show 5 2nd gen (`cronos`), minSdk 30. Do not add support for other devices.
+- `app/` rules: target is only the Echo Show 5 2nd gen (`cronos`), minSdk 30. Do not add support for other devices. The phone app is its own module, `phone/`, and shares only `link/` with it.
 - Kotlin, Compose, Room, DataStore, OkHttp, kotlinx.serialization. No new dependencies without a reason in the commit message.
 - No native code (NDK/JNI). Keep 32-bit ARM (`armeabi-v7a`) userspace compatibility in mind when adding any dependency.
 - Glucose and alarm logic is the highest-stakes code. Keep it pure Kotlin, independent of Compose and Android classes, and cover it with unit tests.
@@ -33,4 +33,4 @@ Merging to `main` publishes a release, and Shows and PCs install it by themselve
 
 ## Layout
 
-See `docs/ARCHITECTURE.md`. The Android app is `app/` (package `com.homedeck`), the Windows companion `companion/` (Rust, Slint).
+See `docs/ARCHITECTURE.md`. The Android app is `app/` (package `com.homedeck`), the Windows companion `companion/` (Rust, Slint), the phone app `phone/`.

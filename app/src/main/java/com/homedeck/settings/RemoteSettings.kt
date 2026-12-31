@@ -6,35 +6,19 @@ import com.homedeck.alarm.soundChoices
 import com.homedeck.alarm.soundLabel
 import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.formatGlucose
-import kotlinx.serialization.Serializable
+import com.homedeck.link.RemoteField
+import com.homedeck.link.RemoteOption
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 
-/**
- * The settings the PC companion can edit, described once here so the companion renders them
+/*
+ * The settings the PC companion and the phone app can edit, described once here so they render them
  * without knowing HomeDeck. Logins and tokens stay on the device: they are never sent or accepted.
  * Values travel as text; [applyRemoteEdits] parses them and runs the same validation as the settings screen.
  */
-@Serializable
-internal data class RemoteField(
-    val key: String,
-    val section: String,
-    val label: String,
-    /** bool, number, text, choice, days, or order: its options from left to right, blank for the order they come in. */
-    val type: String,
-    val value: String,
-    val unit: String = "",
-    val options: List<RemoteOption> = emptyList(),
-    /** What a number may be, so the companion can say so before sending it. */
-    val min: Int? = null,
-    val max: Int? = null,
-)
-
-@Serializable
-internal data class RemoteOption(val value: String, val label: String)
 
 private class Spec(
     val key: String,
