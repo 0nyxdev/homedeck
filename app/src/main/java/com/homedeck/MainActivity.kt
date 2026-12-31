@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -129,9 +130,9 @@ private const val PAGE_HOME = 6
 
 /** Page numbers in the order they are swiped through. */
 private fun pagesShown(s: Settings) = listOfNotNull(
-    PAGE_WHEEL.takeIf { s.wheelPage }, PAGE_GAMES.takeIf { s.gamesPage }, PAGE_PC, PAGE_CLOCK,
-    PAGE_GLUCOSE.takeIf { s.glucoseEnabled }, PAGE_HOME.takeIf { s.homePage }, PAGE_QUICK,
-)
+    PAGE_WHEEL.takeIf { s.wheelPage }, PAGE_GAMES.takeIf { s.gamesPage }, PAGE_PC.takeIf { s.pcPage }, PAGE_CLOCK.takeIf { s.clockPage },
+    PAGE_GLUCOSE.takeIf { s.glucoseEnabled && s.glucosePage }, PAGE_HOME.takeIf { s.homePage }, PAGE_QUICK.takeIf { s.quickPage },
+).ifEmpty { listOf(PAGE_QUICK) }
 
 /** Easter egg: seven quick taps on the clock, or the page dots last, first, last, first. */
 private const val CLOCK_TAP = -1
@@ -478,13 +479,15 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
-    val pages by rememberUpdatedState(remember(settings.wheelPage, settings.gamesPage, settings.glucoseEnabled, settings.homePage) { pagesShown(settings) })
+    val pages by rememberUpdatedState(pagesShown(settings))
+    val startPanel by rememberUpdatedState(settings.defaultPanel)
+    fun restingPage() = if (PAGE_CLOCK in pages) PAGE_CLOCK else pageOf(startPanel).takeIf { it in pages } ?: pages.first()
     val pagerState = rememberPagerState(
-        initialPage = pages.indexOf(listOf(lastPage, pageOf(settings.defaultPanel), PAGE_CLOCK).first { it in pages }),
+        initialPage = pages.indexOf(listOf(lastPage, pageOf(startPanel), restingPage()).first { it in pages }),
         pageCount = { pages.size },
     )
     /** The page number on screen; the pager itself counts positions. */
-    fun currentPage() = pages.getOrElse(pagerState.currentPage) { PAGE_CLOCK }
+    fun currentPage() = pages.getOrElse(pagerState.currentPage) { restingPage() }
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var pongus by remember { mutableStateOf(false) }
@@ -533,7 +536,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         MainActivity.homeEvents.collect {
             settingsOpen = false
             pongus = false
-            pagerState.animateScrollToPage(pages.indexOf(PAGE_CLOCK))
+            pagerState.animateScrollToPage(pages.indexOf(restingPage()))
         }
     }
 
@@ -541,9 +544,9 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     var wheelTurning by remember { mutableStateOf(false) }
     LaunchedEffect(settings.autoReturnMinutes) {
         snapshotFlow { Triple(touches.intValue, currentPage(), wheelTurning) }.collectLatest { (_, page, turning) ->
-            if (settings.autoReturnMinutes > 0 && page != PAGE_CLOCK && !(page == PAGE_WHEEL && turning)) {
+            if (settings.autoReturnMinutes > 0 && page != restingPage() && !(page == PAGE_WHEEL && turning)) {
                 delay(settings.autoReturnMinutes * MINUTE_MS)
-                pagerState.animateScrollToPage(pages.indexOf(PAGE_CLOCK))
+                pagerState.animateScrollToPage(pages.indexOf(restingPage()))
             }
         }
     }
@@ -553,7 +556,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         when {
             pongus -> pongus = false
             settingsOpen -> settingsOpen = false
-            currentPage() != PAGE_CLOCK -> goTo(PAGE_CLOCK)
+            currentPage() != restingPage() -> goTo(restingPage())
         }
     }
 
@@ -602,6 +605,13 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                     else -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
                 }
             }
+        }
+
+        if (PAGE_CLOCK !in pages && PAGE_QUICK !in pages && !settingsOpen) {
+            TextButton(
+                onClick = { settingsOpen = true },
+                modifier = Modifier.align(Alignment.TopEnd),
+            ) { Text("Settings") }
         }
 
         // Page indicators, tap to navigate.
