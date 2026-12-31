@@ -53,6 +53,8 @@ class LibreLinkUpMockFlowTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 assertTrue(device.wait(Until.hasObject(By.textStartsWith("Setup 1 of")), 15_000))
+                tap("Set up glucose")
+                expect("Glucose follower account")
                 next("Follower login")
                 fillLogin("invalid")
                 scrollTap("Save login")
@@ -117,8 +119,8 @@ class LibreLinkUpMockFlowTest {
                 val limited = mock.events.last { it.status == 429 }
                 mock.sample = LibreLinkUpMock.Sample(260, 4, Instant.now())
                 mock.mode = LibreLinkUpMock.GraphMode.READING
-                expect("High glucose", 30_000)
-                expect("Rising")
+                expect("High glucose", 50_000)
+                expect("Rising fast") // 52 to 260 in minutes, whatever the arrow says
                 assertEquals(null, AlarmController.status.value.display.monitoringIssue)
                 val nextGraph = mock.events.first { it.path.endsWith("/graph") && it.elapsed > limited.elapsed }
                 assertTrue("A retry must wait for the provider lockout", nextGraph.elapsed - limited.elapsed >= 7_900)

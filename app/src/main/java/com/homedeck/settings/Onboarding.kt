@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,7 +111,8 @@ fun OnboardingScreen(
     ) {
         // Step content scrolls; the Back/Next bar below stays pinned so it is never below the fold.
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            // Each step starts at its top: the warnings are there.
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(key(step) { rememberScrollState() }),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
