@@ -8,6 +8,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.homedeck.update.UpdateState
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.device.nextDark
@@ -420,19 +423,21 @@ private fun Onboarding(app: HomeDeckApp, settings: Settings) {
     )
 }
 
-/** On the clock while an update is waiting; gone otherwise. */
+/** A small arrow on the clock while an update is waiting, which opens what is new in it. Words only while it installs, or if it can't. */
 @Composable
-private fun UpdateButton(app: HomeDeckApp, modifier: Modifier) {
+internal fun UpdateButton(update: UpdateState, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val update by app.updater.state.collectAsState()
-    if (update.version == null) return
-    Text(
-        update.message ?: "Restart to update",
-        modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(24.dp)).background(p.text.copy(alpha = .12f))
-            .clickable(enabled = !update.busy, role = Role.Button, onClickLabel = "Update HomeDeck") { app.updater.prompt.value = true }
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-    )
+    val version = update.version ?: return
+    Row(
+        modifier.clip(RoundedCornerShape(24.dp)).clickable(enabled = !update.busy, role = Role.Button, onClickLabel = "See what's new", onClick = onClick)
+            .semantics { contentDescription = "Update to $version" }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        update.message?.let {
+            Text(it, Modifier.widthIn(max = 360.dp), color = p.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(painterResource(R.drawable.ic_update), null, Modifier.size(24.dp), tint = p.muted)
+    }
 }
 
 @Composable
@@ -584,7 +589,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    UpdateButton(app, Modifier.align(Alignment.TopEnd).padding(16.dp))
+                    UpdateButton(app.updater.state.collectAsState().value, Modifier.align(Alignment.TopEnd).padding(8.dp)) { app.updater.prompt.value = true }
                     }
                     Page.GLUCOSE -> GlucosePanel(
                         repo = app.glucose,

@@ -97,12 +97,14 @@ class GamesPageTest {
     fun coversLoadFromTheScreenOutwardsAndNotTheWholeLibrary() {
         show(state())
         settle(100)
-        val order = fetched.map { it.removePrefix("steam-").toInt() }
-        assertEquals("those on screen first", (0 until 12).toSet() - 1, order.take(11).toSet())
+        // Copied, as more may still arrive. Two load at a time, so one from the next row can slip in between.
+        val order = synchronized(fetched) { fetched.toList() }.map { it.removePrefix("steam-").toInt() }
+        assertTrue("those on screen first: $order", order.take(11 + 1).containsAll((0 until 12).toSet() - 1))
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         assertTrue("then a few screens ahead, not ${fetched.size}", fetched.size < 150)
-        assertEquals("each once", fetched.size, fetched.toSet().size)
+        val all = synchronized(fetched) { fetched.toList() }
+        assertEquals("each once", all.size, all.toSet().size)
     }
 
     @Test
