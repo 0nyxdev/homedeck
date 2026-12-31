@@ -90,6 +90,16 @@ All requests need `Authorization: Bearer <token>`, except the pairing routes mar
 | POST | `/v1/wheel/games/{id}` | Adds an installed Steam game: 204, 404 unknown, 409 `{error}` already listed or full |
 | GET | `/v1/audio` | What the PC is playing, as endless 48 kHz stereo 16-bit little-endian PCM; 404 while turned off |
 
+## AI apps (MCP)
+
+With "Let AI apps change settings" on (App settings, off by default), AI apps on this PC can change the settings of the Echo Show and the companion over the Model Context Protocol. An app runs `homedeck-companion.exe --mcp`; for Claude Code:
+
+```
+claude mcp add --scope user homedeck -- "%LOCALAPPDATA%\Programs\HomeDeck Companion\homedeck-companion.exe" --mcp
+```
+
+Tools: `get_settings`, `change_settings`, `set_background_picture`, `get_buttons`, `set_buttons`, `get_wheel`, `change_wheel` (`src/mcp.rs`). The messages go to the running companion through a named pipe only the same Windows user can write to; nothing listens on the network. Logins, the patient ID and glucose readings are never given out. Changes on the Glucose and Alarms pages are refused until the app says the user confirmed them. Buttons that run commands can't be made this way.
+
 ## Releases
 
 Every push to `main` that touches the app or the companion runs `.github/workflows/ci.yml`: it tests and builds both side by side, then, once every check passes, publishes `vYYYY.M.N` (N counts releases that month) with `homedeck-<version>.apk`, `homedeck-companion-<version>.exe` and `HomeDeckCompanionSetup-<version>.exe` (built from `installer/HomeDeckCompanion.iss` with Inno Setup).

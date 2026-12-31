@@ -121,6 +121,9 @@ export component AppWindow inherits Window {
     in-out property <bool> auto-update-check: true;
     in-out property <bool> show-music-card: true;
     in-out property <bool> tray-glucose: true;
+    in-out property <bool> mcp;
+    callback copy-mcp(bool);
+    callback reload-buttons();
     in-out property <bool> play-on-show: false;
     in property <bool> speaker-added;
     in property <bool> speaker-busy;
@@ -1330,6 +1333,27 @@ export component AppWindow inherits Window {
                                 title: "Virtual Display Driver isn't available";
                                 description: "An extra screen needs this free driver. It also can't be found during Remote Desktop.";
                                 PillButton { label: "Get it"; clicked => { root.get-screen-driver(); } }
+                            }
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    GroupTitle { title: "AI apps"; }
+                    Card {
+                        VerticalLayout {
+                            SettingRow {
+                                title: "Let AI apps change settings";
+                                description: "Apps on this PC such as Claude can read and change the settings here and on the Echo Show, alarms included. They can't see logins or glucose readings.";
+                                Switch {
+                                    checked <=> root.mcp;
+                                    toggled => { root.pref-toggled("Mcp", self.checked); }
+                                }
+                            }
+                            if root.mcp: SettingRow {
+                                divider: true;
+                                title: "Connect an app";
+                                description: "A command for Claude Code, or the setup text other apps take.";
+                                PillButton { label: "Copy command"; clicked => { root.copy-mcp(true); } }
+                                PillButton { label: "Copy setup"; clicked => { root.copy-mcp(false); } }
                             }
                         }
                     }

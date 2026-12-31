@@ -557,8 +557,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         // Keyed, so turning the games or glucose page on or off leaves the page on screen where it is.
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it].tag }) { position ->
             val page = pages[position]
-            // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(page.tag)) { PageBackground(settings, page.name, picture, { !covered && !settingsShown && currentPage() == page }) { Box(shifted) {
+            Box(modifier = PageLayer.testTag(page.tag)) { PageBackground(settings, page.name, picture, { !covered && !settingsShown && currentPage() == page }) { Box(shifted) {
                 when (page) {
                     Page.WHEEL -> WheelPage(
                         pcPairing,
@@ -624,3 +623,9 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         UpdatePrompts(app, touches)
     }
 }
+
+/**
+ * What every page is drawn in. Its own layer: a swipe just moves each page's recorded drawing instead of redrawing it.
+ * Clipped: the pages lie side by side, and what one draws past its edge would show on the next.
+ */
+internal val PageLayer = Modifier.fillMaxSize().graphicsLayer(clip = true)

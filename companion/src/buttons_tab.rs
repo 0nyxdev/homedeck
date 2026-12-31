@@ -117,6 +117,8 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     };
     refresh();
     let refresh = Rc::new(refresh);
+    let r = refresh.clone();
+    ui.on_reload_buttons(move || r());
 
     // Applies a change to the list, saves it and redraws.
     let change = {

@@ -655,7 +655,7 @@ internal fun SettingsScreen(
                             }
                         }
                         SettingsPage.TOOLS -> {
-                            Group("Updates", footer = "By itself, it checks every 6 hours and updates when no alarm is on and the screen hasn't been touched for 10 minutes. HomeDeck restarts, which takes a few seconds.") {
+                            Group("Updates", footer = "By itself, it checks every 6 hours and updates when no alarm is on, glucose isn't close to one and the screen hasn't been touched for 10 minutes. HomeDeck restarts, which takes a few seconds.") {
                                 InfoRow("HomeDeck", version)
                                 ToggleRow("Update automatically", d.autoUpdate) { d = d.copy(autoUpdate = it) }
                                 ActionRow(

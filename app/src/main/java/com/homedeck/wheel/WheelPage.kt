@@ -182,6 +182,8 @@ internal class Units(val unit: Dp, private val density: androidx.compose.ui.unit
 private const val HUB_X = 236f
 private const val HUB_Y = 240f
 private const val RADIUS = 318f
+/** Degrees the edge has to be pulled down, the way it spins, for letting go to spin it. */
+private const val PULL = 12f
 private const val TIP_X = HUB_X + RADIUS * (1 - RIM) + 6
 
 /** Pick a game with friends: someone at random spins, and everyone votes on where it lands. */
@@ -401,17 +403,18 @@ private fun Turntable(state: WheelState, clock: LongState, view: () -> WheelView
     Canvas(
         Modifier.fillMaxSize()
             .then(if (!mine) Modifier else Modifier.pointerInput(Unit) {
-                // Take the wheel by hand: it follows the finger, and a flick lets it go.
+                // Take the wheel by hand: it follows the finger, and a pull down or a flick lets it go.
                 val u = size.height / 480f
                 val hub = Offset(HUB_X * u, HUB_Y * u)
                 var speed = VelocityTracker()
                 var turned = 0f
+                var pulled = 0f
                 fun angle(p: Offset) = atan2(p.y - hub.y, p.x - hub.x) * 180 / PI.toFloat()
                 detectDragGestures(
-                    onDragStart = { speed = VelocityTracker(); turned = 0f },
+                    onDragStart = { speed = VelocityTracker(); turned = 0f; pulled = 0f },
                     onDragEnd = {
                         val v = speed.calculateVelocity()
-                        if (hypot(v.x, v.y) > 500 * u || turned > 50) spin()
+                        if (hypot(v.x, v.y) > 500 * u || turned > 50 || pulled > PULL) spin()
                     },
                 ) { change, _ ->
                     if ((change.position - hub).getDistance() < RADIUS * u * 1.15f) {
@@ -420,6 +423,7 @@ private fun Turntable(state: WheelState, clock: LongState, view: () -> WheelView
                         var by = angle(change.position) - angle(change.previousPosition)
                         if (by > 180) by -= 360 else if (by < -180) by += 360
                         turned += kotlin.math.abs(by)
+                        pulled += by
                         state.nudge(by)
                     }
                 }
@@ -717,7 +721,7 @@ private fun Drawing(state: WheelState, view: WheelView, clock: LongState, settle
         AnimatedVisibility(settled, Modifier.align(Alignment.TopStart).padding(top = 246.u), fadeIn(tween(300, 160)) + slideInVertically(tween(340, 160)) { it / 2 }, fadeOut(tween(120))) {
             Column(verticalArrangement = Arrangement.spacedBy(12.u)) {
                 Text(
-                    if (mine) "You're up. Flick the wheel, or hit SPIN." else "is about to spin…",
+                    if (mine) "You're up. Pull the wheel down, or hit SPIN." else "is about to spin…",
                     color = if (mine) Cream else Quiet, fontSize = 22.t, lineHeight = 28.t,
                 )
                 AnimatedVisibility(!mine && round.canSpin, enter = fadeIn(tween(300)) + slideInVertically(tween(340)) { it / 2 }, exit = fadeOut(tween(120))) {
@@ -934,10 +938,10 @@ private fun Ballot(state: WheelState, liveView: WheelView, liveRound: WheelRound
     }
     // Time left to vote.
     val bar by animateFloatAsState(if (liveScene == Scene.VOTE) 1f else 0f, tween(260), label = "bar")
-    if (bar > 0f) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = bar }) {
+    if (bar > 0f) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = bar; translationX = (1 - aside.value) * size.width }) {
         val u = size.height / 480
         val left = (1 - (clock.longValue - state.since - VOTE_MS).toFloat() / (round.voteMs - VOTE_MS)).coerceIn(0f, 1f)
-        val full = 376 * u
+        val full = size.width - (540 + 32 + 32) * u // as wide as the buttons over it
         drawRoundRect(Color.White, Offset(size.width - full - 32 * u, 462 * u), Size(full, 6 * u), CornerRadius(3 * u), alpha = .1f)
         drawRoundRect(Cream, Offset(size.width - full - 32 * u, 462 * u), Size(full * left, 6 * u), CornerRadius(3 * u))
     }
