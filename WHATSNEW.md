@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- The phone app shows the Echo Show's real screen, and swiping it moves the Echo Show along with your finger. It has a new look, and can turn the screen off.
 - Pairing a phone shows a QR code that downloads the phone app. The app is also in every release now.
 - The phone app has sliders for brightness and alarm volume, with the brightness on its first screen.
 - HomeDeck for your phone: change every setting, swipe between the pages, dismiss or pause alarms, and set a photo as the background. The phone itself never sounds an alarm. Pair it on the Echo Show under Settings, Connections.

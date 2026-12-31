@@ -266,9 +266,15 @@ open class HomeDeckApp : Application() {
     /** The Show has woken up. */
     val screenOn = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+    /** Turned off from a phone, like the quick controls do. */
+    val screenOff = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     /** The page on screen, and the ones a paired phone moves to. */
+    /** The page standing still and in full view, and the window it is in; null while there is none. */
+    internal val pageStill = MutableStateFlow<com.homedeck.settings.Page?>(null)
+    @Volatile internal var window: android.view.Window? = null
     internal val pageShown = MutableStateFlow<com.homedeck.settings.Page?>(null)
-    internal val pageMoves = MutableSharedFlow<com.homedeck.settings.Page>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    internal val pageMoves = MutableSharedFlow<PageMove>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     internal val phoneDoor by lazy { phoneDoor() }
 
     /**

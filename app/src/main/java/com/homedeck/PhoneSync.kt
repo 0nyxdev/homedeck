@@ -1,6 +1,11 @@
 package com.homedeck
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.core.graphics.createBitmap
 import com.homedeck.admin.RemoteSupport
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
@@ -15,13 +20,17 @@ import com.homedeck.link.RemoteOption
 import com.homedeck.link.SCREEN_HEIGHT
 import com.homedeck.link.SCREEN_WIDTH
 import com.homedeck.link.ShowAlarm
+import com.homedeck.link.ShowPicture
+import com.homedeck.link.sha256
 import com.homedeck.remote.PhoneBook
 import com.homedeck.remote.PhoneDoor
 import com.homedeck.settings.ClockBackdrop
+import com.homedeck.settings.Page
 import com.homedeck.settings.label
 import com.homedeck.settings.pagesShown
 import com.homedeck.settings.remoteFields
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -30,7 +39,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.util.Base64
+import kotlin.coroutines.resume
 
 internal fun HomeDeckApp.phoneDoor() = PhoneDoor(
     PhoneDoor::keystoreIdentity,
@@ -61,20 +74,48 @@ private suspend fun HomeDeckApp.answerPhone(ask: PhoneAsk): PhoneReply {
     val pages = pagesShown(settings, pcScreen.value)
     val target = pages.firstOrNull { it.name == ask.page }
     if (target != null) {
-        screenOn.tryEmit(Unit)
-        pageMoves.tryEmit(target)
+        if (ask.offset == null) screenOn.tryEmit(Unit)
+        pageMoves.tryEmit(PageMove(target, ask.offset?.takeIf { it.isFinite() }?.coerceIn(-.5f, .5f)))
     }
+    val page = (target ?: pageShown.value)?.name.orEmpty()
+    val alarm = showAlarm(AlarmController.status.value, System.currentTimeMillis())
+    val picture = ask.look?.let { screenPicture(it) }
+    if (ask.brief) return PhoneReply(error = error, brief = true, page = page, alarm = alarm, picture = picture)
     val paused = settingsRepo.alarmsPausedUntil.first()
     return PhoneReply(
         error = error,
         fields = remoteFields(settings, pairedDevices(this), RemoteSupport.available(this), alarmSoundFiles(this), pcScreen.value),
         status = showStatus(),
         pages = pages.map { RemoteOption(it.name, it.label) },
-        page = (target ?: pageShown.value)?.name.orEmpty(),
-        alarm = showAlarm(AlarmController.status.value, System.currentTimeMillis()),
+        page = page,
+        alarm = alarm,
+        picture = picture,
         pausedUntil = if (paused > System.currentTimeMillis()) mutedUntilText(paused).orEmpty() else "",
         brightnessKey = if (night.value) "nightBrightness" else "dayBrightnessPercent",
     )
+}
+
+/** A swipe on the phone: to [page], or with an [offset] from it while the finger is down. */
+internal data class PageMove(val page: Page, val offset: Float?)
+
+/** What is on the screen, unless it is what the phone [has]. Not the PC's screen: that is more than this Show's own. */
+private suspend fun HomeDeckApp.screenPicture(has: String): ShowPicture? {
+    val page = pageStill.value?.takeIf { it != Page.SCREEN } ?: return null
+    val window = window ?: return null
+    val bitmap = createBitmap(SCREEN_WIDTH, SCREEN_HEIGHT)
+    val copied = suspendCancellableCoroutine { done ->
+        try {
+            PixelCopy.request(window, bitmap, { done.resume(it == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            done.resume(false) // nothing drawn yet, or not any more
+        }
+    }
+    if (!copied || pageStill.value != page) return null
+    return withContext(Dispatchers.Default) {
+        val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        val hash = sha256(jpeg)
+        if (hash == has) null else ShowPicture(page.name, hash, Base64.getEncoder().encodeToString(jpeg))
+    }
 }
 
 /** Null when all of it was done, or else why not. */
@@ -86,6 +127,7 @@ private suspend fun HomeDeckApp.obey(ask: PhoneAsk): String? {
     }
     if (ask.edits.isNotEmpty()) settingsRepo.applyEdits(ask.edits).onFailure { return it.message ?: "The change wasn't saved." }
     ask.pauseMinutes?.let { settingsRepo.pauseAlarmsUntil(if (it <= 0) 0L else System.currentTimeMillis() + it.coerceAtMost(MAX_PAUSE_MINUTES) * 60_000L) }
+    ask.screen?.let { (if (it) screenOn else screenOff).tryEmit(Unit) }
     ask.mute?.let { if (it != muteButton.value) setMute(it) }
     ask.testAlarm?.let { name ->
         if (AlarmController.status.value.run { sounding != null && !test }) return "An alarm is sounding now."

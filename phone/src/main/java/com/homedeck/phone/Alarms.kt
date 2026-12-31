@@ -81,8 +81,6 @@ internal fun AlarmControls(reply: PhoneReply, onEdit: (RemoteField, String) -> U
                 }
             }
         }
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-        Line("Mute", reply.status.mute.ifEmpty { "Same as the button on top. Urgent low still sounds." }, reply.status.muted) { onAsk(PhoneAsk(mute = it)) }
     }
 }
 

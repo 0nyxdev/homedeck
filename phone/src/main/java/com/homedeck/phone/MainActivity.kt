@@ -2,39 +2,39 @@ package com.homedeck.phone
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.SystemBarStyle
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -58,31 +58,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.homedeck.link.PhoneAsk
 import com.homedeck.link.PhoneReply
 import com.homedeck.link.RemoteField
-import com.homedeck.link.RemoteOption
 import kotlinx.coroutines.launch
 
 private val Colors = darkColorScheme(
@@ -161,7 +157,7 @@ private fun App(model: EchoModel) {
             val reply = model.reply
             // Over every page, not scrolling away, and only while it is known to be true.
             if (!pairing && model.offline == null) reply?.alarm?.let { AlarmNow(it, echo.name, model::ask) }
-            Column(Modifier.verticalScroll(remember(open) { ScrollState(0) }).padding(16.dp), Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.verticalScroll(remember(open) { ScrollState(0) }).padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 24.dp), Arrangement.spacedBy(16.dp)) {
                 if (pairing) {
                     Pairing(model.busy) { address, code, name -> model.pair(address, code, name) { adding = false } }
                     return@Column
@@ -174,7 +170,7 @@ private fun App(model: EchoModel) {
                 }
                 val change = rememberChange(reply.fields, model::edit)
                 if (page != null) SettingsGroups(placed(page, reply.fields), change, { model.ask(PhoneAsk(testAlarm = it)) }) { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                else Home(reply, change, model::ask) { open = it }
+                else Home(reply, model.pictures, change, model::ask, model::move) { open = it }
             }
         }
     }
@@ -204,71 +200,76 @@ private fun Pairing(busy: Boolean, onPair: (String, String, String) -> Unit) {
 }
 
 @Composable
-private fun Home(reply: PhoneReply, change: (RemoteField, String) -> Unit, onAsk: (PhoneAsk) -> Unit, onOpen: (String) -> Unit) {
-    if (reply.pages.isNotEmpty()) Screens(reply.pages, reply.page) { onAsk(PhoneAsk(page = it)) }
+private fun Home(reply: PhoneReply, pictures: Map<String, ImageBitmap>, change: (RemoteField, String) -> Unit, onAsk: (PhoneAsk) -> Unit, onMove: (String, Float?) -> Unit, onOpen: (String) -> Unit) {
     val s = reply.status
-    val facts = listOfNotNull(
-        "${s.glucose} ${s.unit} ${s.trend}".takeIf { glucoseOn(reply.fields) && s.glucose.isNotEmpty() },
-        s.mute.takeIf { !glucoseOn(reply.fields) && it.isNotEmpty() },
-        "Screen at ${s.brightness}% now".takeIf { s.brightness >= 0 },
-    )
-    if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    reply.fields.firstOrNull { it.key == reply.brightnessKey && slides(it) }?.let { f -> Card { SliderSetting(f, { change(f, it) }) } }
+    fun field(key: String) = reply.fields.firstOrNull { it.key == key }
+    if (reply.pages.isNotEmpty()) Mirror(reply.pages, reply.page, pictures, onMove)
+    // The reading is on the glucose page and maybe the clock; here it is for when neither is showing.
+    if (glucoseOn(reply.fields) && s.glucose.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.Bottom) {
+        Text("${s.glucose} ${s.trend}", Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text(" ${s.unit}", Modifier.alignByBaseline(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    field(reply.brightnessKey)?.takeIf(::slides)?.let { f -> Card { SliderSetting(f, { change(f, it) }) } }
+    val theme = field("themeMode")
+    val mutes = glucoseOn(reply.fields) || field("muteScreenControl")?.value == "true"
+    val dark = s.brightness == 0
+    Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) {
+        theme?.let { t ->
+            val on = t.value == "NIGHT"
+            Tile("Night look", if (on) "Until you turn it off" else shownValue(t), Glyph.Moon, on, Modifier.weight(1f)) { change(t, if (on) "AUTO" else "NIGHT") }
+        }
+        Tile("Screen off", if (dark) "Tap to turn it on" else "On now", Glyph.Power, dark, Modifier.weight(1f)) { onAsk(PhoneAsk(screen = dark)) }
+        if (mutes) Tile("Mute", s.mute.ifEmpty { "Off" }, Glyph.Muted, s.muted, Modifier.weight(1f)) { onAsk(PhoneAsk(mute = !s.muted)) }
+    }
     AlarmControls(reply, change, onAsk)
+    GroupTitle("Settings")
     Card {
         SETTINGS_PAGES.filter { placed(it, reply.fields).isNotEmpty() }.forEachIndexed { i, page ->
-            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            Column(Modifier.fillMaxWidth().clickable { onOpen(page.name) }.padding(16.dp)) {
-                Text(page.name, style = MaterialTheme.typography.titleMedium)
-                Text(page.about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp))
+            Row(Modifier.fillMaxWidth().clickable { onOpen(page.name) }.padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .14f)), Alignment.Center) {
+                    Icon(iconOf(page.name), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(page.name, style = MaterialTheme.typography.titleMedium)
+                    Text(page.about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/** A small Echo Show: swiping it swipes the real one, and it follows when someone swipes that. */
+private fun iconOf(page: String) = when (page) {
+    "Screen" -> Glyph.Screen
+    "Quiet hours" -> Glyph.Moon
+    "Clock" -> Glyph.Clock
+    "Pages" -> Glyph.Pages
+    "Glucose" -> Glyph.Drop
+    "Alarms" -> Icons.Filled.Notifications
+    else -> Glyph.Link
+}
+
+/** A switch as big as its words. */
 @Composable
-private fun Screens(pages: List<RemoteOption>, page: String, onPage: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val now by rememberUpdatedState(pages)
-    val pager = rememberPagerState(pages.indexOfFirst { it.value == page }.coerceAtLeast(0)) { now.size }
-    // Only a finger here moves the Show; following it must not send it anywhere.
-    var swiped by remember { mutableStateOf(false) }
-    LaunchedEffect(pager) { pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) swiped = true } }
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { i ->
-            if (swiped) now.getOrNull(i)?.let { onPage(it.value) }
-            swiped = false
+private fun Tile(name: String, detail: String, icon: ImageVector, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val text = if (on) colors.onPrimary else colors.onSurface
+    Column(
+        modifier.fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(if (on) colors.primary else colors.surfaceContainer).toggleable(on, role = Role.Switch) { onClick() }.padding(16.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, tint = if (on) text else colors.primary)
+        Column {
+            Text(name, color = text, style = MaterialTheme.typography.titleMedium)
+            Text(detail, color = text.copy(alpha = .7f), style = MaterialTheme.typography.bodyMedium)
         }
-    }
-    LaunchedEffect(page, pages) {
-        val at = pages.indexOfFirst { it.value == page }
-        if (at >= 0 && at != pager.targetPage && !pager.isScrollInProgress) pager.animateScrollToPage(at)
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val frame = RoundedCornerShape(20.dp)
-        HorizontalPager(
-            pager,
-            Modifier.fillMaxWidth().aspectRatio(2f).clip(frame).background(MaterialTheme.colorScheme.surfaceContainer).border(6.dp, Color(0xFF2A3235), frame),
-            key = { now.getOrNull(it)?.value ?: it },
-        ) { i ->
-            Box(Modifier.fillMaxSize(), Alignment.Center) { Text(now.getOrNull(i)?.label.orEmpty(), fontSize = 30.sp, fontWeight = FontWeight.SemiBold) }
-        }
-        Row {
-            pages.forEachIndexed { i, p ->
-                Box(
-                    Modifier.clickable { scope.launch { pager.animateScrollToPage(i) }; onPage(p.value) }.semantics { contentDescription = "Show ${p.label}" }.size(40.dp, 48.dp),
-                    Alignment.Center,
-                ) { Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.run { if (pager.currentPage == i) primary else onSurfaceVariant.copy(alpha = .5f) })) }
-            }
-        }
-        Text("Swipe to move the Echo Show", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun Card(content: @Composable () -> Unit) =
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) { content() }
 
 @Composable
 internal fun GroupTitle(text: String) =
