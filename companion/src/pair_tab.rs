@@ -2,7 +2,7 @@
 //! Allow prompt when a Show asks to pair.
 
 use crate::dial::Welcome;
-use crate::{on_ui, pairing, server, tray::bring_forward, updater, AppWindow};
+use crate::{adb, on_ui, pairing, server, tray::bring_forward, AppWindow};
 use pairing::Pairing;
 use slint::ComponentHandle;
 use std::time::Duration;
@@ -59,7 +59,7 @@ pub fn pairing_controls(ui: &AppWindow, shared: &server::Shared, ip: std::net::I
                     ui.set_pair_status("Found it. Select Allow when this PC asks.".into());
                 });
             }
-            let result = updater::pair_show(show, &code);
+            let result = adb::pair_show(show, &code);
             on_ui(&weak, move |ui| {
                 ui.set_pairing(false);
                 ui.set_pair_state(if result.is_ok() { 2 } else { 3 });

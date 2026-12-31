@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.wheel
 
 import android.media.AudioAttributes
 import android.media.AudioFormat

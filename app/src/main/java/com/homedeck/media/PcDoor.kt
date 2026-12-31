@@ -3,6 +3,7 @@ package com.homedeck.media
 import com.homedeck.diagnostics.DiagLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -80,16 +81,21 @@ internal class PcDoor(private val now: () -> Long = { System.nanoTime() / 1_000_
                     Listener().use { server ->
                         server.reuseAddress = true
                         server.bind(InetSocketAddress(port))
-                        coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { server.close() }
-                        listening(server.localPort)
-                        while (isActive) {
-                            val link = Link()
-                            server.acceptInto(link)
-                            if (!open.tryAcquire()) {
-                                link.closeQuietly()
-                                continue
+                        // Accepting blocks and doesn't notice being cancelled; closing the socket ends it.
+                        val closer = launch { try { awaitCancellation() } finally { server.close() } }
+                        try {
+                            listening(server.localPort)
+                            while (isActive) {
+                                val link = Link()
+                                server.acceptInto(link)
+                                if (!open.tryAcquire()) {
+                                    link.closeQuietly()
+                                    continue
+                                }
+                                launch(greeters) { greet(link) }.invokeOnCompletion { open.release() }
                             }
-                            launch(greeters) { greet(link) }.invokeOnCompletion { open.release() }
+                        } finally {
+                            closer.cancel()
                         }
                     }
                 } catch (e: IOException) {

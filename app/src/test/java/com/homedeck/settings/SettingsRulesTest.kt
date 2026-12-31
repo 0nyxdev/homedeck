@@ -1,5 +1,7 @@
 package com.homedeck.settings
 
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.formatGlucose
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -32,8 +34,8 @@ class SettingsRulesTest {
         assertEquals(70, displayToMgdl("3.9", GlucoseUnit.MMOL))
         assertEquals(70, displayToMgdl("3,9", GlucoseUnit.MMOL))
         assertEquals(70, displayToMgdl("70", GlucoseUnit.MG_DL))
-        assertEquals("3.9", mgdlToDisplay(70, GlucoseUnit.MMOL))
-        assertEquals("70", mgdlToDisplay(70, GlucoseUnit.MG_DL))
+        assertEquals("3.9", formatGlucose(70.toDouble(), GlucoseUnit.MMOL))
+        assertEquals("70", formatGlucose(70.toDouble(), GlucoseUnit.MG_DL))
     }
 
     @Test fun badNumericInputIsRejected() {

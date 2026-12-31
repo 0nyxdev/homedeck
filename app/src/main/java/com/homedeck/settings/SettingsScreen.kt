@@ -79,7 +79,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -89,6 +88,8 @@ import com.homedeck.alarm.pairedDevices
 import com.homedeck.alarm.soundChoices
 import com.homedeck.alarm.soundLabel
 import com.homedeck.alarm.AlarmType
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.formatGlucose
 import com.homedeck.update.UpdateState
 import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.addAlarmSound
@@ -207,9 +208,9 @@ internal fun SettingsScreen(
     val context = LocalContext.current
     // One draft of every plain value. The typed thresholds and colour keep their own text, so "3." survives typing.
     var d by remember(settings) { mutableStateOf(settings) }
-    var urgentLow by remember(settings) { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
-    var low by remember(settings) { mutableStateOf(mgdlToDisplay(settings.lowMgDl, settings.units)) }
-    var high by remember(settings) { mutableStateOf(mgdlToDisplay(settings.highMgDl, settings.units)) }
+    var urgentLow by remember(settings) { mutableStateOf(formatGlucose(settings.urgentLowMgDl.toDouble(), settings.units)) }
+    var low by remember(settings) { mutableStateOf(formatGlucose(settings.lowMgDl.toDouble(), settings.units)) }
+    var high by remember(settings) { mutableStateOf(formatGlucose(settings.highMgDl.toDouble(), settings.units)) }
     var clockColorHex by remember(settings) { mutableStateOf(settings.clockColorRgb?.let { "%06X".format(it) } ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
     var connResult by remember { mutableStateOf<String?>(null) }
@@ -424,7 +425,7 @@ internal fun SettingsScreen(
                                 }) { newUnits ->
                                     // Keep what the user has typed, converted to the new unit.
                                     fun convert(text: String, stored: Int): String =
-                                        typedThreshold(text, stored, d.units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+                                        typedThreshold(text, stored, d.units)?.let { formatGlucose(it.toDouble(), newUnits) } ?: text
                                     urgentLow = convert(urgentLow, settings.urgentLowMgDl)
                                     low = convert(low, settings.lowMgDl)
                                     high = convert(high, settings.highMgDl)

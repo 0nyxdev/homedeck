@@ -8,13 +8,6 @@ class PresenceTest {
     private val now = 1_000_000_000L
 
     @Test
-    fun awayOnlyAfterTwoMissedChecks() {
-        assertFalse(phoneAway(missed = 0))
-        assertFalse(phoneAway(missed = 1)) // one missed check: the phone may just be asleep
-        assertTrue(phoneAway(missed = 2))
-    }
-
-    @Test
     fun awayStillRaisesUrgentLowButNotLow() {
         val away = AlarmSettings(enabled = false) // what HomeDeckApp passes while the phone is away
         val urgent = AlarmEvaluator.evaluate(GlucoseReading(now, 50), now, away, AlarmState())

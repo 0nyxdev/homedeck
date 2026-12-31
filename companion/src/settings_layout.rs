@@ -50,12 +50,12 @@ pub const PAGES: &[Page] = &[
         group("When alarms sound", "", &["alarmHoursMode", "alarmFromHour", "alarmToHour", "alarmWeekendSeparate", "alarmWeekendFromHour", "alarmWeekendToHour"]),
         group("Volume and screen", "An urgent low is never snoozed for more than 15 minutes.", &["alarmVolumePercent", "alarmStartFull", "alarmBrightnessPercent", "alarmSnoozeMinutes"]),
         group(SOUNDS, "Your own sound files are added on the Echo Show, under Alarms.", &["alarmSoundURGENT_LOW", "alarmSoundLOW", "alarmSoundHIGH", "alarmSoundSTALE"]),
-        group("Mute button", "The button on top of the Echo Show. Urgent low still sounds.", &["muteHours", "mutedBrightnessPercent"]),
+        group("Mute button", "The button on top of the Echo Show. Urgent low still sounds.", &["muteHours", "mutedBrightnessPercent", "muteScreenControl"]),
         group("Phone in the room", "Other alarms pause while the phone is out of Bluetooth range. Urgent low always sounds.", &["alarmPhoneBluetooth", "alarmPhoneCheckSeconds"]),
     ] },
     Page { name: "Pages", glyph: "\u{E7C3}", about: "The start page, and moving between pages", groups: &[
         group("Navigation", "", &["defaultPanel", "autoReturnMinutes", "showPageIndicators"]),
-        group("Extra pages", "", &["gamesPage", "wheelPage"]),
+        group("Pages shown", "With every page off, quick controls still show.", &["clockPage", "pcPage", "quickPage", "glucosePage", "gamesPage", "wheelPage"]),
         group("Home page", "Right of the clock. Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
             &["homePage", "homeEntities", "kumaUrl"]),
     ] },
@@ -306,8 +306,10 @@ mod tests {
     /// A switch added to the window without a line in APP_SETTINGS can't be searched for.
     #[test]
     fn every_switch_of_this_app_can_be_found() {
-        let ui = include_str!("../ui/app.slint");
-        for title in ui.split("SettingRow {").skip(1).filter(|row| row.split("}\n").next().unwrap().contains("Switch {")) {
+        let ui: String = std::fs::read_dir("ui").unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap()).collect();
+        let switches: Vec<_> = ui.split("SettingRow {").skip(1).filter(|row| row.split("}\n").next().unwrap().contains("Switch {")).collect();
+        assert!(switches.len() >= 5, "found only {} switches: has the window moved out of ui/?", switches.len());
+        for title in switches {
             let title = title.split("title: \"").nth(1).unwrap().split('"').next().unwrap();
             assert!(search_app(title).contains(&(APP, title)), "{title} is not in APP_SETTINGS");
         }

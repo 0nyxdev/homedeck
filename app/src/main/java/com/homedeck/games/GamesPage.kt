@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.games
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -72,7 +72,12 @@ import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcGame
+import com.homedeck.media.PcPairing
+import com.homedeck.media.PcRefused
 import com.homedeck.ui.LocalPalette
+import com.homedeck.wheel.WheelPrompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest

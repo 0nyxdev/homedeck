@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ import android.net.NetworkRequest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.homedeck.glucose.GlucoseUnit
+import com.homedeck.glucose.formatGlucose
 
 private enum class OnboardingStep { CHOICE, FOLLOWER, LOGIN, THRESHOLDS, ALARM, FINISH }
 
@@ -62,9 +65,9 @@ fun OnboardingScreen(
     val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.size - 1)]
 
     var units by remember { mutableStateOf(settings.units) }
-    var urgentLow by remember { mutableStateOf(mgdlToDisplay(settings.urgentLowMgDl, settings.units)) }
-    var low by remember { mutableStateOf(mgdlToDisplay(settings.lowMgDl, settings.units)) }
-    var high by remember { mutableStateOf(mgdlToDisplay(settings.highMgDl, settings.units)) }
+    var urgentLow by remember { mutableStateOf(formatGlucose(settings.urgentLowMgDl.toDouble(), settings.units)) }
+    var low by remember { mutableStateOf(formatGlucose(settings.lowMgDl.toDouble(), settings.units)) }
+    var high by remember { mutableStateOf(formatGlucose(settings.highMgDl.toDouble(), settings.units)) }
     var thresholdsConfirmed by remember { mutableStateOf(false) }
 
     var email by remember { mutableStateOf("") }
@@ -110,7 +113,8 @@ fun OnboardingScreen(
     ) {
         // Step content scrolls; the Back/Next bar below stays pinned so it is never below the fold.
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            // Each step starts at its top: the warnings are there.
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(key(step) { rememberScrollState() }),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
@@ -183,7 +187,7 @@ fun OnboardingScreen(
                     SwitchRow("Use mmol/L (off = mg/dL)", units == GlucoseUnit.MMOL) { mmol ->
                         val newUnits = if (mmol) GlucoseUnit.MMOL else GlucoseUnit.MG_DL
                         fun convert(text: String): String =
-                            displayToMgdl(text, units)?.let { mgdlToDisplay(it, newUnits) } ?: text
+                            displayToMgdl(text, units)?.let { formatGlucose(it.toDouble(), newUnits) } ?: text
                         urgentLow = convert(urgentLow); low = convert(low); high = convert(high)
                         units = newUnits
                         thresholdsConfirmed = false

@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.homedeck.media.HaCode
 import com.homedeck.alarm.AlarmController
-import com.homedeck.alarm.AlarmType
 import com.homedeck.diagnostics.DiagnosticsScreen
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
@@ -25,7 +24,6 @@ import com.homedeck.media.PcSettings
 import com.homedeck.settings.ConfigIOSection
 import com.homedeck.settings.Settings
 import com.homedeck.settings.SettingsScreen
-import com.homedeck.settings.ThemeMode
 import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inQuietHours
@@ -35,7 +33,6 @@ import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.quick.QuickPanel
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.resolveNight
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -95,8 +92,8 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                 },
                 roomLux = app.roomLux.collectAsState().value,
                 phoneStatus = run {
-                    val away by app.phoneAway.collectAsState()
-                    val seen by app.phoneLastSeen.collectAsState()
+                    val away by app.phone.away.collectAsState()
+                    val seen by app.phone.lastSeen.collectAsState()
                     val mins = ((SystemClock.elapsedRealtime() - seen) / 60_000).coerceAtLeast(0)
                     when {
                         away -> "Away · alarms paused except urgent low"
@@ -132,11 +129,10 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
     val scope = rememberCoroutineScope()
     val now by rememberNowMillis(15_000L)
     val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
-    val away by app.phoneAway.collectAsState()
+    val away by app.phone.away.collectAsState()
     val mutedUntil by app.mutedUntil.collectAsState()
     val night = resolveNight(settings.themeMode, settings.inQuietHours(localDateTime(now)))
-    // Settings are read fresh before each save so a toggle never writes back a stale copy.
-    fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.save(change(app.settingsRepo.settings.first())) }
+    fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.update(change) }
     QuickPanel(
         glucoseOn = settings.glucoseEnabled,
         alarmsOn = settings.alarmEnabled,

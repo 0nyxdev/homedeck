@@ -1,7 +1,8 @@
 //! The Buttons tab: the custom buttons the Show displays, edited and tried here.
 
-use crate::buttons::{self, Action, Button, COLORS};
-use crate::{color_hex, hex_color, keys, on_ui, server, AppWindow, ButtonRow, TileRect};
+use crate::action::{self, Action};
+use crate::buttons::{self, Button, COLORS};
+use crate::{color_hex, hex_color, on_ui, server, AppWindow, ButtonRow, TileRect};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -56,7 +57,7 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     )));
     ui.set_colors(ModelRc::new(VecModel::from(COLORS.iter().map(|c| hex_color(c)).collect::<Vec<_>>())));
     ui.set_captions(ModelRc::new(VecModel::from(Action::KINDS.iter().map(|(k, _)| SharedString::from(Action::kind_caption(k))).collect::<Vec<_>>())));
-    ui.on_record_key(|key, ctrl, alt, shift, win| keys::chord(&key, ctrl, alt, shift, win).unwrap_or_default().into());
+    ui.on_record_key(|key, ctrl, alt, shift, win| chord(&key, ctrl, alt, shift, win).unwrap_or_default().into());
     let weak = ui.as_weak();
     ui.on_browse_target(move || {
         let Some(ui) = weak.upgrade() else { return };
@@ -254,7 +255,7 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
     let weak = ui.as_weak();
     ui.on_try_button(move || {
         let Some(ui) = weak.upgrade() else { return };
-        match edited(&ui).and_then(|(label, action, _)| buttons::run(&action).map(|()| label)) {
+        match edited(&ui).and_then(|(label, action, _)| action::run(&action).map(|()| label)) {
             Ok(label) => {
                 ui.set_edit_error("".into());
                 ui.set_toast(format!("Ran \u{201c}{label}\u{201d} on this PC.").into());
@@ -262,4 +263,63 @@ pub fn button_editor(ui: &AppWindow, shared: &server::Shared) {
             Err(e) => ui.set_edit_error(e.into()),
         }
     });
+}
+
+/// A key press caught by the shortcut recorder as a chord `keys::parse` reads, or None while only
+/// modifiers are down. `key` is the window's key text: a character, or a Slint special-key code.
+fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<String> {
+    use slint::platform::Key;
+    let special = |k: Key| key == slint::SharedString::from(k).as_str();
+    let named = [
+        (Key::Return, "enter"), (Key::Escape, "esc"), (Key::Tab, "tab"), (Key::Space, "space"),
+        (Key::Backspace, "backspace"), (Key::Delete, "delete"), (Key::Insert, "insert"), (Key::Home, "home"),
+        (Key::End, "end"), (Key::PageUp, "pageup"), (Key::PageDown, "pagedown"), (Key::LeftArrow, "left"),
+        (Key::RightArrow, "right"), (Key::UpArrow, "up"), (Key::DownArrow, "down"),
+    ];
+    let functions = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8, Key::F9, Key::F10,
+        Key::F11, Key::F12, Key::F13, Key::F14, Key::F15, Key::F16, Key::F17, Key::F18, Key::F19, Key::F20,
+        Key::F21, Key::F22, Key::F23, Key::F24];
+    let name = if let Some((_, n)) = named.iter().find(|(k, _)| special(*k)) {
+        n.to_string()
+    } else if let Some(i) = functions.iter().position(|k| special(*k)) {
+        format!("f{}", i + 1)
+    } else {
+        let c = key.chars().next()?;
+        match c {
+            // Shift turns digits into symbols (US layout); the recorder wants the key, not the symbol.
+            _ if ")!@#$%^&*(".contains(c) => (b'0' + ")!@#$%^&*(".find(c)? as u8) as char,
+            _ if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => return None,
+        }
+        .to_string()
+    };
+    let mods = [(ctrl, "ctrl"), (alt, "alt"), (shift, "shift"), (win, "win")];
+    let mut parts: Vec<&str> = mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
+    parts.push(&name);
+    Some(parts.join("+"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chord;
+    use crate::keys::parse;
+
+    #[test]
+    fn records_chords_that_parse() {
+        let f4 = slint::SharedString::from(slint::platform::Key::F4);
+        let left = slint::SharedString::from(slint::platform::Key::LeftArrow);
+        let shift = slint::SharedString::from(slint::platform::Key::Shift);
+        for (got, want) in [
+            (chord("M", true, false, true, false), "ctrl+shift+m"),
+            (chord(&f4, false, true, false, false), "alt+f4"),
+            (chord(&left, false, false, false, true), "win+left"),
+            (chord("!", true, false, true, false), "ctrl+shift+1"),
+        ] {
+            assert_eq!(got.as_deref(), Some(want));
+            assert!(parse(want).is_ok());
+        }
+        assert_eq!(chord(&shift, false, false, true, false), None, "a lone modifier waits for the key");
+        let ctrl = slint::SharedString::from(slint::platform::Key::Control);
+        assert_eq!(chord(&ctrl, true, false, false, false), None);
+    }
 }

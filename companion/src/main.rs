@@ -4,6 +4,8 @@
 //! Show's settings. The server runs on its own thread; everything here sets up the window and the tray.
 
 // The background parts: what the Show talks to, and what it can do on this PC.
+mod action;
+mod adb;
 mod audio;
 mod buttons;
 mod dial;
@@ -12,6 +14,7 @@ mod ha_sign_in;
 mod http;
 mod keys;
 mod media;
+mod net;
 mod pairing;
 mod server;
 mod settings_layout;
@@ -197,7 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(dir) = snapshot_dir {
         return snapshots::run(&ui, &shared, std::path::Path::new(&dir));
     }
-    // The tray menu is a window of its own, styled like the app (see TrayMenu in app.slint).
+    // The tray menu is a window of its own, styled like the app (see TrayMenu in ui/tray_menu.slint).
     let menu = TrayMenu::new()?;
     tray::prepare_menu(&menu)?;
     let icon = TrayIconBuilder::new()

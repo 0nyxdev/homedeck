@@ -1,7 +1,7 @@
 package com.homedeck.settings.configio
 
+import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.settings.ClockFont
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
 import com.homedeck.settings.exportJson

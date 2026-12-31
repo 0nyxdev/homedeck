@@ -1,0 +1,10 @@
+{
+  "me": "p1",
+  "group": true,
+  "people": [{"id": "p1", "name": "Ann", "here": true, "online": true}],
+  "slices": [{"id": "g1", "name": "Game", "steam": 20}],
+  "round": {
+    "n": "3-p1", "ageMs": 1200, "players": ["p1"], "spinner": "p1", "canSpin": true, "pick": 1, "land": 0.25,
+    "votes": {"p1": true}, "voteMs": 30000, "outcome": true, "decidedMs": 400, "launch": "installed"
+  }
+}

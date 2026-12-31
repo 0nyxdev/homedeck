@@ -26,7 +26,7 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 - [x] Stale-data threshold and reading age - `GlucoseStateTest`
 - [x] LibreLinkUp login, regional redirect (and rejection of repeated redirect), graph parsing, connections, UTC timestamp parsing, trend arrow mapping - `LibreLinkUpClientTest` (MockWebServer, synthetic JSON fixtures)
 - [x] Home Assistant service request building, base URL validation - `HomeAssistantClientTest`
-- [x] Night window wrap-around past midnight - `NightModeTest`
+- [x] Night window wrap-around past midnight - `RoomSensorsTest`
 
 ## Wired into the app (code exists; device run still OUTSTANDING)
 

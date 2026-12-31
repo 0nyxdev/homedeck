@@ -26,13 +26,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.homedeck.glucose.GlucoseBand
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.MonitoringIssue
+import com.homedeck.glucose.bandOf
+import com.homedeck.glucose.formatGlucose
 import com.homedeck.settings.Settings
 import com.homedeck.ui.LocalPalette
-import com.homedeck.ui.formatGlucose
-import com.homedeck.ui.glucose.GlucoseBand
-import com.homedeck.ui.glucose.bandOf
 import com.homedeck.ui.rememberNowMillis
 import com.homedeck.ui.trendArrow
 import java.time.format.DateTimeFormatter

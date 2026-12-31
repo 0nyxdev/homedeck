@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.wheel
 
 import android.app.Application
 import android.content.ComponentName
@@ -8,6 +8,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcPairing
+import com.homedeck.media.WheelRound
+import com.homedeck.media.WheelSeat
+import com.homedeck.media.WheelSlice
+import com.homedeck.media.WheelView
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

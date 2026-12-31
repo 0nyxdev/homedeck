@@ -1,21 +1,28 @@
-package com.homedeck.media
+package com.homedeck
 
 import android.os.SystemClock
-import com.homedeck.HomeDeckApp
 import com.homedeck.admin.RemoteSupport
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.alarmSoundFiles
 import com.homedeck.alarm.pairedDevices
+import com.homedeck.glucose.formatGlucose
+import com.homedeck.glucose.unitLabel
 import com.homedeck.home.HomeAssistantException
-import com.homedeck.mutedUntilText
+import com.homedeck.media.HaEntities
+import com.homedeck.media.PcAudio
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcDiscovery
+import com.homedeck.media.PcDoor
+import com.homedeck.media.PcPairing
+import com.homedeck.media.SettingsReport
+import com.homedeck.media.ShowStatus
+import com.homedeck.media.isUnreachable
+import com.homedeck.media.localIpv4
 import com.homedeck.settings.Settings
 import com.homedeck.settings.alarmsQuietUntil
-import com.homedeck.settings.applyRemoteEdits
 import com.homedeck.settings.remoteFields
-import com.homedeck.ui.formatGlucose
 import com.homedeck.ui.trendArrow
-import com.homedeck.ui.unitLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -97,8 +104,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 reply?.haSignIn?.let { signInToHa(it) }
                 if (reply != null && reply.id != 0L && reply.id != applied) {
-                    val result = applyRemoteEdits(settingsRepo.settings.first(), reply.edits)
-                    result.getOrNull()?.let { settingsRepo.saveFromOutside(it) }
+                    val result = settingsRepo.applyEdits(reply.edits)
                     applied = reply.id
                     error = result.exceptionOrNull()?.message ?: ""
                     continue // report the outcome straight away
@@ -133,7 +139,7 @@ private suspend fun HomeDeckApp.showStatus(): ShowStatus {
         !s.alarmEnabled -> "Alarms off"
         until > now -> "Alarms paused · urgent low still sounds"
         paused > now -> "Paused until ${mutedUntilText(paused)} · urgent low still sounds"
-        phoneAway.value -> "Phone away · urgent low still sounds"
+        phone.away.value -> "Phone away · urgent low still sounds"
         else -> s.alarmsQuietUntil(LocalDateTime.now())?.let { "Quiet until $it · urgent low still sounds" } ?: alarmsOnText(s)
     }
     return ShowStatus(

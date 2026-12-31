@@ -1,15 +1,14 @@
 package com.homedeck.alarm
 
 import com.homedeck.glucose.GlucoseState
+import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.glucose.Trend
-import com.homedeck.settings.GlucoseUnit
 import com.homedeck.settings.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 import com.homedeck.glucose.GlucoseReading as StoredReading
@@ -248,9 +247,9 @@ class AlarmFeedTest {
         val settings = watching.copy(units = GlucoseUnit.MMOL, alarmBrightnessPercent = 40, alarmSnoozeMinutes = 7, staleMinutes = 9)
         val update = decide(reading(54.6, trend = Trend.FALLING_QUICKLY), settings).update!!
         assertEquals("rounded as shown", 55, update.reading!!.mgdl)
-        assertEquals(AlarmController.Display(true, .4f, "Falling fast", Trend.FALLING_QUICKLY, null, 7), update.display)
+        assertEquals(AlarmController.Display(GlucoseUnit.MMOL, .4f, "Falling fast", Trend.FALLING_QUICKLY, null, 7), update.display)
         assertEquals(9, update.settings.staleMinutes)
-        assertTrue(AlarmType.entries.all { update.settings.snoozeMinutes[it] == 7 })
-        assertFalse(decide(reading(110.0), settings.copy(units = GlucoseUnit.MG_DL)).update!!.display.mmol)
+        assertEquals(7, update.settings.snoozeMinutes)
+        assertEquals(GlucoseUnit.MG_DL, decide(reading(110.0), settings.copy(units = GlucoseUnit.MG_DL)).update!!.display.units)
     }
 }

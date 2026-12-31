@@ -1,6 +1,6 @@
 //! Update checks and installs for the companion and the Echo Show.
 
-use crate::{on_ui, server, updater, AppWindow};
+use crate::{adb, on_ui, server, updater, AppWindow};
 use slint::ComponentHandle;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -46,7 +46,7 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                 let latest = updater::latest();
                 // Copied out first: adb can take a minute, and the server and the window need this lock meanwhile.
                 let ip = *show_ip.lock().unwrap();
-                let show = ip.map(updater::show_version);
+                let show = ip.map(adb::show_version);
                 let (latest_text, companion_update, mut message) = match &latest {
                     Ok(r) => (r.version.clone(), updater::newer(&r.version, updater::VERSION) && r.exe.is_some(), String::new()),
                     Err(e) => ("Unknown".to_string(), false, e.clone()),
@@ -106,7 +106,7 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     ui.on_update_show(move || {
         let (Some(r), Some(ip)) = (rel.lock().unwrap().clone(), *show_ip.lock().unwrap()) else { return };
         let weak = weak.clone();
-        start3(Box::new(move || match updater::install_on_show(ip, &r) {
+        start3(Box::new(move || match adb::install_on_show(ip, &r) {
             Ok(()) => {
                 let version = r.apk_version().unwrap_or(&r.version).to_string();
                 on_ui(&weak, move |ui| {
@@ -159,7 +159,7 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                 std::thread::spawn(move || {
                     // Best effort: HomeDeck only stays slower, and the next look tries again.
                     if let Ok(mut tried) = compiled.try_lock() {
-                        let _ = updater::keep_fast(ip, &mut tried);
+                        let _ = adb::keep_fast(ip, &mut tried);
                     }
                 });
             }

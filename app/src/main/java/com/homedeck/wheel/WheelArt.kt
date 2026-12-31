@@ -1,4 +1,4 @@
-package com.homedeck.media
+package com.homedeck.wheel
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.res.ResourcesCompat
 import com.homedeck.R
+import com.homedeck.media.WheelSlice
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
