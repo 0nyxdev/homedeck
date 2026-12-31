@@ -88,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pair: Default::default(),
         hide_card: Arc::new((!prefs::pref("ShowMusicCard", true)).into()),
         audio: Arc::new(prefs::pref("PlayOnShow", false).into()),
-        screen: screen::Screen::new(prefs::pref("PcScreen", false), prefs::pref("PcScreenCopy", false)),
+        screen: screen::Screen::new(prefs::pref("PcScreen", false), prefs::pref("PcScreenCopy", false), prefs::pref("PcScreenFast", true), prefs::pref("PcScreenKeep", false)),
         wheel: wheel::Wheel::load(),
         dialer: Default::default(),
     };
@@ -115,6 +115,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_play_on_show(prefs::pref("PlayOnShow", false));
     ui.set_pc_screen(prefs::pref("PcScreen", false));
     ui.set_pc_screen_copy(prefs::pref("PcScreenCopy", false));
+    ui.set_pc_screen_fast(prefs::pref("PcScreenFast", true));
+    ui.set_pc_screen_keep(prefs::pref("PcScreenKeep", false));
     ui.set_pc_screen_driver(screen::has_driver());
     ui.on_get_screen_driver(|| {
         let _ = action::run(&action::Action::Url { url: screen::DRIVER_PAGE.into() });
@@ -129,6 +131,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if name == "PcScreenCopy" {
             pc_screen.copy.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+        if name == "PcScreenFast" {
+            pc_screen.fast.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+        if name == "PcScreenKeep" {
+            pc_screen.keep.store(on, std::sync::atomic::Ordering::Relaxed);
         }
         if prefs::set_pref(&name, on).is_err() {
             if let Some(ui) = weak.upgrade() {

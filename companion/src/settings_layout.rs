@@ -212,6 +212,8 @@ const APP_SETTINGS: &[(&str, &str, &str)] = &[
     (APP, "Glucose in tray", "icon reading taskbar"),
     (APP, "Play PC sound on the Echo Show", "audio speaker music experimental"),
     (APP, "Use the Echo Show as a PC screen", "extra second monitor display virtual mirror wireless"),
+    (APP, "Frame rate", "fps smooth pc screen monitor display hz 60 30"),
+    (APP, "Keep it connected", "pc screen monitor display virtual persistent stay"),
     (APP, "Let AI apps change settings", "mcp claude llm chatgpt codex agent assistant"),
     (APP, "Update automatically", "updates version check release"),
     (APP, "Pairing code", "pair connect connection unpair address"),

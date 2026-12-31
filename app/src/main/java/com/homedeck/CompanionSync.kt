@@ -99,7 +99,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 // The companion keeps asking until the status it gets back matches.
                 reply?.mute?.let { if (it != muteButton.value) setMute(it) }
-                reply?.screen?.let { pcScreen.value = it }
+                reply?.let { pcScreen.value = it.screen; pcScreenKeep.value = it.screenKeep }
                 reply?.audio?.let { if (it) audio.start() else audio.stop() }
                 // "STOP" ends a held test early; stopTest never touches a real alarm.
                 reply?.testAlarm?.let { name ->

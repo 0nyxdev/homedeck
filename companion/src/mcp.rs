@@ -27,7 +27,7 @@ const PRIVATE: &str = "lluPatientId";
 const PICTURE: &str = "PICTURE";
 
 /// This app's switches: name in the registry, what it is called in the window, and whether it starts on.
-const SWITCHES: [(&str, &str, bool); 8] = [
+const SWITCHES: [(&str, &str, bool); 10] = [
     ("CloseToTray", "Close to tray", true),
     ("StartInTray", "Start in tray", false),
     ("AutoUpdateCheck", "Update automatically", true),
@@ -36,6 +36,8 @@ const SWITCHES: [(&str, &str, bool); 8] = [
     ("PlayOnShow", "Play PC sound on the Echo Show (Windows may ask for permission on the PC)", false),
     ("PcScreen", "Use the Echo Show as a PC screen", false),
     ("PcScreenCopy", "The PC screen copies the main screen (off = an extra screen)", false),
+    ("PcScreenFast", "The PC screen shows up to 60 pictures a second (off = 30)", true),
+    ("PcScreenKeep", "Keep the PC screen connected while the Echo Show is on another page", false),
 ];
 const AUTOSTART: &str = "StartWithWindows";
 
@@ -229,6 +231,8 @@ impl Tools {
                 "ShowMusicCard" => ui.set_show_music_card(on),
                 "PcScreen" => ui.set_pc_screen(on),
                 "PcScreenCopy" => ui.set_pc_screen_copy(on),
+                "PcScreenFast" => ui.set_pc_screen_fast(on),
+                "PcScreenKeep" => ui.set_pc_screen_keep(on),
                 _ => return,
             }
             ui.invoke_pref_toggled(name.into(), on);

@@ -95,6 +95,8 @@ internal data class SettingsEdits(
     val wallpaper: String? = null,
     /** The PC offers one of its screens; see [MonitorPage]. */
     val screen: Boolean = false,
+    /** Its picture is kept ready on the other pages too. */
+    val screenKeep: Boolean = false,
 )
 
 @Serializable

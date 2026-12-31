@@ -246,7 +246,7 @@ fn settings_route(shared: &Shared, method: &Method, path: &str, body: &[u8]) -> 
     }
     let Ok(report) = serde_json::from_slice(body) else { return Some(Reply::empty(400)) };
     let audio = shared.audio.load(std::sync::atomic::Ordering::Relaxed);
-    Some(Reply::json(&crate::show_settings::Edits { audio, macs: crate::wake::macs(), wallpaper: crate::wallpaper::hash(), screen: shared.screen.on.load(std::sync::atomic::Ordering::Relaxed), ..shared.settings.lock().unwrap().report(report) }))
+    Some(Reply::json(&crate::show_settings::Edits { audio, macs: crate::wake::macs(), wallpaper: crate::wallpaper::hash(), screen: shared.screen.on.load(std::sync::atomic::Ordering::Relaxed), screen_keep: shared.screen.keep.load(std::sync::atomic::Ordering::Relaxed), ..shared.settings.lock().unwrap().report(report) }))
 }
 
 /// The game wheel, apart from starting a game: asked for several times a second, and nothing to do with Windows, so it

@@ -130,6 +130,8 @@ export component AppWindow inherits Window {
     callback play-on-show-toggled(bool);
     in-out property <bool> pc-screen;
     in-out property <bool> pc-screen-copy;
+    in-out property <bool> pc-screen-fast;
+    in-out property <bool> pc-screen-keep;
     // Whether Windows has the driver an extra screen needs.
     in property <bool> pc-screen-driver;
     callback get-screen-driver();
@@ -1318,7 +1320,7 @@ export component AppWindow inherits Window {
                             if root.pc-screen: SettingRow {
                                 divider: true;
                                 title: "What it shows";
-                                description: root.pc-screen-copy ? "The same as your main screen." : "A screen of its own, right of the others. It is there while that page is open; move it in Windows' display settings.";
+                                description: root.pc-screen-copy ? "The same as your main screen." : "A screen of its own, right of the others. Move it in Windows' display settings.";
                                 ComboBox {
                                     model: ["Extra screen", "Copy of main screen"];
                                     current-index: root.pc-screen-copy ? 1 : 0;
@@ -1326,6 +1328,28 @@ export component AppWindow inherits Window {
                                         root.pc-screen-copy = self.current-index == 1;
                                         root.pref-toggled("PcScreenCopy", root.pc-screen-copy);
                                     }
+                                }
+                            }
+                            if root.pc-screen: SettingRow {
+                                divider: true;
+                                title: "Frame rate";
+                                description: "Up to this many pictures a second. 30 is easier on the PC, the Wi-Fi and the Echo Show.";
+                                ComboBox {
+                                    model: ["60 a second", "30 a second"];
+                                    current-index: root.pc-screen-fast ? 0 : 1;
+                                    selected => {
+                                        root.pc-screen-fast = self.current-index == 0;
+                                        root.pref-toggled("PcScreenFast", root.pc-screen-fast);
+                                    }
+                                }
+                            }
+                            if root.pc-screen: SettingRow {
+                                divider: true;
+                                title: "Keep it connected";
+                                description: root.pc-screen-copy ? "The picture stays ready while the Echo Show is on another page." : "The extra screen stays in Windows, with its windows on it, while the Echo Show is on another page or off. Otherwise it goes after a minute.";
+                                Switch {
+                                    checked <=> root.pc-screen-keep;
+                                    toggled => { root.pref-toggled("PcScreenKeep", self.checked); }
                                 }
                             }
                             if root.pc-screen && !root.pc-screen-copy && !root.pc-screen-driver: SettingRow {
