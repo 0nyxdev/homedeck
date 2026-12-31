@@ -138,6 +138,14 @@ export component AppWindow inherits Window {
     in property <string> update-status;
     callback autostart-toggled(bool);
     callback check-updates();
+    // The pop-up about an update: "companion" or "show" before one is installed, "done" after, "" for none.
+    in-out property <string> update-prompt;
+    in property <[string]> companion-notes;
+    in property <[string]> show-notes;
+    in property <[string]> done-notes;
+    in property <string> done-since;
+    in property <string> show-latest;
+    callback notes-read();
     callback update-companion();
     callback update-show();
 
@@ -286,7 +294,7 @@ export component AppWindow inherits Window {
                         primary: true;
                         enabled: !root.updating;
                         label: root.updating ? "Working…" : "Restart to update";
-                        clicked => { root.update-companion(); }
+                        clicked => { root.update-prompt = "companion"; }
                     }
                 }
                 // Status, which leads to setup when the Show isn't connected.
@@ -516,7 +524,7 @@ export component AppWindow inherits Window {
                         label: "Install update";
                         primary: true;
                         enabled: !root.updating;
-                        clicked => { root.update-show(); }
+                        clicked => { root.update-prompt = "show"; }
                     }
                     if root.st-known: PillButton {
                         y: 9px;
@@ -1324,7 +1332,7 @@ export component AppWindow inherits Window {
                             SettingRow {
                                 title: "HomeDeck Companion " + root.companion-version;
                                 description: root.companion-update ? "Version " + root.latest-version + " is ready to install." : "Latest release: " + root.latest-version;
-                                if root.companion-update: PillButton { label: "Restart to update"; primary: true; enabled: !root.updating; clicked => { root.update-companion(); } }
+                                if root.companion-update: PillButton { label: "Restart to update"; primary: true; enabled: !root.updating; clicked => { root.update-prompt = "companion"; } }
                                 PillButton { label: root.updating ? "Working…" : "Check now"; enabled: !root.updating; clicked => { root.check-updates(); } }
                             }
                             SettingRow {
@@ -1479,6 +1487,79 @@ export component AppWindow inherits Window {
                     }
                     pointer-event(e) => { if e.kind == PointerEventKind.down { self.pick(); } }
                     moved => { self.pick(); }
+                }
+            }
+        }
+    }
+
+    // What an update brings, before and after it is installed.
+    if root.update-prompt != "" && root.pair-request == "": Rectangle {
+        property <[string]> notes: root.update-prompt == "done" ? root.done-notes : root.update-prompt == "show" ? root.show-notes : root.companion-notes;
+        background: #000000a0;
+        TouchArea { }
+        Rectangle {
+            width: 520px;
+            height: min(upl.preferred-height, parent.height - 60px);
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
+            upl := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: root.update-prompt == "done" ? "HomeDeck Companion is now " + root.companion-version
+                        : root.update-prompt == "show" ? "HomeDeck " + root.show-latest + " is ready for the Echo Show"
+                        : "HomeDeck Companion " + root.latest-version + " is ready";
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "New since " + (root.update-prompt == "done" ? root.done-since
+                        : root.update-prompt == "show" ? root.show-version + ", the version on it"
+                        : root.companion-version + ", the version on this PC");
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    preferred-height: list.preferred-height;
+                    list := VerticalLayout {
+                        width: 472px;
+                        padding-right: 16px;
+                        alignment: start;
+                        spacing: 8px;
+                        for note in notes: HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "•"; font-size: 13px; color: Theme.text; }
+                            Text { horizontal-stretch: 1; text: note; font-size: 13px; color: Theme.text; wrap: word-wrap; }
+                        }
+                        if notes.length == 0: Text { text: "The list of changes couldn't be loaded."; font-size: 13px; color: Theme.text; }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    PillButton {
+                        label: root.update-prompt == "done" ? "OK" : "Later";
+                        clicked => {
+                            if root.update-prompt == "done" { root.notes-read(); }
+                            root.update-prompt = "";
+                        }
+                    }
+                    if root.update-prompt != "done": PillButton {
+                        label: root.update-prompt == "show" ? "Install update" : "Restart to update";
+                        primary: true;
+                        enabled: !root.updating;
+                        clicked => {
+                            if root.update-prompt == "show" { root.update-show(); } else { root.update-companion(); }
+                            root.update-prompt = "";
+                        }
+                    }
                 }
             }
         }

@@ -18,6 +18,20 @@ pub fn set_pref(name: &str, on: bool) -> std::io::Result<()> {
     key.set_value(name, &(on as u32))
 }
 
+/// The version whose changes were last read here. None before that was noted; a new PC has nothing to catch up on.
+pub fn notes_read() -> Option<String> {
+    match winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(PREFS_KEY) {
+        Ok(k) => k.get_value("NotesRead").ok(),
+        Err(_) => Some(crate::updater::VERSION.into()),
+    }
+}
+
+pub fn set_notes_read() {
+    if let Ok((key, _)) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey(PREFS_KEY) {
+        let _ = key.set_value("NotesRead", &crate::updater::VERSION);
+    }
+}
+
 pub fn autostart_enabled() -> bool {
     winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey(RUN_KEY)

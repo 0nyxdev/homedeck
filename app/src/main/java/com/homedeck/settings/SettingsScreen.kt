@@ -513,7 +513,7 @@ internal fun SettingsScreen(
                             }
                             Group(
                                 "Mute button",
-                                footer = "The button on top of the Show mutes alarms (except urgent low), dims the screen and puts a red frame round it. Press again, or tap the Muted label, to unmute.",
+                                footer = "The button on top of the Show mutes alarms (except urgent low), dims the screen and puts a red frame round it. Press again, or tap the Muted label, to unmute. With glucose off, it turns the screen off and on.",
                             ) {
                                 ChoiceRow("Mute lasts", d.muteHours, MUTE_HOUR_CHOICES, ::muteLengthLabel) { d = d.copy(muteHours = it) }
                                 IntRow("Brightness while muted", d.mutedBrightnessPercent, "%", 5) { d = d.copy(mutedBrightnessPercent = it) }

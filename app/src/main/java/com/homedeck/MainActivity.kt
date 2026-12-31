@@ -98,6 +98,7 @@ import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.NightPalette
 import com.homedeck.ui.Palette
 import com.homedeck.ui.clock.ClockPanel
+import com.homedeck.ui.clock.burnInShift
 import com.homedeck.ui.clock.PageBackground
 import com.homedeck.ui.clock.rememberBackgroundPicture
 import com.homedeck.ui.clock.localDateTime
@@ -261,6 +262,13 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
             }
         }
     }
+    LaunchedEffect(Unit) {
+        app.screenOn.collect {
+            blanked = false
+            darkBlanked = false
+            touches.intValue++ // starts the timers again
+        }
+    }
     val muted by app.muteButton.collectAsState()
     val off = blanked || darkBlanked || (settings.muteScreenControl && muted)
     val scale by remember(settings.ambientDim, settings.fullLux) {
@@ -421,7 +429,7 @@ private fun UpdateButton(app: HomeDeckApp, modifier: Modifier) {
     Text(
         update.message ?: "Restart to update",
         modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(24.dp)).background(p.text.copy(alpha = .12f))
-            .clickable(enabled = !update.busy, role = Role.Button, onClickLabel = "Update HomeDeck", onClick = app::updateNow)
+            .clickable(enabled = !update.busy, role = Role.Button, onClickLabel = "Update HomeDeck") { app.updater.prompt.value = true }
             .padding(horizontal = 20.dp, vertical = 14.dp),
         color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
     )
@@ -507,6 +515,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         MainActivity.homeEvents.collect {
             settingsOpen = false
             pongus = false
+            app.updater.prompt.value = false
             pagerState.animateScrollToPage(pages.indexOf(restingPage()))
         }
     }
@@ -533,6 +542,14 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
     }
 
+    // A pixel or few each minute, so nothing is lit in the same place for hours. The time itself moves further, see ClockPanel.
+    // Read only while drawing: it moves what is drawn already, and recomposes nothing.
+    val now = rememberNowMillis()
+    val shift by remember { derivedStateOf { localDateTime(now.value).let { burnInShift(it.hour * 60 + it.minute) } } }
+    val shifted = Modifier.graphicsLayer {
+        translationX = (shift.first / 3).dp.roundToPx().toFloat()
+        translationY = (shift.second / 3).dp.roundToPx().toFloat()
+    }
     val picture = rememberBackgroundPicture(settings, app.wallpaper.file.collectAsState().value)
     Box(modifier = Modifier.fillMaxSize()) {
         // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
@@ -541,7 +558,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it].tag }) { position ->
             val page = pages[position]
             // Own layer per page: a swipe just moves each page's recorded drawing instead of redrawing it.
-            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(page.tag)) { PageBackground(settings, page.name, picture, { !covered && !settingsShown && currentPage() == page }) {
+            Box(modifier = Modifier.fillMaxSize().graphicsLayer().testTag(page.tag)) { PageBackground(settings, page.name, picture, { !covered && !settingsShown && currentPage() == page }) { Box(shifted) {
                 when (page) {
                     Page.WHEEL -> WheelPage(
                         pcPairing,
@@ -579,7 +596,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                     )
                     Page.QUICK -> QuickPage(app, settings, onScreenOff, onSettings = { settingsOpen = true })
                 }
-            } }
+            } } }
         }
 
         if (Page.CLOCK !in pages && Page.QUICK !in pages && !settingsOpen) {
@@ -590,7 +607,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
 
         // Page indicators, tap to navigate.
-        if (settings.showPageIndicators) PageDots(pagerState, pages, Modifier.align(Alignment.BottomCenter)) { goTo(it); secretTap(it) }
+        if (settings.showPageIndicators) PageDots(pagerState, pages, Modifier.align(Alignment.BottomCenter).then(shifted)) { goTo(it); secretTap(it) }
 
         // Muting has its own label in the same corner; with alarms off the phone makes no difference.
         val muted by app.muteButton.collectAsState()
@@ -603,5 +620,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
 
         if (pongus) Pongus(onClose = { pongus = false })
+
+        UpdatePrompts(app, touches)
     }
 }

@@ -34,12 +34,15 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-private const val LATEST = "https://api.github.com/repos/0nyxdev/homedeck/releases/latest"
+private const val RELEASES = "https://api.github.com/repos/0nyxdev/homedeck/releases"
+/** The last version that didn't note which one it was, for a Show updated from it. */
+private const val BEFORE_NOTES = "2026.12.76"
 private const val CHECK_EVERY_MS = 6 * 60 * 60_000L
 /** An update restarts the clock, so by itself it waits until nobody has touched the screen for this long. */
 private const val IDLE_MS = 10 * 60_000L
 /** After a download that failed or was put off. */
 private const val RETRY_MS = 60 * 60_000L
+private const val RETRY_NOTES_MS = 10 * 60_000L
 private const val MAX_APK_BYTES = 100_000_000L
 
 @Serializable
@@ -51,9 +54,22 @@ internal data class ReleaseAsset(
 )
 
 @Serializable
-internal data class Release(val assets: List<ReleaseAsset> = emptyList()) {
+internal data class Release(
+    @SerialName("tag_name") val tag: String = "",
+    val body: String? = null,
+    val assets: List<ReleaseAsset> = emptyList(),
+) {
     val apk get() = assets.firstOrNull { it.name.startsWith("homedeck-") && it.name.endsWith(".apk") }
+
+    /** The points under "What's new" in the release text; WHATSNEW.md is where they are written. */
+    val notes get() = body.orEmpty().lines().map { it.trim() }
+        .dropWhile { !it.equals("## What's new", ignoreCase = true) }.drop(1).takeWhile { !it.startsWith("#") }
+        .filter { it.startsWith("- ") || it.startsWith("* ") }.map { it.drop(2).replace("**", "") }
 }
+
+/** What someone going from version [after] to [upTo] gets, over every release between, in the order of [releases]. */
+internal fun whatsNew(releases: List<Release>, after: String, upTo: String): List<String> =
+    releases.filter { r -> r.tag.removePrefix("v").let { newer(it, after) && !newer(it, upTo) } }.flatMap { it.notes }.distinct()
 
 /** The APK's own version: a release that only changed the companion carries the previous APK. */
 internal val ReleaseAsset.version get() = name.removePrefix("homedeck-").removeSuffix(".apk")
@@ -68,13 +84,20 @@ internal fun newer(candidate: String, current: String): Boolean {
 /** Whether to restart for code compiled at [compiled], in a process begun at [started] (both wall time). Once per [compiled], so a clock that jumped can't cause restart after restart. */
 internal fun restartFor(compiled: Long, started: Long, restartedFor: Long): Boolean = compiled > started && compiled != restartedFor
 
-/** What the clock and Settings show. [version] is the update waiting, if any. */
-internal data class UpdateState(val version: String? = null, val busy: Boolean = false, val message: String? = null)
+/** What the clock and Settings show. [version] is the update waiting, if any, and [notes] what is new in it. */
+internal data class UpdateState(val version: String? = null, val busy: Boolean = false, val message: String? = null, val notes: List<String> = emptyList())
+
+/** What this version brought since [from], until someone has read it. */
+internal data class Installed(val from: String, val notes: List<String>)
 
 /** Finds HomeDeck releases on GitHub and installs them over this copy: silently as device owner, otherwise after Android's own prompt. */
 internal class Updater(private val app: HomeDeckApp) {
     val state = MutableStateFlow(UpdateState())
     val current: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+
+    val installed = MutableStateFlow<Installed?>(null)
+    /** The update that is waiting has been asked about. */
+    val prompt = MutableStateFlow(false)
 
     /** When the screen was last touched, in elapsed time. */
     @Volatile var lastTouch = SystemClock.elapsedRealtime()
@@ -88,6 +111,7 @@ internal class Updater(private val app: HomeDeckApp) {
     fun start(scope: CoroutineScope) {
         // A development build would replace itself with the release.
         if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
+        scope.launch { findWhatsNew() }
         scope.launch {
             var lastCheck: Long? = null
             var retryAt = 0L
@@ -108,6 +132,35 @@ internal class Updater(private val app: HomeDeckApp) {
             }
         }
     }
+
+    private suspend fun findWhatsNew() {
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        val from = prefs.getString("notesRead", null) ?: if (info.firstInstallTime == info.lastUpdateTime) current else BEFORE_NOTES
+        if (!newer(current, from)) return notesRead()
+        while (true) {
+            try {
+                val notes = whatsNew(json.decodeFromString(withContext(Dispatchers.IO) { get(RELEASES) }), from, current)
+                if (notes.isEmpty()) notesRead() else installed.value = Installed(from, notes)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Updater", "What's new", e)
+                delay(RETRY_NOTES_MS)
+            }
+        }
+    }
+
+    fun notesRead() {
+        prefs.edit { putString("notesRead", current) }
+        installed.value = null
+    }
+
+    private fun get(url: String): String =
+        http.newCall(Request.Builder().url(url).header("Accept", "application/vnd.github+json").build()).execute().use {
+            if (!it.isSuccessful) throw IOException("GitHub answered ${it.code}")
+            it.body.string()
+        }
 
     /** Nothing is alarming, snoozed or dismissed-but-still-high, and nobody is using the screen. */
     private fun quiet(): Boolean {
@@ -132,12 +185,11 @@ internal class Updater(private val app: HomeDeckApp) {
     }
 
     suspend fun check(quietly: Boolean = false) = work(quietly, "Checking…") {
-        val body = http.newCall(Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").build()).execute().use {
-            if (!it.isSuccessful) throw IOException("GitHub answered ${it.code}")
-            it.body.string()
-        }
-        asset = json.decodeFromString<Release>(body).apk?.takeIf { newer(it.version, current) }
-        state.value = UpdateState(asset?.version, message = if (asset == null && !quietly) "Up to date" else null)
+        val found = json.decodeFromString<Release>(get("$RELEASES/latest")).apk?.takeIf { newer(it.version, current) }
+        asset = found
+        // An update without its notes is still an update.
+        val notes = found?.let { runCatching { whatsNew(json.decodeFromString(get(RELEASES)), current, it.version) }.getOrNull() }
+        state.value = UpdateState(found?.version, message = if (found == null && !quietly) "Up to date" else null, notes = notes.orEmpty())
     }
 
     /** Downloads, checks and installs the update. On success Android stops this process and starts the new version. */

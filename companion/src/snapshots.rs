@@ -35,7 +35,13 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_pair_open(false);
             ui.set_tab(1);
         })),
+        ("update-prompt", Box::new(|ui: &AppWindow| {
+            let notes: Vec<slint::SharedString> = include_str!("../../WHATSNEW.md").lines().filter_map(|l| l.strip_prefix("- ")).map(Into::into).collect();
+            ui.set_companion_notes(slint::ModelRc::new(slint::VecModel::from(notes)));
+            ui.set_update_prompt("companion".into());
+        })),
         ("button-editor", Box::new(|ui: &AppWindow| {
+            ui.set_update_prompt("".into());
             ui.set_companion_update(false);
             ui.invoke_edit_button(0);
         })),

@@ -1,10 +1,17 @@
 //! Update checks and installs for the companion and the Echo Show.
 
-use crate::{adb, on_ui, server, updater, AppWindow};
-use slint::ComponentHandle;
+use crate::{adb, on_ui, prefs, server, updater, AppWindow};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// The last version that didn't note which one it was, for a companion updated from it.
+const BEFORE_NOTES: &str = "2026.12.76";
+
+fn lines(notes: Vec<String>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(notes.into_iter().map(SharedString::from).collect::<Vec<_>>()))
+}
 
 /// Whether the companion may update itself now: never a local build, nor while someone is using the window.
 fn installs_itself(automatic: bool, update: bool, in_use: bool) -> bool {
@@ -60,6 +67,18 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                         (String::new(), false)
                     }
                 };
+                // What each update brings, and what this version did. Without the texts, an update is still an update.
+                let read = prefs::notes_read().unwrap_or(BEFORE_NOTES.into());
+                let caught_up = updater::VERSION == "dev" || !updater::newer(updater::VERSION, &read);
+                let releases = if companion_update || show_update || !caught_up { updater::releases().ok() } else { None };
+                let new = |after: &str, up_to: &str| releases.as_ref().map(|r| updater::whats_new(r, after, up_to)).unwrap_or_default();
+                let companion_notes = new(updater::VERSION, &latest_text);
+                let show_new = latest.as_ref().ok().and_then(|r| r.apk_version()).unwrap_or_default().to_string();
+                let show_notes = new(&show_text, &show_new);
+                let done_notes = if caught_up { Vec::new() } else { new(&read, updater::VERSION) };
+                if caught_up || (releases.is_some() && done_notes.is_empty()) {
+                    prefs::set_notes_read();
+                }
                 *release.lock().unwrap() = latest.ok();
                 if message.is_empty() {
                     message = if companion_update || show_update { "An update is ready." } else { "Everything is up to date." }.into();
@@ -69,6 +88,14 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
                     ui.set_show_version(show_text.into());
                     ui.set_companion_update(companion_update);
                     ui.set_show_update(show_update);
+                    ui.set_show_latest(show_new.into());
+                    ui.set_companion_notes(lines(companion_notes));
+                    ui.set_show_notes(lines(show_notes));
+                    if !done_notes.is_empty() && ui.get_update_prompt().is_empty() {
+                        ui.set_done_since(read.into());
+                        ui.set_done_notes(lines(done_notes));
+                        ui.set_update_prompt("done".into());
+                    }
                 });
                 message
             }));
@@ -76,6 +103,7 @@ pub fn update_controls(ui: &AppWindow, shared: &server::Shared) {
     };
     let c = check.clone();
     ui.on_check_updates(move || c());
+    ui.on_notes_read(prefs::set_notes_read);
 
     let (start2, weak, rel) = (start.clone(), ui.as_weak(), release.clone());
     let install = Rc::new(move |quietly: bool| {
