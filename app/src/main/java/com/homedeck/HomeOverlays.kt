@@ -166,7 +166,8 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
     val pausedUntil by app.settingsRepo.alarmsPausedUntil.collectAsState(initial = 0L)
     val away by app.phone.away.collectAsState()
     val mutedUntil by app.mutedUntil.collectAsState()
-    val night = resolveNight(settings.themeMode, settings.inQuietHours(localDateTime(now)))
+    val covered by app.coverDims.collectAsState()
+    val night = covered || resolveNight(settings.themeMode, settings.inQuietHours(localDateTime(now)))
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.update(change) }
     QuickPanel(
         glucoseOn = settings.glucoseEnabled,

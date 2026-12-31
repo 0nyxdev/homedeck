@@ -14,6 +14,7 @@ internal val SETTINGS_PAGES = listOf(
         "Brightness" to "dayBrightnessPercent nightBrightness",
         "When idle" to "inactivityDimMinutes screenTimeoutMinutes",
         "Room light" to "ambientDim litRoomOverridesNight darkScreenOff darkScreenOffMinutes darkLux fullLux",
+        "Camera cover" to "cameraCoverDims",
         "Mute button" to "muteHours mutedBrightnessPercent muteScreenControl"),
     page("Quiet hours", "When the screen dims for the night",
         "Schedule" to "nightDimStartHour nightDimEndHour quietDays quietWeekendSeparate quietWeekendStartHour quietWeekendEndHour",
