@@ -58,6 +58,7 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 - [x] Glucose change per 5 minutes, beside the reading
 - [x] Wake PC button on the PC page while the PC is away (Wake on LAN, same network only) - `WakePcTest`. UNVERIFIED: waking a real PC.
 - [x] Background picture behind any page, chosen in the PC companion - `ClockWallpaperTest`, `wallpaper.rs` tests. Checked on a real Show.
+- [x] The Show as a PC screen: an extra one through Virtual Display Driver, or a copy of the main one, with touch - `screen.rs`, `ContractTest`. UNVERIFIED: the extra screen on a real desktop.
 - [x] Weather on the clock from Home Assistant, off by default - `HomeAssistantClientTest`
 - [ ] Quick controls overlay, app drawer, system settings access
 - [x] Signed APK release workflow: merging to `main` publishes one

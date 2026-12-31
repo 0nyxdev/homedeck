@@ -206,6 +206,9 @@ open class HomeDeckApp : Application() {
 
     val wallpaper by lazy { ClockWallpaper(filesDir) }
 
+    /** The paired PC offers one of its screens, as it last said. */
+    val pcScreen = MutableStateFlow(false)
+
     /** "12° Cloudy" from the Home Assistant weather entity for the clock; null when off or unavailable. */
     val weather = MutableStateFlow<String?>(null)
 

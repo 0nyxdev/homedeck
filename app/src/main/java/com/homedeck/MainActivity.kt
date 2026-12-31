@@ -80,6 +80,7 @@ import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
 import com.homedeck.home.HomePage
 import com.homedeck.media.ClockPcMedia
+import com.homedeck.media.MonitorPage
 import com.homedeck.media.PcMediaAction
 import com.homedeck.media.PcPage
 import com.homedeck.media.rememberPcMedia
@@ -425,6 +426,7 @@ private fun UpdateButton(app: HomeDeckApp, modifier: Modifier) {
 @Composable
 private fun PageDots(pagerState: PagerState, pages: List<Page>, modifier: Modifier, onTap: (Page) -> Unit) {
     val p = LocalPalette.current
+    if (pages.getOrNull(pagerState.currentPage) == Page.SCREEN) return // they would cover the PC's taskbar
     Row(modifier.padding(bottom = 4.dp)) {
         pages.forEachIndexed { i, page ->
             Box(
@@ -444,7 +446,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val p = LocalPalette.current
     // Saved, so rotation or process restore keeps the page; a cold start uses the configured default.
     var lastPage by rememberSaveable { mutableIntStateOf(-1) }
-    val pages by rememberUpdatedState(pagesShown(settings))
+    val pages by rememberUpdatedState(pagesShown(settings, app.pcScreen.collectAsState().value))
     val startPanel by rememberUpdatedState(settings.defaultPanel)
     fun restingPage() = restingPage(pages, startPanel)
     val pagerState = rememberPagerState(
@@ -505,11 +507,13 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
     }
 
-    // Idle return to the clock; any touch restarts the countdown. 0 disables it. Never in the middle of a spin or a vote.
+    // Idle return to the clock; any touch restarts the countdown. 0 disables it. Never in the middle of a spin or a vote,
+    // nor from the PC's screen, which is there to be looked at.
     var wheelTurning by remember { mutableStateOf(false) }
+    var monitorLive by remember { mutableStateOf(false) }
     LaunchedEffect(settings.autoReturnMinutes) {
-        snapshotFlow { Triple(touches.intValue, currentPage(), wheelTurning) }.collectLatest { (_, page, turning) ->
-            if (settings.autoReturnMinutes > 0 && page != restingPage() && !(page == Page.WHEEL && turning)) {
+        snapshotFlow { Triple(touches.intValue, currentPage(), if (currentPage() == Page.WHEEL) wheelTurning else monitorLive) }.collectLatest { (_, page, busy) ->
+            if (settings.autoReturnMinutes > 0 && page != restingPage() && !busy) {
                 delay(settings.autoReturnMinutes * MINUTE_MS)
                 pagerState.animateScrollToPage(pages.indexOf(restingPage()))
             }
@@ -543,6 +547,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                     )
                     Page.HOME -> HomePage(app.home, settings, onPage = { !covered && !settingsShown && currentPage() == Page.HOME })
                     Page.GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.GAMES })
+                    Page.SCREEN -> MonitorPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.SCREEN }, onLive = { monitorLive = it })
                     Page.PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing,
                         macs = app.settingsRepo.pcMacs.collectAsState(emptyList()).value, onPage = { !settingsShown && currentPage() == Page.PC })
                     Page.CLOCK -> {

@@ -18,6 +18,9 @@ pub fn follow(ui: &AppWindow, menu: &TrayMenu, handle: TrayIcon, shared: &server
         let Some(ui) = weak.upgrade() else { return };
         let connected = seen.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         ui.set_show_connected(connected);
+        if ui.window().is_visible() {
+            ui.set_pc_screen_driver(crate::screen::has_driver()); // installed meanwhile, or back from Remote Desktop
+        }
         if let Some(d) = dialer.get() {
             d.looking.store(ui.get_pair_open(), std::sync::atomic::Ordering::Relaxed);
         }

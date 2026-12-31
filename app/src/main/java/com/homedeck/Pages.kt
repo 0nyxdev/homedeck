@@ -7,6 +7,8 @@ import com.homedeck.settings.Settings
 internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) {
     WHEEL("panel-wheel", { it.wheelPage }),
     GAMES("panel-games", { it.gamesPage }),
+    /** Turned on in the companion, not in Settings. */
+    SCREEN("panel-screen", { false }),
     PC("panel-pc", { it.pcPage }),
     CLOCK("panel-clock", { it.clockPage }),
     GLUCOSE("panel-glucose", { it.glucoseEnabled && it.glucosePage }),
@@ -15,7 +17,8 @@ internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) 
 }
 
 /** Never empty: with every page turned off, the quick page still leads to Settings. */
-internal fun pagesShown(s: Settings): List<Page> = Page.entries.filter { it.shownWith(s) }.ifEmpty { listOf(Page.QUICK) }
+internal fun pagesShown(s: Settings, pcScreen: Boolean = false): List<Page> =
+    Page.entries.filter { if (it == Page.SCREEN) pcScreen else it.shownWith(s) }.ifEmpty { listOf(Page.QUICK) }
 
 internal val Panel.page get() = when (this) {
     Panel.CLOCK -> Page.CLOCK

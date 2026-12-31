@@ -67,9 +67,35 @@ class ContractTest {
         val (edits, sent) = answer("settings-edits") { it.syncSettings(report) }
         assertEquals(Json.parseToJsonElement(sample("settings-report")), Json.parseToJsonElement(sent))
         assertEquals(
-            SettingsEdits(8, mapOf("nightBrightness" to "10"), true, "LOW", 50, "low.mp3", true, HaCode("c", "http://localhost", "http://ha.example.test:8123"), 3, listOf("02:00:5e:10:00:ff"), "ab12"),
+            SettingsEdits(8, mapOf("nightBrightness" to "10"), true, "LOW", 50, "low.mp3", true, HaCode("c", "http://localhost", "http://ha.example.test:8123"), 3, listOf("02:00:5e:10:00:ff"), "ab12", screen = true),
             edits,
         )
+    }
+
+    @Test
+    fun readsThePcsScreen() {
+        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.certificate.encoded).joinToString("") { "%02x".format(it) }
+        MockWebServer().use { pc ->
+            pc.useHttps(HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory(), false)
+            pc.enqueue(MockResponse().setBody(okio.Buffer().writeLong(7).writeUtf8("jpeg")))
+            pc.enqueue(MockResponse().setResponseCode(204))
+            pc.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"Locked"}"""))
+            pc.enqueue(MockResponse().setResponseCode(204))
+            pc.start()
+            val client = PcClient(PcPairing.parse("https://localhost:${pc.port}/|$fingerprint|${"d".repeat(64)}")!!)
+            runBlocking {
+                val (id, jpeg) = client.screen(0)!!
+                assertEquals(7L to "jpeg", id to jpeg.decodeToString())
+                assertEquals(null, client.screen(id))
+                assertEquals("Locked", runCatching { client.screen(id) }.exceptionOrNull()?.message)
+                client.touchScreen(ScreenTouch(.5f, 1f, "scroll", -2))
+            }
+            assertEquals(listOf("/v1/screen/0", "/v1/screen/7", "/v1/screen/7"), List(3) { pc.takeRequest().path })
+            assertEquals("""{"x":0.5,"y":1.0,"action":"scroll","lines":-2}""", pc.takeRequest().body.readUtf8())
+        }
+        assertEquals("a slow drag still adds up", 2 to 5f, wheelNotches(65f, 30f))
+        assertEquals(-1 to -5f, wheelNotches(-35f, 30f))
     }
 
     /** The two are updated separately: what an older one leaves out must read as nothing new. */

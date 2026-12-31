@@ -51,6 +51,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
     scope.launch {
         settingsRepo.pcPairing.distinctUntilChanged().collectLatest { code ->
             val pairing = code?.let(PcPairing::parse)
+            if (pairing == null) pcScreen.value = false
             PcDoor.shared.pairedWith(pairing?.token)
             val client = PcClient(pairing ?: return@collectLatest)
             var applied = 0L
@@ -98,6 +99,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                 }
                 // The companion keeps asking until the status it gets back matches.
                 reply?.mute?.let { if (it != muteButton.value) setMute(it) }
+                reply?.screen?.let { pcScreen.value = it }
                 reply?.audio?.let { if (it) audio.start() else audio.stop() }
                 // "STOP" ends a held test early; stopTest never touches a real alarm.
                 reply?.testAlarm?.let { name ->

@@ -176,6 +176,9 @@ pub struct Edits {
     /// The picture for behind the clock, by its hash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wallpaper: Option<String>,
+    /// The Show has a page for this PC's screen; see [`crate::screen`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub screen: bool,
 }
 
 /// From Home Assistant's sign-in page, and the address that page was opened for. The Show turns it into a token, which
@@ -253,7 +256,7 @@ impl ShowSettings {
         let mut all = self.pending.take().map(|p| p.edits).unwrap_or_default();
         all.extend(edits);
         let id = self.next_request_id();
-        self.pending = Some(Edits { id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false, ha_sign_in: None, ha_entities: None, macs: Vec::new(), wallpaper: None });
+        self.pending = Some(Edits { id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false, ha_sign_in: None, ha_entities: None, macs: Vec::new(), wallpaper: None, screen: false });
         self.outcome = None;
     }
 
@@ -309,7 +312,7 @@ impl ShowSettings {
             None => (0, BTreeMap::new()),
         };
         let test_alarm = self.test_alarm.take().filter(|(_, asked)| asked.elapsed() < ASK_WAIT).map(|(kind, _)| kind);
-        Edits { id, edits, mute: self.mute(), test_alarm, test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false, ha_sign_in: self.ha_sign_in.take(), ha_entities: self.ha_request.map(|(id, _)| id), macs: Vec::new(), wallpaper: None }
+        Edits { id, edits, mute: self.mute(), test_alarm, test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false, ha_sign_in: self.ha_sign_in.take(), ha_entities: self.ha_request.map(|(id, _)| id), macs: Vec::new(), wallpaper: None, screen: false }
     }
 }
 
@@ -524,6 +527,7 @@ mod tests {
             ha_entities: Some(3),
             macs: vec!["02:00:5e:10:00:ff".into()],
             wallpaper: Some("ab12".into()),
+            screen: true,
         };
         assert_eq!(serde_json::to_value(edits).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/settings-edits.json")).unwrap());
 

@@ -209,6 +209,7 @@ const APP_SETTINGS: &[(&str, &str, &str)] = &[
     (APP, "Start in tray", "startup minimized hidden background"),
     (APP, "Glucose in tray", "icon reading taskbar"),
     (APP, "Play PC sound on the Echo Show", "audio speaker music experimental"),
+    (APP, "Use the Echo Show as a PC screen", "extra second monitor display virtual mirror wireless"),
     (APP, "Update automatically", "updates version check release"),
     (APP, "Pairing code", "pair connect connection unpair address"),
 ];

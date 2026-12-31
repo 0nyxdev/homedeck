@@ -123,6 +123,11 @@ export component AppWindow inherits Window {
     in property <bool> speaker-added;
     in property <bool> speaker-busy;
     callback play-on-show-toggled(bool);
+    in-out property <bool> pc-screen;
+    in-out property <bool> pc-screen-copy;
+    // Whether Windows has the driver an extra screen needs.
+    in property <bool> pc-screen-driver;
+    callback get-screen-driver();
     callback pref-toggled(string, bool);
     in property <string> companion-version;
     in property <string> show-version;
@@ -1274,6 +1279,38 @@ export component AppWindow inherits Window {
                                 enabled: !root.speaker-busy;
                                 checked <=> root.play-on-show;
                                 toggled => { root.play-on-show-toggled(self.checked); }
+                            }
+                        }
+                    }
+                    Rectangle { height: 12px; }
+                    Card {
+                        VerticalLayout {
+                            SettingRow {
+                                title: "Use the Echo Show as a PC screen";
+                                description: "Adds a page to the Echo Show. Tap to click, hold to right-click, swipe up or down to scroll.";
+                                Switch {
+                                    checked <=> root.pc-screen;
+                                    toggled => { root.pref-toggled("PcScreen", self.checked); }
+                                }
+                            }
+                            if root.pc-screen: SettingRow {
+                                divider: true;
+                                title: "What it shows";
+                                description: root.pc-screen-copy ? "The same as your main screen." : "A screen of its own, right of the others. It is there while that page is open; move it in Windows' display settings.";
+                                ComboBox {
+                                    model: ["Extra screen", "Copy of main screen"];
+                                    current-index: root.pc-screen-copy ? 1 : 0;
+                                    selected => {
+                                        root.pc-screen-copy = self.current-index == 1;
+                                        root.pref-toggled("PcScreenCopy", root.pc-screen-copy);
+                                    }
+                                }
+                            }
+                            if root.pc-screen && !root.pc-screen-copy && !root.pc-screen-driver: SettingRow {
+                                divider: true;
+                                title: "Virtual Display Driver isn't available";
+                                description: "An extra screen needs this free driver. It also can't be found during Remote Desktop.";
+                                PillButton { label: "Get it"; clicked => { root.get-screen-driver(); } }
                             }
                         }
                     }

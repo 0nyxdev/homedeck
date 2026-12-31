@@ -74,10 +74,12 @@ All requests need `Authorization: Bearer <token>`, except the pairing routes mar
 | POST | `/v1/pair` | No token: body `{device}`; `{id}`, and the PC shows an Allow prompt (409 while another Show is asking) |
 | GET | `/v1/pair/{id}` | No token: 202 waiting, 200 `{token}` once allowed (handed over once), 403 denied, 404 expired after 2 minutes |
 | DELETE | `/v1/pair/{id}` | No token: takes the prompt off the PC; 204 |
-| POST | `/v1/settings` | Body `{fields, applied, error?, status?, haEntities?}` from the Show; replies `{id, edits, mute?, testAlarm?, testVolume?, testSound?, audio?, haSignIn?, haEntities?, macs?, wallpaper?}` (id 0: nothing to apply; `mute` until the Show's status matches; `audio` while PC sound is turned on) |
+| POST | `/v1/settings` | Body `{fields, applied, error?, status?, haEntities?}` from the Show; replies `{id, edits, mute?, testAlarm?, testVolume?, testSound?, audio?, haSignIn?, haEntities?, macs?, wallpaper?, screen?}` (id 0: nothing to apply; `mute` until the Show's status matches; `audio` while PC sound is turned on) |
 | GET | `/v1/games` | `{ready, games: [{id, name, store, cover}]}`, most recently played first; `ready` is false during the first scan |
 | GET | `/v1/games/{id}/cover` | 160×240 JPEG, or 404 |
 | POST | `/v1/games/{id}` | Starts it: 204, 404 unknown, 500 `{error}` |
+| GET | `/v1/screen/{after}` | This PC's screen once it differs from picture number `after`: 8 bytes of number, then a JPEG; 204 when nothing changed for a second, 404 while switched off |
+| POST | `/v1/screen/touch` | Body `{x, y, action: tap/hold/scroll, lines?}`, `x` and `y` from 0 to 1 |
 | GET | `/v1/wallpaper` | The picture for behind the clock (JPEG), or 404; `wallpaper` above is its hash |
 | GET | `/v1/wheel` | The wheel as this PC sees it: `{me, group, people, slices, round?}`. Asking counts as having the page open |
 | GET | `/v1/wheel/cover` | Cover of the game it landed on, or 404 |

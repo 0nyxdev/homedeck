@@ -31,7 +31,7 @@ class ScreenTest {
     @Test
     fun pagesAreInSwipeOrderAndThereIsAlwaysOne() {
         assertEquals(listOf(Page.PC, Page.CLOCK, Page.GLUCOSE, Page.QUICK), pagesShown(Settings()))
-        assertEquals(Page.entries, pagesShown(Settings(wheelPage = true, gamesPage = true, homePage = true)))
+        assertEquals(Page.entries, pagesShown(Settings(wheelPage = true, gamesPage = true, homePage = true), pcScreen = true))
         assertEquals("no glucose, no page for it", listOf(Page.PC, Page.CLOCK, Page.QUICK), pagesShown(Settings(glucoseEnabled = false)))
         assertEquals(listOf(Page.QUICK), pagesShown(Settings(clockPage = false, pcPage = false, quickPage = false, glucosePage = false)))
     }

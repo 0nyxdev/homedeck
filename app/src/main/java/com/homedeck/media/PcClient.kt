@@ -100,8 +100,7 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
         val url = pairing.url.newBuilder().addPathSegments(path).addPathSegment(id).build()
         http.newCall(authorized(url).post(ByteArray(0).toRequestBody()).build()).execute().use {
             if (it.isSuccessful) return@use
-            val reason = runCatching { json.decodeFromString<PcError>(it.peekBody(1_024).string()).error }.getOrNull()
-            throw PcRefused(reason?.take(120)?.ifBlank { null } ?: failed)
+            throw PcRefused(reason(it) ?: failed)
         }
     }
 
@@ -123,6 +122,25 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
 
     /** The picture for behind the clock, or null when the PC has none. */
     suspend fun wallpaper(): ByteArray? = image(authorized(pairing.url.resolve("v1/wallpaper")!!).get().build())
+
+    /** The PC's screen once it differs from picture [after], and its number; null when it stayed the same for a second. */
+    suspend fun screen(after: Long): Pair<Long, ByteArray>? = withContext(Dispatchers.IO) {
+        http.newCall(authorized(pairing.url.resolve("v1/screen/$after")!!).get().build()).execute().use { response ->
+            if (response.code == 204) return@use null
+            if (!response.isSuccessful) throw PcRefused(reason(response) ?: "Your PC isn't sharing its screen.")
+            val body = okio.Buffer().write(response.body.readCapped(4_000_000, "Picture"))
+            body.readLong() to body.readByteArray()
+        }
+    }
+
+    suspend fun touchScreen(touch: ScreenTouch) = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(ScreenTouch.serializer(), touch).toRequestBody("application/json".toMediaType())
+        http.newCall(authorized(pairing.url.resolve("v1/screen/touch")!!).post(body).build()).execute().close()
+    }
+
+    /** What the PC said went wrong, if it did. */
+    private fun reason(response: okhttp3.Response): String? =
+        runCatching { json.decodeFromString<PcError>(response.peekBody(1_024).string()).error }.getOrNull()?.take(120)?.ifBlank { null }
 
     /** A button's picture bytes, or null when it has none. */
     suspend fun buttonImage(id: String): ByteArray? =

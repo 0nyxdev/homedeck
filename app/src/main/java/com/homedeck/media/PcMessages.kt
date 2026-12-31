@@ -87,6 +87,10 @@ internal data class SettingsReport(
 internal data class HaEntities(val request: Long, val devices: List<HomeEntity> = emptyList(), val error: String? = null)
 
 /** Edits waiting in the companion; id 0 means none. */
+/** A touch on the PC's screen: tap, hold or scroll, at [x] and [y] from 0 to 1. */
+@Serializable
+internal data class ScreenTouch(val x: Float, val y: Float, val action: String, val lines: Int = 0)
+
 @Serializable
 internal data class SettingsEdits(
     val id: Long = 0,
@@ -108,6 +112,8 @@ internal data class SettingsEdits(
     val macs: List<String> = emptyList(),
     /** Hash of the picture for behind the clock, fetched on its own when it changes. */
     val wallpaper: String? = null,
+    /** The PC offers one of its screens; see [MonitorPage]. */
+    val screen: Boolean = false,
 )
 
 @Serializable
