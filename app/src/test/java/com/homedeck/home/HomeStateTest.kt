@@ -32,6 +32,20 @@ class HomeStateTest {
         "preset_modes":["Advance Schedule","Boost 30m","Boost 1h","Cancel Overrides"]}}"""
 
     @Test
+    fun aRestartOpensWithTheLastAnswers() = MockWebServer().use { mock ->
+        val server = Server()
+        mock.dispatcher = server
+        server.states["light.desk"] = """{"state":"on"}"""
+        val base = mock.url("/").toString()
+        val file = java.io.File.createTempFile("home", ".json").apply { delete(); deleteOnExit() }
+        fun state() = HomeState(HomeAssistantClient(), { base to "made-up" }, CoroutineScope(Dispatchers.Unconfined), file)
+        runBlocking { state().refresh(listOf("light.desk")) }
+        val again = state()
+        assertNull(again.message)
+        assertEquals(listOf("On"), again.tiles.map { it.status })
+    }
+
+    @Test
     fun tilesSayWhatTheyAreAndDo() {
         assertEquals(HomeTile("light.desk", "Desk", "On", true, TileAction.Toggle, level = 0.2f),
             tile("light.desk", """{"state":"on","attributes":{"friendly_name":"Desk","brightness":51,"supported_color_modes":["color_temp","hs"]}}"""))
@@ -76,7 +90,7 @@ class HomeStateTest {
         mock.dispatcher = server
         val clock = longArrayOf(1_000)
         val base = mock.url("/").toString()
-        runBlocking { test(server, HomeState(HomeAssistantClient(), { base to "made-up" }, CoroutineScope(Dispatchers.Unconfined), { clock[0] }), clock) }
+        runBlocking { test(server, HomeState(HomeAssistantClient(), { base to "made-up" }, CoroutineScope(Dispatchers.Unconfined), now = { clock[0] }), clock) }
     }
 
     @Test

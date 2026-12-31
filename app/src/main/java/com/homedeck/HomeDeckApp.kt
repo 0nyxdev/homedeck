@@ -65,7 +65,7 @@ open class HomeDeckApp : Application() {
 
     /** Lives as long as the app: saves started from a screen finish even when that screen closes straight after. */
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val home by lazy { com.homedeck.home.HomeState(ha, ::haConfig, CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate)) }
+    val home by lazy { com.homedeck.home.HomeState(ha, ::haConfig, CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate), java.io.File(cacheDir, "home-tiles.json")) }
     val processStartMillis = System.currentTimeMillis()
     private val monitoringAudit by lazy { MonitoringAudit(this) }
     private val alarmFeed = AlarmFeed()

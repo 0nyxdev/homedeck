@@ -48,8 +48,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -140,14 +140,14 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-private val Stage = Color(0xFF0B0812)
-private val Cream = Color(0xFFFFF4DC)
-private val Quiet = Color(0xFF9A93AB)
-private val Yes = Color(0xFF3ED9B0)
-private val No = Color(0xFFFF6B5E)
+internal val Stage = Color(0xFF0B0812)
+internal val Cream = Color(0xFFFFF4DC)
+internal val Quiet = Color(0xFF9A93AB)
+internal val Yes = Color(0xFF3ED9B0)
+internal val No = Color(0xFFFF6B5E)
 
 /** Fat and friendly, for everything that shouts. Smaller writing stays in Inter. */
-private val Display = FontFamily(Font(R.font.lilita_one, FontWeight.Bold))
+internal val Display = FontFamily(Font(R.font.lilita_one, FontWeight.Bold))
 
 /** Words giving way to the next ones: out to the left, in from the right. */
 private fun passing(): ContentTransform =
@@ -164,7 +164,7 @@ private enum class Step { ASK, WAIT, PASSED, FAILED }
 private class Won(val view: WheelView, val pick: Int, val scene: Scene, val since: Long, val decided: Long, val cover: ImageBitmap?, val art: WheelArt?)
 
 /** Sizes here are parts of the screen, 480 to its height, so the wheel and the words around it always line up. */
-private class Units(val unit: Dp, private val density: androidx.compose.ui.unit.Density) {
+internal class Units(val unit: Dp, private val density: androidx.compose.ui.unit.Density) {
     val Int.u: Dp get() = unit * this
     val Int.t: TextUnit get() = with(density) { (unit * this@t).toSp() }
 }
@@ -316,10 +316,18 @@ private fun Game(state: WheelState, view: WheelView, units: Units, shown: () -> 
         val next = remember(view.people) { WheelRound("", players = view.people.filter { it.here }.map { it.id }) }
         Ballot(state, view, view.round ?: next, scene, clock, units)
         if (scene != Scene.LOBBY) {
-            TextButton(
-                onClick = { scope.launch { state.act("finish") } },
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.u),
-            ) { Text("Back to start", color = Cream) }
+            var asking by remember { mutableStateOf(false) }
+            // Top left: the only corner no state writes in.
+            Box(
+                Modifier.padding(10.u).size(52.u).clip(CircleShape).background(WheelInk.copy(alpha = .8f))
+                    .clickable(role = Role.Button) { asking = true },
+                Alignment.Center,
+            ) { Icon(Icons.Filled.Refresh, "Back to start", Modifier.size(28.u), tint = Cream) }
+            if (asking) WheelPrompt(
+                "Back to start?", "This round ends for everyone.", "Keep playing", "Start over",
+                onNo = { asking = false },
+                onYes = { asking = false; scope.launch { state.act("finish") } }, colour = No,
+            )
         }
     }
 }
@@ -413,7 +421,7 @@ private fun Turntable(state: WheelState, clock: LongState, view: () -> WheelView
         val inner = r * (1 - RIM)
         val at = across(angle, count)
         val under = at.toInt().coerceIn(0, count - 1)
-        rotate(angle, hub) {
+        rotate(angle + pegLead(count), hub) {
             drawImage(picture.image, Offset(hub.x - r, hub.y - r))
             // A changed list blends in rather than jumping.
             val before = faces[1]
@@ -949,7 +957,7 @@ private class Confetti(seed: Int) {
 
 /** Stands proud of the page, and goes down when pressed. */
 @Composable
-private fun BigButton(label: String, colour: Color, units: Units, modifier: Modifier = Modifier, height: Int = 92, ink: Color = WheelInk, onClick: () -> Unit) = with(units) {
+internal fun BigButton(label: String, colour: Color, units: Units, modifier: Modifier = Modifier, height: Int = 92, ink: Color = WheelInk, onClick: () -> Unit) = with(units) {
     var down by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (down) 1f else 0f, spring(.45f, 900f), label = "press")
     val shape = RoundedCornerShape((height / 3).u)

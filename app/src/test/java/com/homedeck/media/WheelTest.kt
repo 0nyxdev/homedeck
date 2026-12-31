@@ -82,6 +82,20 @@ class WheelTest {
     }
 
     @Test
+    fun thePointerFlicksAsTheSliceChanges() {
+        for (count in listOf(2, 7, 30, 100)) {
+            val flapper = Flapper()
+            val at = List(300) { 5.5f - it * .01f }
+            val bends = at.mapIndexed { i, a -> flapper.bend(1_000L + i * 16, a, count) }
+            for (i in 1 until at.size) {
+                val changed = kotlin.math.floor(at[i]) != kotlin.math.floor(at[i - 1])
+                if (changed) assertTrue("$count: bent until the slice changes", bends[i - 1] > 10 && bends[i - 1] >= bends[i - 2])
+                if (changed && i + 4 < at.size) assertTrue("$count: and off it right after", bends[i + 4] < bends[i - 1] / 2)
+            }
+        }
+    }
+
+    @Test
     fun drawingANameEndsOnTheSpinner() {
         for (count in 1..6) for (chosen in 0 until count) assertEquals(chosen, drawnName(DRAW_MS, chosen, count))
     }

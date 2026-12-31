@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -134,12 +132,12 @@ private fun GamesPage(state: GamesState?, addGame: (suspend (String) -> Unit)?, 
     var result by remember(state) { mutableStateOf<String?>(null) }
     var adding by remember(state) { mutableStateOf(false) }
     selected?.let { game ->
-        AlertDialog(
-            onDismissRequest = { if (!adding) selected = null },
-            title = { Text("Add to Game Night Wheel?") },
-            text = { Text(game.name) },
-            confirmButton = {
-                TextButton(enabled = !adding, onClick = {
+        val cover = state?.tile(game) as? Tile.Cover
+        WheelPrompt(
+            "Add to Game Night Wheel?", game.name, "Cancel", if (adding) "Adding…" else "Add",
+            onNo = { if (!adding) selected = null },
+            onYes = {
+                if (!adding) {
                     adding = true
                     scope.launch {
                         try {
@@ -154,10 +152,7 @@ private fun GamesPage(state: GamesState?, addGame: (suspend (String) -> Unit)?, 
                             selected = null
                         }
                     }
-                }) { Text(if (adding) "Adding…" else "Add") }
-            },
-            dismissButton = {
-                TextButton(enabled = !adding, onClick = { selected = null }) { Text("Cancel") }
+                }
             },
         )
     }

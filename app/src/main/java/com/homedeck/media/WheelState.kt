@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlin.math.PI
+import kotlin.math.atan
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
@@ -100,6 +101,12 @@ internal fun sliceAt(angle: Float, count: Int): Int = (across(angle, count)).toI
 internal fun across(angle: Float, count: Int): Float = ((-angle % 360f + 360f) % 360f) / 360f * count
 
 /**
+ * How many degrees past the middle a peg is when the pointer slips off it. The wheel is drawn this far ahead, so the
+ * pointer flicks onto a slice at the moment that slice counts as the one it is on. Less when the pegs are close together.
+ */
+internal fun pegLead(count: Int): Float = (180f / count).coerceAtMost(6f)
+
+/**
  * The pointer as a springy thing with weight. A peg pushes it along until it slips off; then it snaps back, past the
  * middle, and shivers to a stop. The wheel has the say while a peg touches it, and the spring the rest of the time.
  */
@@ -119,16 +126,16 @@ internal class Flapper {
             speed += (-STIFF * angle - DRAG * speed) * dt / 4
             angle += speed * dt / 4
         }
-        // Pegs come past as this counts down. They touch it over the same stretch of rim however many there are.
-        val toPeg = across - floor(across)
-        val touching = (count * .016f).coerceIn(.06f, .55f)
+        // The peg on its way carries the tip down with it, and lets go as [across] passes a whole number.
+        val toGo = across - floor(across)
+        val lead = pegLead(count)
+        val carried = bent(lead - toGo * 360f / count)
         val passed = floor(across) != floor(was)
         was = across
         val push = when {
-            toPeg < touching -> FURTHEST * (1 - toPeg / touching)
             // Went by between two frames: it was carried most of the way.
-            passed -> FURTHEST * (.65f + .35f * toPeg)
-            else -> 0f
+            passed -> bent(lead) * (.65f + .35f * toGo)
+            else -> carried
         }
         if (push > 0f && push > angle) {
             angle = push
@@ -138,7 +145,13 @@ internal class Flapper {
     }
 
     private companion object {
-        const val FURTHEST = 34f
+        /** In screen units, 480 to its height: the pegs' radius, pivot to peg, and how early the two meet. */
+        const val PEG = 290f
+        const val ARM = 55f
+        const val TOUCH = 6f
+
+        /** How far a peg this many degrees past the middle bends it; nothing, or less, before they meet. */
+        fun bent(past: Float) = atan((past * PI.toFloat() / 180 * PEG + TOUCH) / ARM) * 180 / PI.toFloat()
         /** About eight swings a second, dying out over four or five of them. */
         const val STIFF = 2_500f
         const val DRAG = 15f

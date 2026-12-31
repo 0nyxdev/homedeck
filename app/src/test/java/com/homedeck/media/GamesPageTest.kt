@@ -84,6 +84,14 @@ class GamesPageTest {
     }
 
     @Test
+    fun aRestartOpensWithTheLastList() {
+        val file = java.io.File(folder.root, "list.json")
+        fun state() = GamesState({ PcGames(true, listOf(PcGame("1", "One"))) }, { null }, {}, java.io.File(folder.root, "covers"), file)
+        kotlinx.coroutines.runBlocking { state().refresh() }
+        org.junit.Assert.assertEquals(listOf("One"), state().games.map { it.name })
+    }
+
+    @Test
     fun coversLoadFromTheScreenOutwardsAndNotTheWholeLibrary() {
         show(state())
         settle(100)
