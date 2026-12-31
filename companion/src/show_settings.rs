@@ -10,7 +10,7 @@ pub struct Field {
     pub key: String,
     pub section: String,
     pub label: String,
-    /// bool, number, text or choice.
+    /// bool, number, text, choice, days or order.
     #[serde(rename = "type")]
     pub kind: String,
     pub value: String,
@@ -80,6 +80,31 @@ impl Field {
         let (x, by) = (v.parse::<i64>().ok()?, if self.unit == "%" { 5 } else { 1 });
         let n = if up { (x.div_euclid(by) + 1) * by } else { ((x + by - 1).div_euclid(by) - 1) * by };
         Some(n.max(self.min.unwrap_or(0)).min(self.max.unwrap_or(i64::MAX)).to_string())
+    }
+}
+
+impl Field {
+    /// An order field's options as `value` puts them, any it doesn't name at the end. Blank is the order they come in.
+    pub fn ordered(&self, value: &str) -> Vec<&Choice> {
+        let mut all: Vec<&Choice> = self.options.iter().collect();
+        all.sort_by_key(|o| value.split(',').position(|v| v == o.value).unwrap_or(usize::MAX));
+        all
+    }
+
+    /// The order with the option drawn at `i` and the one after it swapped. Pages not shown keep their place.
+    pub fn swapped(&self, value: &str, i: usize) -> Option<String> {
+        let shown = self.ordered(value);
+        let (a, b) = (&shown.get(i)?.value, &shown.get(i + 1)?.value);
+        let mut names: Vec<&str> = value.split(',').filter(|v| !v.is_empty()).collect();
+        for o in &shown {
+            if !names.contains(&o.value.as_str()) {
+                names.push(&o.value);
+            }
+        }
+        let at = |v: &str| names.iter().position(|n| *n == v);
+        let (a, b) = (at(a)?, at(b)?);
+        names.swap(a, b);
+        Some(names.join(","))
     }
 }
 
@@ -435,6 +460,15 @@ mod tests {
         assert_eq!(colour.problem("#ffaa00"), None);
         assert!(colour.problem("ffaa0").is_some());
         assert_eq!(hex_rgb("FFAA00"), Some(0xFFAA00));
+    }
+
+    #[test]
+    fn pages_move_past_their_neighbour() {
+        let mut order = field("pageOrder", "order", "", "Page order");
+        order.options = ["PC", "CLOCK", "QUICK"].map(|v| Choice { value: v.into(), label: v.into() }).to_vec();
+        assert_eq!(order.swapped("", 1).unwrap(), "PC,QUICK,CLOCK");
+        assert_eq!(order.swapped("QUICK,HOME,PC", 0).unwrap(), "PC,HOME,QUICK,CLOCK", "hidden pages stay put, new ones go last");
+        assert_eq!(order.swapped("", 2), None);
     }
 
     #[test]

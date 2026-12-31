@@ -66,7 +66,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
             while (true) {
                 var unreachable = false
                 val reply = try {
-                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings), alarmSoundFiles(this@syncCompanionSettings))
+                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings), alarmSoundFiles(this@syncCompanionSettings), pcScreen.value)
                     val entities = entityLookup?.takeIf { it.isCompleted }?.await()
                     client.syncSettings(SettingsReport(fields, applied, error, showStatus(), entities))
                 } catch (e: CancellationException) {

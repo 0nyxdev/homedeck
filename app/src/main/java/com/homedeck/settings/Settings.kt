@@ -84,7 +84,7 @@ data class Settings(
     val glucosePage: Boolean = true,
     /** Blanks the display and mutes media while the physical mute mode is active. */
     val muteScreenControl: Boolean = false,
-    /** Adds a page right of the clock with [homeEntities] from Home Assistant and the state of [kumaUrl]. */
+    /** Adds a page with [homeEntities] from Home Assistant and the state of [kumaUrl]. */
     val homePage: Boolean = false,
     /** Home Assistant entity ids, in the order shown; see [entityIds]. */
     val homeEntities: String = "",
@@ -109,6 +109,8 @@ data class Settings(
     /** PC media controls on the clock, shown while the companion is paired. */
     val clockMediaControls: Boolean = true,
     val showPageIndicators: Boolean = true,
+    /** Names of the pages, left to right, separated by commas. Blank puts the clock in the middle. */
+    val pageOrder: String = "",
     val animationsEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val nightStyle: NightStyle = NightStyle.DIM_COLOUR,

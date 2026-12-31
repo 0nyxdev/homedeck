@@ -86,8 +86,12 @@ import com.homedeck.media.PcPage
 import com.homedeck.media.rememberPcMedia
 import com.homedeck.settings.NightStyle
 import com.homedeck.settings.OnboardingScreen
+import com.homedeck.settings.Page
 import com.homedeck.settings.Settings
 import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.page
+import com.homedeck.settings.pagesShown
+import com.homedeck.settings.restingPage
 import com.homedeck.ui.DayPalette
 import com.homedeck.ui.InterTypography
 import com.homedeck.ui.LocalPalette

@@ -180,6 +180,8 @@ export component AppWindow inherits Window {
     callback field-step(int, bool);
     // Flips one day (0 = Monday) of a days field.
     callback field-day(int, int);
+    // Swaps two neighbours of an order field: the one at this place, and the next.
+    callback field-swap(int, int);
     callback field-reset(int);
     callback search-changed(string);
     callback apply-show-settings();
@@ -623,6 +625,7 @@ export component AppWindow inherits Window {
                                                 chosen(c) => { root.field-chosen(f.index, c); }
                                                 step(up) => { root.field-step(f.index, up); }
                                                 day(d) => { root.field-day(f.index, d); }
+                                                swap(at) => { root.field-swap(f.index, at); }
                                             }
                                         }
                                     }

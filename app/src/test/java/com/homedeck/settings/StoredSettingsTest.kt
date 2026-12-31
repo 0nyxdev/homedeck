@@ -19,6 +19,7 @@ class StoredSettingsTest {
         field.set(s, when {
             field.name == "alarmSounds" -> mapOf(AlarmType.LOW to "low.mp3")
             field.name == "backgroundPages" -> setOf("HOME", "PC")
+            field.name == "pageOrder" -> "QUICK,CLOCK"
             field.name == "clockColorRgb" -> 0x123456
             old is Boolean -> !old
             old is Int -> if (old > 0) old - 1 else 1
@@ -75,7 +76,7 @@ class StoredSettingsTest {
             day_brightness default_panel full_lux games_page glucose_enabled glucose_page ha_base_url ha_weather_entity
             high_mgdl history_retention_days home_entities home_page hysteresis_mgdl inactivity_dim_minutes kuma_url
             lit_room_overrides_night llu_patient_id low_mgdl mute_hours mute_screen_control muted_brightness night_brightness
-            night_end night_start night_style onboarding_complete pc_page poll_interval_seconds quick_page quiet_days
+            night_end night_start night_style onboarding_complete page_order pc_page poll_interval_seconds quick_page quiet_days
             quiet_weekend quiet_weekend_end quiet_weekend_start remote_support screen_timeout_minutes show_page_indicators
             stale_minutes theme_mode units urgent_low_mgdl volume_keys_pc wheel_page
         """.trimIndent().replace('\n', ' ')

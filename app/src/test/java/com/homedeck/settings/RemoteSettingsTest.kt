@@ -14,7 +14,10 @@ class RemoteSettingsTest {
 
     @Test
     fun eachPageHasItsOwnBackgroundSwitch() {
-        assertEquals("every switch names a page", emptySet<String>(), BACKGROUND_PAGES.keys - com.homedeck.Page.entries.map { it.name }.toSet())
+        val order = remoteFields(Settings(pageOrder = "QUICK,CLOCK"), emptyMap(), pcScreen = true).first { it.key == "pageOrder" }
+        assertEquals("the automatic order, whatever is set", listOf("SCREEN", "PC", "CLOCK", "GLUCOSE", "QUICK"), order.options.map { it.value })
+        assertTrue(applyRemoteEdits(Settings(), mapOf("pageOrder" to "CLOCK,NOPE")).isFailure)
+        assertEquals("every switch names a page", emptySet<String>(), BACKGROUND_PAGES.keys - Page.entries.map { it.name }.toSet())
         val s = apply("backgroundHOME" to "true", "backgroundCLOCK" to "false").getOrThrow()
         assertEquals(setOf("HOME"), s.backgroundPages)
         assertEquals("true", remoteFields(s, emptyMap()).first { it.key == "backgroundHOME" }.value)

@@ -91,6 +91,7 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                     }
                 },
                 roomLux = app.roomLux.collectAsState().value,
+                pcScreen = app.pcScreen.collectAsState().value,
                 phoneStatus = run {
                     val away by app.phone.away.collectAsState()
                     val seen by app.phone.lastSeen.collectAsState()

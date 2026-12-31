@@ -204,6 +204,8 @@ internal fun SettingsScreen(
     phoneStatus: String? = null,
     /** The light sensor's reading now, in lux; null without a sensor or reading yet. */
     roomLux: Float? = null,
+    /** The page for the PC's screen is on, so it has a place in the order. */
+    pcScreen: Boolean = false,
 ) {
     val context = LocalContext.current
     // One draft of every plain value. The typed thresholds and colour keep their own text, so "3." survives typing.
@@ -405,7 +407,6 @@ internal fun SettingsScreen(
                                 }
                             }
                             Group("Interface") {
-                                ToggleRow("Page dots", d.showPageIndicators) { d = d.copy(showPageIndicators = it) }
                                 ToggleRow("Animations", d.animationsEnabled) { d = d.copy(animationsEnabled = it) }
                             }
                         }
@@ -584,12 +585,26 @@ internal fun SettingsScreen(
                                 ToggleRow("Game Night Wheel", d.wheelPage) { d = d.copy(wheelPage = it) }
                                 ToggleRow("Home", d.homePage) { d = d.copy(homePage = it) }
                             }
+                            Group("Order", footer = "Left to right. The clock is in the middle until you move a page.") {
+                                val shown = pagesShown(d, pcScreen)
+                                shown.forEachIndexed { i, page ->
+                                    RowShell {
+                                        Text(page.label, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                                        if (i > 0) Stepper("↑", "Move ${page.label} left") { d = d.copy(pageOrder = swappedPages(d.pageOrder, shown, i - 1)) }
+                                        Spacer(Modifier.width(8.dp))
+                                        if (i < shown.lastIndex) Stepper("↓", "Move ${page.label} right") { d = d.copy(pageOrder = swappedPages(d.pageOrder, shown, i)) }
+                                        else Spacer(Modifier.width(44.dp))
+                                    }
+                                }
+                                if (d.pageOrder.isNotEmpty()) ActionRow("Put the clock back in the middle") { d = d.copy(pageOrder = "") }
+                            }
                             Group("Clock appearance") {
                                 ChoiceRow("Clock font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
                             }
                             Group("Navigation", footer = "0 stays on the current screen.") {
                                 ChoiceRow("Start on", d.defaultPanel, Panel.entries, ::panelLabel) { d = d.copy(defaultPanel = it) }
                                 IntRow("Return to start after", d.autoReturnMinutes, "min") { d = d.copy(autoReturnMinutes = it) }
+                                ToggleRow("Page dots", d.showPageIndicators) { d = d.copy(showPageIndicators = it) }
                             }
                         }
                         SettingsPage.CONNECTIONS -> {
@@ -621,7 +636,7 @@ internal fun SettingsScreen(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
-                            Group("Home page", footer = "A page right of the clock. Uptime Kuma needs a published status page, not a login.") {
+                            Group("Home page", footer = "Uptime Kuma needs a published status page, not a login.") {
                                 ToggleRow("Home page, with Home Assistant and Uptime Kuma", d.homePage) { d = d.copy(homePage = it) }
                                 if (d.homePage) {
                                     TextRow("Entities", d.homeEntities, placeholder = "light.desk, climate.home, script.goodnight") { d = d.copy(homeEntities = it) }

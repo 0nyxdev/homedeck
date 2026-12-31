@@ -1,7 +1,11 @@
 package com.homedeck
 
+import com.homedeck.settings.Page
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
+import com.homedeck.settings.pagesShown
+import com.homedeck.settings.restingPage
+import com.homedeck.settings.swappedPages
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,9 +35,22 @@ class ScreenTest {
     @Test
     fun pagesAreInSwipeOrderAndThereIsAlwaysOne() {
         assertEquals(listOf(Page.PC, Page.CLOCK, Page.GLUCOSE, Page.QUICK), pagesShown(Settings()))
-        assertEquals(Page.entries, pagesShown(Settings(wheelPage = true, gamesPage = true, homePage = true), pcScreen = true))
+        val all = pagesShown(Settings(wheelPage = true, gamesPage = true, homePage = true), pcScreen = true)
+        assertEquals(listOf(Page.WHEEL, Page.GAMES, Page.SCREEN, Page.CLOCK, Page.PC, Page.GLUCOSE, Page.HOME, Page.QUICK), all)
         assertEquals("no glucose, no page for it", listOf(Page.PC, Page.CLOCK, Page.QUICK), pagesShown(Settings(glucoseEnabled = false)))
         assertEquals(listOf(Page.QUICK), pagesShown(Settings(clockPage = false, pcPage = false, quickPage = false, glucosePage = false)))
+    }
+
+    @Test
+    fun pagesCanBeMoved() {
+        val shown = pagesShown(Settings())
+        val order = swappedPages("", shown, 1)
+        assertEquals("PC,GLUCOSE,CLOCK,QUICK", order)
+        assertEquals("a page the order doesn't have goes last", listOf(Page.PC, Page.GLUCOSE, Page.CLOCK, Page.QUICK, Page.GAMES),
+            pagesShown(Settings(pageOrder = order, gamesPage = true)))
+        val hidden = pagesShown(Settings(pageOrder = order, glucosePage = false))
+        assertEquals(listOf(Page.PC, Page.CLOCK, Page.QUICK), hidden)
+        assertEquals("a hidden page keeps its place", "CLOCK,GLUCOSE,PC,QUICK", swappedPages(order, hidden, 0))
     }
 
     @Test

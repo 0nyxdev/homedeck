@@ -58,7 +58,8 @@ pub const PAGES: &[Page] = &[
     Page { name: "Pages", glyph: "\u{E7C3}", about: "The start page, and moving between pages", groups: &[
         group("Navigation", "", &["defaultPanel", "autoReturnMinutes", "showPageIndicators"]),
         group("Pages shown", "With every page off, quick controls still show.", &["clockPage", "pcPage", "quickPage", "glucosePage", "gamesPage", "wheelPage"]),
-        group("Home page", "Right of the clock. Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
+        group("Order", "", &["pageOrder"]),
+        group("Home page", "Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
             &["homePage", "homeEntities", "kumaUrl"]),
     ] },
     Page { name: CONNECTIONS, glyph: "\u{E71B}", about: "This PC, Home Assistant and updates", groups: &[

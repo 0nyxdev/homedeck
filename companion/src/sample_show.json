@@ -34,6 +34,7 @@
 {"key": "clockColorRgb", "section": "Display", "label": "Clock colour (hex RRGGBB, blank = theme)", "value": "", "type": "text"},
 {"key": "clockShowGlucose", "section": "Display", "label": "Glucose on clock", "value": "true", "type": "bool"},
 {"key": "showPageIndicators", "section": "Display", "label": "Page dots", "value": "true", "type": "bool"},
+{"key": "pageOrder", "section": "Screens", "label": "Page order (left to right, with the clock in the middle until you move a page)", "value": "PC,GAMES,CLOCK,HOME,QUICK", "type": "order", "options": [{"value": "GAMES", "label": "Games"}, {"value": "PC", "label": "PC"}, {"value": "CLOCK", "label": "Clock"}, {"value": "HOME", "label": "Home"}, {"value": "QUICK", "label": "Quick controls"}]},
 {"key": "animationsEnabled", "section": "Display", "label": "Animations", "value": "true", "type": "bool"},
 {"key": "glucoseEnabled", "section": "Glucose", "label": "Glucose readings and alarms (off = no alarms at all, not even urgent low)", "value": "true", "type": "bool"},
 {"key": "units", "section": "Glucose", "label": "Units", "value": "MMOL", "type": "choice", "options": [{"value": "MMOL", "label": "mmol/L"}, {"value": "MGDL", "label": "mg/dL"}]},
@@ -80,9 +81,9 @@
 {"key": "remoteSupport", "section": "Connections", "label": "Remote support (Tailscale)", "value": "false", "type": "bool"},
 {"key": "volumeKeysPc", "section": "Connections", "label": "Volume buttons control the PC while its music shows", "value": "true", "type": "bool"},
 {"key": "autoUpdate", "section": "Connections", "label": "Update the Echo Show by itself (when no alarm is on and nobody is using it)", "value": "true", "type": "bool"},
-{"key": "gamesPage", "section": "Connections", "label": "Games page, left of the PC page", "value": "false", "type": "bool"},
+{"key": "gamesPage", "section": "Connections", "label": "Games page", "value": "false", "type": "bool"},
 {"key": "wheelPage", "section": "Connections", "label": "Game wheel page, for picking a game with friends", "value": "false", "type": "bool"},
-{"key": "homePage", "section": "Connections", "label": "Home page, right of the clock, with Home Assistant and Uptime Kuma", "value": "true", "type": "bool"},
+{"key": "homePage", "section": "Connections", "label": "Home page, with Home Assistant and Uptime Kuma", "value": "true", "type": "bool"},
 {"key": "homeEntities", "section": "Connections", "label": "Home Assistant entities to show (e.g. light.desk, climate.home)", "value": "climate.home, light.desk", "type": "text"},
 {"key": "kumaUrl", "section": "Connections", "label": "Uptime Kuma status page (e.g. http://host:3001/status/main, blank = off)", "value": "", "type": "text"}
 ]}

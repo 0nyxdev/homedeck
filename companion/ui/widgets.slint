@@ -205,6 +205,7 @@ export component FieldControl inherits HorizontalLayout {
     callback chosen(int);
     callback step(bool);
     callback day(int);
+    callback swap(int);
     if f.kind == "bool": Switch {
         property <bool> on: f.value == "true";
         checked: f.value == "true";
@@ -287,6 +288,17 @@ export component FieldControl inherits HorizontalLayout {
         changed value => { if self.text != self.value { self.text = self.value; } }
         accessible-label: f.label;
         edited(t) => { root.edited(t); }
+    }
+    if f.kind == "order": VerticalLayout {
+        spacing: 4px;
+        width: 220px;
+        for name[i] in f.options: HorizontalLayout {
+            spacing: 6px;
+            Text { text: name; font-size: 13px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            IconButton { glyph: "\u{E70E}"; label: "Move " + name + " left"; enabled: i > 0; clicked => { root.swap(i - 1); } }
+            IconButton { glyph: "\u{E70D}"; label: "Move " + name + " right"; enabled: i < f.options.length - 1; clicked => { root.swap(i); } }
+        }
+        if f.value != "": PillButton { label: "Clock in the middle"; clicked => { root.edited(""); } }
     }
     if f.kind == "days": HorizontalLayout {
         spacing: 6px;
