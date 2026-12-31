@@ -74,6 +74,38 @@ pub fn parse_release(json: &serde_json::Value) -> Option<Release> {
     Some(Release { version, apk: find("", ".apk"), exe: find("homedeck-companion-", ".exe") })
 }
 
+/// The points under "What's new" in a release's text; WHATSNEW.md is where they are written.
+fn notes(body: &str) -> impl Iterator<Item = String> + '_ {
+    body.lines()
+        .map(str::trim)
+        .skip_while(|l| !l.eq_ignore_ascii_case("## What's new"))
+        .skip(1)
+        .take_while(|l| !l.starts_with('#'))
+        .filter_map(|l| l.strip_prefix("- ").or(l.strip_prefix("* ")))
+        .map(|l| l.replace("**", ""))
+}
+
+/// What someone going from version `after` to `up_to` gets, over every release between, in the order of `releases`.
+pub fn whats_new(releases: &serde_json::Value, after: &str, up_to: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for r in releases.as_array().into_iter().flatten() {
+        let tag = r["tag_name"].as_str().unwrap_or_default();
+        if newer(tag, after) && !newer(tag, up_to) {
+            for n in notes(r["body"].as_str().unwrap_or_default()) {
+                if !all.contains(&n) {
+                    all.push(n);
+                }
+            }
+        }
+    }
+    all
+}
+
+/// The recent releases, newest first, for [`whats_new`].
+pub fn releases() -> Result<serde_json::Value, String> {
+    get(&format!("https://api.github.com/repos/{REPO}/releases"), "application/vnd.github+json")?.read_json().map_err(|e| e.to_string())
+}
+
 pub fn latest() -> Result<Release, String> {
     let json: serde_json::Value = get(&format!("https://api.github.com/repos/{REPO}/releases/latest"), "application/vnd.github+json")?
         .read_json()
@@ -157,6 +189,19 @@ mod tests {
         assert!(newer("v2026.12.0", "dev"));
         assert!(!newer("2026.12.0", "2026.12.0"));
         assert!(!newer("2026.11.5", "2026.12.0"));
+    }
+
+    #[test]
+    fn whats_new_covers_every_release_since_the_one_installed() {
+        let releases = serde_json::json!([
+            {"tag_name": "v2026.12.78", "body": "## What's new\r\n- **Weather** on the clock\r\n\r\n## What's Changed\r\n* Tidy up by @x"},
+            {"tag_name": "v2026.12.77", "body": "## What's new\n* Faster wheel"},
+            {"tag_name": "v2026.12.76", "body": "## What's new\n- Old"},
+            {"tag_name": "v2026.12.75", "body": null}
+        ]);
+        assert_eq!(whats_new(&releases, "2026.12.76", "2026.12.78"), ["Weather on the clock", "Faster wheel"]);
+        assert_eq!(whats_new(&releases, "2026.12.76", "2026.12.77"), ["Faster wheel"]);
+        assert!(whats_new(&releases, "2026.12.78", "2026.12.78").is_empty());
     }
 
     #[test]

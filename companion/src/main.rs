@@ -28,12 +28,15 @@ mod wheel_net;
 mod buttons_tab;
 mod pair_tab;
 mod prefs;
+mod screen;
 mod show_tab;
 mod snapshots;
 mod status;
 mod tray;
 mod tray_status;
 mod updates_tab;
+mod wake;
+mod wallpaper;
 mod wheel_tab;
 
 use pairing::Pairing;
@@ -80,6 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pair: Default::default(),
         hide_card: Arc::new((!prefs::pref("ShowMusicCard", true)).into()),
         audio: Arc::new(prefs::pref("PlayOnShow", false).into()),
+        screen: screen::Screen::new(prefs::pref("PcScreen", false), prefs::pref("PcScreenCopy", false)),
         wheel: wheel::Wheel::load(),
         dialer: Default::default(),
     };
@@ -104,10 +108,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_tray_glucose(prefs::pref("TrayGlucose", true));
     ui.set_show_music_card(prefs::pref("ShowMusicCard", true));
     ui.set_play_on_show(prefs::pref("PlayOnShow", false));
-    let (weak, hide_card) = (ui.as_weak(), shared.hide_card.clone());
+    ui.set_pc_screen(prefs::pref("PcScreen", false));
+    ui.set_pc_screen_copy(prefs::pref("PcScreenCopy", false));
+    ui.set_pc_screen_driver(screen::has_driver());
+    ui.on_get_screen_driver(|| {
+        let _ = action::run(&action::Action::Url { url: screen::DRIVER_PAGE.into() });
+    });
+    let (weak, hide_card, pc_screen) = (ui.as_weak(), shared.hide_card.clone(), shared.screen.clone());
     ui.on_pref_toggled(move |name, on| {
         if name == "ShowMusicCard" {
             hide_card.store(!on, std::sync::atomic::Ordering::Relaxed);
+        }
+        if name == "PcScreen" {
+            pc_screen.on.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+        if name == "PcScreenCopy" {
+            pc_screen.copy.store(on, std::sync::atomic::Ordering::Relaxed);
         }
         if prefs::set_pref(&name, on).is_err() {
             if let Some(ui) = weak.upgrade() {
@@ -126,6 +142,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if snapshot_dir.is_none() {
         shared.wheel.run();
+        shared.screen.watch();
         wheel_net::spawn(shared.wheel.clone());
     }
     wheel_tab::wheel_controls(&ui, &shared);
@@ -218,6 +235,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Only now: a new version that can't get this far must not take the last working one with it.
     updater::cleanup_old();
     slint::run_event_loop_until_quit()?;
+    shared.screen.close();
     Ok(())
 }
 

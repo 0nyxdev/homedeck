@@ -13,6 +13,26 @@ class RemoteSettingsTest {
     private fun apply(vararg edits: Pair<String, String>) = applyRemoteEdits(base, edits.toMap())
 
     @Test
+    fun eachPageHasItsOwnBackgroundSwitch() {
+        val order = remoteFields(Settings(pageOrder = "QUICK,CLOCK"), emptyMap(), pcScreen = true).first { it.key == "pageOrder" }
+        assertEquals("the automatic order, whatever is set", listOf("SCREEN", "PC", "CLOCK", "GLUCOSE", "QUICK"), order.options.map { it.value })
+        assertTrue(applyRemoteEdits(Settings(), mapOf("pageOrder" to "CLOCK,NOPE")).isFailure)
+        assertEquals("every switch names a page", emptySet<String>(), BACKGROUND_PAGES.keys - Page.entries.map { it.name }.toSet())
+        val s = apply("backgroundHOME" to "true", "backgroundCLOCK" to "false").getOrThrow()
+        assertEquals(setOf("HOME"), s.backgroundPages)
+        assertEquals("true", remoteFields(s, emptyMap()).first { it.key == "backgroundHOME" }.value)
+    }
+
+    @Test
+    fun weatherOnTheClockIsASwitchThatKeepsAChosenEntity() {
+        val on = apply("clockWeather" to "true").getOrThrow()
+        assertEquals("auto", on.haWeatherEntity)
+        assertEquals("weather.home", apply("clockWeather" to "true", "haWeatherEntity" to "weather.home").getOrThrow().haWeatherEntity)
+        assertEquals("weather.home", applyRemoteEdits(base.copy(haWeatherEntity = "weather.home"), mapOf("clockWeather" to "true")).getOrThrow().haWeatherEntity)
+        assertEquals("", applyRemoteEdits(on, mapOf("clockWeather" to "false")).getOrThrow().haWeatherEntity)
+    }
+
+    @Test
     fun echoingEveryCurrentValueChangesNothing() {
         val fields = remoteFields(base, mapOf("AA:BB:CC:DD:EE:FF" to "Pixel"))
         assertEquals(fields.size, fields.map { it.key }.toSet().size)

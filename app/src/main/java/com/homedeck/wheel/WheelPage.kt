@@ -68,7 +68,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
@@ -130,6 +132,7 @@ import com.homedeck.media.WheelRound
 import com.homedeck.media.WheelSeat
 import com.homedeck.media.WheelView
 import com.homedeck.ui.Inter
+import com.homedeck.ui.Skeleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
@@ -137,6 +140,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -183,7 +187,8 @@ private const val TIP_X = HUB_X + RADIUS * (1 - RIM) + 6
 /** Pick a game with friends: someone at random spins, and everyone votes on where it lands. */
 @Composable
 internal fun WheelPage(code: String?, onPage: () -> Boolean, silent: () -> Boolean, onTurning: (Boolean) -> Unit) {
-    val state = remember(code) { code?.let(PcPairing::parse)?.let { WheelState(PcClient(it)) } }
+    val saved = File(LocalContext.current.cacheDir, "wheel.json")
+    val state = remember(code) { code?.let(PcPairing::parse)?.let { WheelState(PcClient(it), saved = saved) } }
     WheelPage(state, onPage, silent, onTurning)
 }
 
@@ -214,7 +219,8 @@ internal fun WheelPage(state: WheelState?, onPage: () -> Boolean, silent: () -> 
         val units = remember(maxHeight, density) { Units(maxHeight / 480, density) }
         val view = state?.view
         if (state == null || view == null) {
-            with(units) {
+            if (state?.loading == true) Coming(units, onPage)
+            else with(units) {
                 Text(
                     if (state == null) "Pair a PC on the PC page to play the game wheel." else state.message,
                     Modifier.align(Alignment.Center).padding(60.u), color = Quiet, fontSize = 24.t, textAlign = TextAlign.Center,
@@ -222,6 +228,20 @@ internal fun WheelPage(state: WheelState?, onPage: () -> Boolean, silent: () -> 
             }
         } else {
             Game(state, view, units, { shown }, silent, onTurning)
+        }
+    }
+}
+
+/** The wheel and the words beside it, before the PC has said what is on it. */
+@Composable
+private fun Coming(units: Units, onPage: () -> Boolean) = with(units) {
+    val r = (RADIUS * (1 - RIM)).toInt()
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        Skeleton(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset((HUB_X.toInt() - r).u, (HUB_Y.toInt() - r).u).size((r * 2).u), onPage, CircleShape, Cream)
+        Column(Modifier.offset(x = 620.u).width(300.u).fillMaxHeight(), Arrangement.spacedBy(20.u, Alignment.CenterVertically)) {
+            Skeleton(Modifier.size(300.u, 96.u), onPage, colour = Cream)
+            Skeleton(Modifier.size(200.u, 48.u), onPage, colour = Cream)
+            Skeleton(Modifier.size(300.u, 78.u), onPage, colour = Cream)
         }
     }
 }

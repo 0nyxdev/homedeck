@@ -6,6 +6,7 @@ import com.homedeck.alarm.validSoundName
 import com.homedeck.glucose.GlucoseUnit
 import com.homedeck.glucose.MGDL_PER_MMOL
 import com.homedeck.glucose.formatGlucose
+import com.homedeck.home.AUTO_WEATHER
 import com.homedeck.home.kumaApi
 import kotlin.math.roundToInt
 
@@ -22,7 +23,15 @@ enum class ThemeMode { AUTO, DAY, NIGHT }
 /** Night look: the normal range colours dimmed (default, readable), or all-red for dark adaptation. */
 enum class NightStyle { DIM_COLOUR, RED }
 enum class ClockFont { SANS, SERIF, MONO }
-enum class ClockBackdrop { NONE, AURORA, STARS }
+enum class ClockBackdrop { NONE, AURORA, STARS, PICTURE }
+
+/** The pages that can have the background, by the name of their Page, with what Settings calls them. */
+internal val BACKGROUND_PAGES = linkedMapOf(
+    "CLOCK" to "Clock", "PC" to "PC", "HOME" to "Home", "GLUCOSE" to "Glucose", "GAMES" to "Games", "WHEEL" to "Game wheel", "QUICK" to "Quick controls",
+)
+
+internal fun Settings.withBackground(page: String, on: Boolean): Settings =
+    copy(backgroundPages = if (on) backgroundPages + page else backgroundPages - page)
 
 /** Inclusive ranges enforced by [Settings.validationError] and clamped on load. */
 object SettingsLimits {
@@ -59,7 +68,7 @@ data class Settings(
     val lluEmailPresent: Boolean = false,
     val lluPatientId: String = "",
     val haBaseUrl: String = "",
-    /** A Home Assistant weather entity (weather.home) shown on the clock; blank shows none. */
+    /** A Home Assistant weather entity (weather.home) shown on the clock, or [AUTO_WEATHER]; blank shows none. */
     val haWeatherEntity: String = "",
     /** The Show's volume buttons change the PC's volume while PC music is on screen. */
     val volumeKeysPc: Boolean = true,
@@ -75,7 +84,7 @@ data class Settings(
     val glucosePage: Boolean = true,
     /** Blanks the display and mutes media while the physical mute mode is active. */
     val muteScreenControl: Boolean = false,
-    /** Adds a page right of the clock with [homeEntities] from Home Assistant and the state of [kumaUrl]. */
+    /** Adds a page with [homeEntities] from Home Assistant and the state of [kumaUrl]. */
     val homePage: Boolean = false,
     /** Home Assistant entity ids, in the order shown; see [entityIds]. */
     val homeEntities: String = "",
@@ -90,14 +99,18 @@ data class Settings(
     val clockLeadingZero: Boolean = true,
     val clockFont: ClockFont = ClockFont.SANS,
     val clockBold: Boolean = false,
-    /** Slowly moving screensaver drawn behind the clock. */
+    /** Drawn behind the pages in [backgroundPages], moving slowly: a pattern, or the picture chosen in the companion. */
     val clockBackdrop: ClockBackdrop = ClockBackdrop.NONE,
+    /** Keys of [BACKGROUND_PAGES]. */
+    val backgroundPages: Set<String> = setOf("CLOCK"),
     /** 0xRRGGBB, or null for the theme colour. */
     val clockColorRgb: Int? = null,
     val clockShowGlucose: Boolean = true,
     /** PC media controls on the clock, shown while the companion is paired. */
     val clockMediaControls: Boolean = true,
     val showPageIndicators: Boolean = true,
+    /** Names of the pages, left to right, separated by commas. Blank puts the clock in the middle. */
+    val pageOrder: String = "",
     val animationsEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val nightStyle: NightStyle = NightStyle.DIM_COLOUR,
@@ -172,6 +185,10 @@ fun displayToMgdl(text: String, units: GlucoseUnit): Int? {
 /** A threshold as typed, in mg/dL. mmol/L text is rounded, so text that still reads as [stored] keeps its exact value. */
 internal fun typedThreshold(text: String, stored: Int, units: GlucoseUnit): Int? =
     if (text.trim() == formatGlucose(stored.toDouble(), units)) stored else displayToMgdl(text, units)
+
+/** Weather on the clock on or off; on finds a weather entity unless one is chosen already. */
+internal fun Settings.withClockWeather(on: Boolean): Settings =
+    copy(haWeatherEntity = if (!on) "" else haWeatherEntity.ifBlank { AUTO_WEATHER })
 
 /** Whether two base URLs are the same address, however they were typed. */
 internal fun sameServer(a: String, b: String): Boolean = a.trim().trimEnd('/').equals(b.trim().trimEnd('/'), ignoreCase = true)

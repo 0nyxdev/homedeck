@@ -64,8 +64,10 @@ internal class GamesState(
     var games by mutableStateOf(runCatching { Json.decodeFromString<PcGames>(saved!!.readText()).games }.getOrDefault(emptyList()))
         private set
     /** Why there is nothing to show, or what happened to the last tap. */
-    var message by mutableStateOf(if (games.isEmpty()) "Looking for games on your PC…" else "")
+    var message by mutableStateOf(if (games.isEmpty()) LOOKING else "")
         private set
+    /** Not known yet, rather than none. */
+    val waiting get() = games.isEmpty() && message == LOOKING
     /** Goes up when a tile on screen is ready, so the grid is drawn again. */
     var arrived by mutableIntStateOf(0)
         private set
@@ -221,6 +223,8 @@ internal class GamesState(
     }
 
     private companion object {
+        const val LOOKING = "Looking for games on your PC…"
+
         /** The PC chooses the ids, so none is used as a path. */
         fun fileName(id: String) = MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
     }

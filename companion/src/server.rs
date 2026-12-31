@@ -28,6 +28,7 @@ pub struct Shared {
     pub hide_card: Arc<std::sync::atomic::AtomicBool>,
     /// The "Play PC sound on the Echo Show" switch.
     pub audio: Arc<std::sync::atomic::AtomicBool>,
+    pub screen: Arc<crate::screen::Screen>,
     /// The game wheel, shared with friends' companions.
     pub wheel: Arc<crate::wheel::Wheel>,
     /// Keeps the connections to the Show; empty in snapshots, which have no server.
@@ -211,6 +212,7 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str) -> Reply
             }
             _ => Reply::empty(404),
         },
+        (Method::Get, "/v1/wallpaper") => Reply::file(crate::wallpaper::image(), "image/jpeg"),
         (Method::Get, "/v1/buttons") => {
             // Copied out: asking Windows about the microphone can take a while, and the window needs the lock.
             let list = shared.buttons.read().unwrap().clone();
@@ -244,7 +246,7 @@ fn settings_route(shared: &Shared, method: &Method, path: &str, body: &[u8]) -> 
     }
     let Ok(report) = serde_json::from_slice(body) else { return Some(Reply::empty(400)) };
     let audio = shared.audio.load(std::sync::atomic::Ordering::Relaxed);
-    Some(Reply::json(&crate::show_settings::Edits { audio, ..shared.settings.lock().unwrap().report(report) }))
+    Some(Reply::json(&crate::show_settings::Edits { audio, macs: crate::wake::macs(), wallpaper: crate::wallpaper::hash(), screen: shared.screen.on.load(std::sync::atomic::Ordering::Relaxed), ..shared.settings.lock().unwrap().report(report) }))
 }
 
 /// The game wheel, apart from starting a game: asked for several times a second, and nothing to do with Windows, so it
@@ -285,6 +287,26 @@ fn wheel_route(wheel: &Arc<crate::wheel::Wheel>, method: &Method, path: &str, bo
         _ => return None,
     };
     Some(if done { Reply::json(&wheel.view()) } else { Reply::empty(409) })
+}
+
+/// This PC's screen, while it is switched on: a picture takes up to a second to change, so it is waited for on the
+/// connection's own thread.
+fn screen_route(screen: &crate::screen::Screen, method: &Method, path: &str, body: &[u8]) -> Option<Reply> {
+    let rest = path.strip_prefix("/v1/screen/")?;
+    if !screen.on.load(std::sync::atomic::Ordering::Relaxed) {
+        return Some(Reply::empty(404));
+    }
+    Some(match (method, rest) {
+        (Method::Post, "touch") => Reply::did(screen.touch(body)),
+        (Method::Get, after) => match after.parse().map(|after| screen.frame(after)) {
+            // Its number in the first 8 bytes, to ask for the next one with.
+            Ok(Ok(Some((id, jpeg)))) => Reply { status: 200, body: [&id.to_be_bytes()[..], &jpeg].concat(), content_type: "application/octet-stream".into() },
+            Ok(Ok(None)) => Reply::empty(204),
+            Ok(Err(e)) => Reply::error(409, &e),
+            Err(_) => Reply::empty(400),
+        },
+        _ => Reply::empty(404),
+    })
 }
 
 pub fn authorized(header: Option<&str>, token: &str) -> bool {
@@ -364,7 +386,8 @@ fn answer(shared: &Shared, jobs: &mpsc::Sender<Job>, request: Request) -> Answer
         }));
     }
     let direct = settings_route(shared, &request.method, &request.path, &request.body)
-        .or_else(|| wheel_route(&shared.wheel, &request.method, &request.path, &request.body));
+        .or_else(|| wheel_route(&shared.wheel, &request.method, &request.path, &request.body))
+        .or_else(|| screen_route(&shared.screen, &request.method, &request.path, &request.body));
     if let Some(reply) = direct {
         return Answer::Reply(reply);
     }
@@ -417,6 +440,7 @@ mod tests {
             pair: Default::default(),
             hide_card: Default::default(),
             audio: Default::default(),
+            screen: Default::default(),
             wheel: Default::default(),
             dialer: Default::default(),
         }
@@ -473,6 +497,10 @@ mod tests {
 
         s.audio.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(matches!(ask("/v1/audio", Some("Bearer t")), Answer::Stream(_)));
+        assert!(matches!(ask("/v1/screen/0", Some("Bearer t")), Answer::Reply(r) if r.status == 404), "nobody sees the screen until it is switched on");
+        s.screen.on.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(matches!(ask("/v1/screen/0", Some("Bearer x")), Answer::Last(r) if r.status == 401));
+        assert!(matches!(ask("/v1/screen/x", Some("Bearer t")), Answer::Reply(r) if r.status == 400));
         std::thread::spawn(move || queue.recv().map(|job| job.reply.send(Reply::empty(204))));
         assert!(matches!(ask("/v1/media", Some("Bearer t")), Answer::Reply(r) if r.status == 204));
         assert_eq!(*s.show_ip.lock().unwrap(), Some(from));

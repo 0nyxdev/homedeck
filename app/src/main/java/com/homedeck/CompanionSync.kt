@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
@@ -50,6 +51,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
     scope.launch {
         settingsRepo.pcPairing.distinctUntilChanged().collectLatest { code ->
             val pairing = code?.let(PcPairing::parse)
+            if (pairing == null) pcScreen.value = false
             PcDoor.shared.pairedWith(pairing?.token)
             val client = PcClient(pairing ?: return@collectLatest)
             var applied = 0L
@@ -64,7 +66,7 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
             while (true) {
                 var unreachable = false
                 val reply = try {
-                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings), alarmSoundFiles(this@syncCompanionSettings))
+                    val fields = remoteFields(settingsRepo.settings.first(), pairedDevices(this@syncCompanionSettings), RemoteSupport.available(this@syncCompanionSettings), alarmSoundFiles(this@syncCompanionSettings), pcScreen.value)
                     val entities = entityLookup?.takeIf { it.isCompleted }?.await()
                     client.syncSettings(SettingsReport(fields, applied, error, showStatus(), entities))
                 } catch (e: CancellationException) {
@@ -87,8 +89,17 @@ internal fun HomeDeckApp.syncCompanionSettings(scope: CoroutineScope) {
                     nextSearch = SystemClock.elapsedRealtime() + searchGap
                     searchGap = (searchGap * 2).coerceAtMost(PC_SEARCH_MAX_MS)
                 }
+                reply?.macs?.let { if (it != settingsRepo.pcMacs.first()) settingsRepo.setPcMacs(it) }
+                reply?.wallpaper?.let { hash ->
+                    try {
+                        wallpaper.update(hash) { client.wallpaper() }
+                    } catch (_: IOException) {
+                        // Asked for again on the next round.
+                    }
+                }
                 // The companion keeps asking until the status it gets back matches.
                 reply?.mute?.let { if (it != muteButton.value) setMute(it) }
+                reply?.screen?.let { pcScreen.value = it }
                 reply?.audio?.let { if (it) audio.start() else audio.stop() }
                 // "STOP" ends a held test early; stopTest never touches a real alarm.
                 reply?.testAlarm?.let { name ->

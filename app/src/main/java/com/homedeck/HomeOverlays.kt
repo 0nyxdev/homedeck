@@ -3,18 +3,41 @@ package com.homedeck
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.homedeck.media.HaCode
 import com.homedeck.alarm.AlarmController
 import com.homedeck.diagnostics.DiagnosticsScreen
@@ -80,7 +103,7 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                 onTestConnection = { report -> scope.launch { report(app.testConnections()) } },
                 version = app.updater.current,
                 update = app.updater.state.collectAsState().value,
-                onUpdate = { app.updateNow() },
+                onUpdate = { if (app.updater.state.value.version != null) app.updater.prompt.value = true else app.updateNow() },
                 onClearHistory = {
                     app.scope.launch {
                         app.restartMonitoring {
@@ -91,6 +114,7 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                     }
                 },
                 roomLux = app.roomLux.collectAsState().value,
+                pcScreen = app.pcScreen.collectAsState().value,
                 phoneStatus = run {
                     val away by app.phone.away.collectAsState()
                     val seen by app.phone.lastSeen.collectAsState()
@@ -159,4 +183,58 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
         onBrightness = { pct -> update { if (night) it.copy(nightBrightness = pct) else it.copy(dayBrightnessPercent = pct) } },
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+/**
+ * What is in the update that is waiting, before it is installed, and what came with the last one, after. The second waits
+ * for a touch: an update can install itself, and the clock isn't to be covered while nobody is there to read it.
+ */
+@Composable
+internal fun UpdatePrompts(app: HomeDeckApp, touches: IntState) {
+    val updater = app.updater
+    val asked by updater.prompt.collectAsState()
+    val update by updater.state.collectAsState()
+    val installed by updater.installed.collectAsState()
+    val touched by remember { derivedStateOf { touches.intValue > 0 } }
+    val new = installed
+    when {
+        asked && update.version != null -> UpdateNotes(
+            "HomeDeck ${update.version} is ready", "New since ${updater.current}, the version on this Echo Show", update.notes,
+            onClose = { updater.prompt.value = false },
+        ) {
+            Button(onClick = { app.updateNow() }, enabled = !update.busy) { Text(update.message ?: "Restart to update") }
+        }
+        new != null && touched -> UpdateNotes(
+            "HomeDeck is now ${updater.current}", "New since ${new.from}", new.notes, onClose = updater::notesRead,
+        ) {}
+    }
+}
+
+@Composable
+private fun UpdateNotes(title: String, since: String, notes: List<String>, onClose: () -> Unit, action: @Composable () -> Unit) {
+    BackHandler(onBack = onClose)
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .7f)).pointerInput(Unit) { detectTapGestures { } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(16.dp).widthIn(max = 640.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF1C1C1E)).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(since, color = Color.White.copy(alpha = .6f), fontSize = 14.sp)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                notes.ifEmpty { listOf("The list of changes couldn't be loaded.") }.forEach {
+                    Row {
+                        Text("•", color = Color.White, fontSize = 16.sp, modifier = Modifier.padding(end = 10.dp))
+                        Text(it, color = Color.White, fontSize = 16.sp, lineHeight = 22.sp)
+                    }
+                }
+            }
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = onClose) { Text(if (title.endsWith("ready")) "Later" else "OK") }
+                action()
+            }
+        }
+    }
 }

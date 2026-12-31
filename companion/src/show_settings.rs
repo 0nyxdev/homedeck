@@ -10,7 +10,7 @@ pub struct Field {
     pub key: String,
     pub section: String,
     pub label: String,
-    /// bool, number, text or choice.
+    /// bool, number, text, choice, days or order.
     #[serde(rename = "type")]
     pub kind: String,
     pub value: String,
@@ -80,6 +80,31 @@ impl Field {
         let (x, by) = (v.parse::<i64>().ok()?, if self.unit == "%" { 5 } else { 1 });
         let n = if up { (x.div_euclid(by) + 1) * by } else { ((x + by - 1).div_euclid(by) - 1) * by };
         Some(n.max(self.min.unwrap_or(0)).min(self.max.unwrap_or(i64::MAX)).to_string())
+    }
+}
+
+impl Field {
+    /// An order field's options as `value` puts them, any it doesn't name at the end. Blank is the order they come in.
+    pub fn ordered(&self, value: &str) -> Vec<&Choice> {
+        let mut all: Vec<&Choice> = self.options.iter().collect();
+        all.sort_by_key(|o| value.split(',').position(|v| v == o.value).unwrap_or(usize::MAX));
+        all
+    }
+
+    /// The order with the option drawn at `i` and the one after it swapped. Pages not shown keep their place.
+    pub fn swapped(&self, value: &str, i: usize) -> Option<String> {
+        let shown = self.ordered(value);
+        let (a, b) = (&shown.get(i)?.value, &shown.get(i + 1)?.value);
+        let mut names: Vec<&str> = value.split(',').filter(|v| !v.is_empty()).collect();
+        for o in &shown {
+            if !names.contains(&o.value.as_str()) {
+                names.push(&o.value);
+            }
+        }
+        let at = |v: &str| names.iter().position(|n| *n == v);
+        let (a, b) = (at(a)?, at(b)?);
+        names.swap(a, b);
+        Some(names.join(","))
     }
 }
 
@@ -170,6 +195,15 @@ pub struct Edits {
     pub ha_sign_in: Option<HaCode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ha_entities: Option<u64>,
+    /// This PC's network cards, for the Show to wake it by.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub macs: Vec<String>,
+    /// The picture for behind the clock, by its hash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wallpaper: Option<String>,
+    /// The Show has a page for this PC's screen; see [`crate::screen`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub screen: bool,
 }
 
 /// From Home Assistant's sign-in page, and the address that page was opened for. The Show turns it into a token, which
@@ -247,7 +281,7 @@ impl ShowSettings {
         let mut all = self.pending.take().map(|p| p.edits).unwrap_or_default();
         all.extend(edits);
         let id = self.next_request_id();
-        self.pending = Some(Edits { id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false, ha_sign_in: None, ha_entities: None });
+        self.pending = Some(Edits { id, edits: all, mute: None, test_alarm: None, test_volume: None, test_sound: None, audio: false, ha_sign_in: None, ha_entities: None, macs: Vec::new(), wallpaper: None, screen: false });
         self.outcome = None;
     }
 
@@ -303,7 +337,7 @@ impl ShowSettings {
             None => (0, BTreeMap::new()),
         };
         let test_alarm = self.test_alarm.take().filter(|(_, asked)| asked.elapsed() < ASK_WAIT).map(|(kind, _)| kind);
-        Edits { id, edits, mute: self.mute(), test_alarm, test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false, ha_sign_in: self.ha_sign_in.take(), ha_entities: self.ha_request.map(|(id, _)| id) }
+        Edits { id, edits, mute: self.mute(), test_alarm, test_volume: self.test_volume.take(), test_sound: self.test_sound.take(), audio: false, ha_sign_in: self.ha_sign_in.take(), ha_entities: self.ha_request.map(|(id, _)| id), macs: Vec::new(), wallpaper: None, screen: false }
     }
 }
 
@@ -429,6 +463,15 @@ mod tests {
     }
 
     #[test]
+    fn pages_move_past_their_neighbour() {
+        let mut order = field("pageOrder", "order", "", "Page order");
+        order.options = ["PC", "CLOCK", "QUICK"].map(|v| Choice { value: v.into(), label: v.into() }).to_vec();
+        assert_eq!(order.swapped("", 1).unwrap(), "PC,QUICK,CLOCK");
+        assert_eq!(order.swapped("QUICK,HOME,PC", 0).unwrap(), "PC,HOME,QUICK,CLOCK", "hidden pages stay put, new ones go last");
+        assert_eq!(order.swapped("", 2), None);
+    }
+
+    #[test]
     fn days_flip_one_at_a_time() {
         assert_eq!(flip_day("1111111", 5), "1111101");
         assert_eq!(flip_day("1111101", 5), "1111111");
@@ -516,6 +559,9 @@ mod tests {
             test_volume: Some(50), test_sound: Some("low.mp3".into()), audio: true,
             ha_sign_in: Some(HaCode { code: "c".into(), client_id: "http://localhost".into(), base_url: "http://ha.example.test:8123".into() }),
             ha_entities: Some(3),
+            macs: vec!["02:00:5e:10:00:ff".into()],
+            wallpaper: Some("ab12".into()),
+            screen: true,
         };
         assert_eq!(serde_json::to_value(edits).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/settings-edits.json")).unwrap());
 

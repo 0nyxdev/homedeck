@@ -18,6 +18,7 @@ Guidance for AI coding agents working in this repository.
 - Never commit secrets, keystores, real glucose readings, or personal data. Tests use synthetic fixtures under `app/src/test/resources`.
 - Do not implement arbitrary shell or script execution from user configuration. The companion's "Run command" buttons, set on the PC itself, are the one exception.
 - Do not fabricate test results, API responses, or hardware measurements. Mark unverified items as UNVERIFIED or OUTSTANDING.
+- A change people using HomeDeck will notice gets a line in `WHATSNEW.md`, in plain words. The update pop-ups show it.
 - Do not commit unless asked. Do not push unless asked.
 
 ## Commands

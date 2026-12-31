@@ -204,6 +204,8 @@ internal fun SettingsScreen(
     phoneStatus: String? = null,
     /** The light sensor's reading now, in lux; null without a sensor or reading yet. */
     roomLux: Float? = null,
+    /** The page for the PC's screen is on, so it has a place in the order. */
+    pcScreen: Boolean = false,
 ) {
     val context = LocalContext.current
     // One draft of every plain value. The typed thresholds and colour keep their own text, so "3." survives typing.
@@ -319,7 +321,9 @@ internal fun SettingsScreen(
                 modifier = Modifier.width(156.dp).selectableGroup().verticalScroll(rememberScrollState()).padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                SettingsPage.entries.forEach { item ->
+                // Alarms stays until glucose being off is saved: until then they still sound.
+                val alarms = d.glucoseEnabled || settings.glucoseEnabled || page == SettingsPage.ALARMS
+                SettingsPage.entries.filter { it != SettingsPage.ALARMS || alarms }.forEach { item ->
                     val selected = item == page
                     val fg = MaterialTheme.colorScheme.onSurface
                     Text(
@@ -395,12 +399,16 @@ internal fun SettingsScreen(
                                 ToggleRow("Leading zero", d.clockLeadingZero) { d = d.copy(clockLeadingZero = it) }
                                 ToggleRow("Bold", d.clockBold) { d = d.copy(clockBold = it) }
                                 ChoiceRow("Font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
-                                ChoiceRow("Screensaver", d.clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { d = d.copy(clockBackdrop = it) }
                                 TextRow("Colour", clockColorHex, placeholder = "Theme (hex RRGGBB)") { clockColorHex = it }
                                 ToggleRow("Show glucose", d.clockShowGlucose) { d = d.copy(clockShowGlucose = it) }
                             }
+                            Group("Background", footer = "Choose the picture in the PC companion.") {
+                                ChoiceRow("Background", d.clockBackdrop, ClockBackdrop.entries, ::backdropLabel) { d = d.copy(clockBackdrop = it) }
+                                if (d.clockBackdrop != ClockBackdrop.NONE) BACKGROUND_PAGES.forEach { (page, name) ->
+                                    ToggleRow("$name page", page in d.backgroundPages) { d = d.withBackground(page, it) }
+                                }
+                            }
                             Group("Interface") {
-                                ToggleRow("Page dots", d.showPageIndicators) { d = d.copy(showPageIndicators = it) }
                                 ToggleRow("Animations", d.animationsEnabled) { d = d.copy(animationsEnabled = it) }
                             }
                         }
@@ -507,7 +515,7 @@ internal fun SettingsScreen(
                             }
                             Group(
                                 "Mute button",
-                                footer = "The button on top of the Show mutes alarms (except urgent low), dims the screen and puts a red frame round it. Press again, or tap the Muted label, to unmute.",
+                                footer = "The button on top of the Show mutes alarms (except urgent low), dims the screen and puts a red frame round it. Press again, or tap the Muted label, to unmute. With glucose off, it turns the screen off and on.",
                             ) {
                                 ChoiceRow("Mute lasts", d.muteHours, MUTE_HOUR_CHOICES, ::muteLengthLabel) { d = d.copy(muteHours = it) }
                                 IntRow("Brightness while muted", d.mutedBrightnessPercent, "%", 5) { d = d.copy(mutedBrightnessPercent = it) }
@@ -579,12 +587,26 @@ internal fun SettingsScreen(
                                 ToggleRow("Game Night Wheel", d.wheelPage) { d = d.copy(wheelPage = it) }
                                 ToggleRow("Home", d.homePage) { d = d.copy(homePage = it) }
                             }
+                            Group("Order", footer = "Left to right. The clock is in the middle until you move a page.") {
+                                val shown = pagesShown(d, pcScreen)
+                                shown.forEachIndexed { i, page ->
+                                    RowShell {
+                                        Text(page.label, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                                        if (i > 0) Stepper("↑", "Move ${page.label} left") { d = d.copy(pageOrder = swappedPages(d.pageOrder, shown, i - 1)) }
+                                        Spacer(Modifier.width(8.dp))
+                                        if (i < shown.lastIndex) Stepper("↓", "Move ${page.label} right") { d = d.copy(pageOrder = swappedPages(d.pageOrder, shown, i)) }
+                                        else Spacer(Modifier.width(44.dp))
+                                    }
+                                }
+                                if (d.pageOrder.isNotEmpty()) ActionRow("Put the clock back in the middle") { d = d.copy(pageOrder = "") }
+                            }
                             Group("Clock appearance") {
                                 ChoiceRow("Clock font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
                             }
                             Group("Navigation", footer = "0 stays on the current screen.") {
                                 ChoiceRow("Start on", d.defaultPanel, Panel.entries, ::panelLabel) { d = d.copy(defaultPanel = it) }
                                 IntRow("Return to start after", d.autoReturnMinutes, "min") { d = d.copy(autoReturnMinutes = it) }
+                                ToggleRow("Page dots", d.showPageIndicators) { d = d.copy(showPageIndicators = it) }
                             }
                         }
                         SettingsPage.CONNECTIONS -> {
@@ -602,7 +624,8 @@ internal fun SettingsScreen(
                                     if (!dirty || save()) haSigningIn = d.haBaseUrl.trim()
                                 }
                                 TextRow("Token", haToken, placeholder = "Or paste a long-lived access token", password = true) { haToken = it }
-                                TextRow("Weather", d.haWeatherEntity, placeholder = "weather.home (shown on the clock)") { d = d.copy(haWeatherEntity = it) }
+                                ToggleRow("Weather on clock", d.haWeatherEntity.isNotBlank()) { d = d.withClockWeather(it) }
+                                TextRow("Weather entity", d.haWeatherEntity, placeholder = "auto, or weather.home") { d = d.copy(haWeatherEntity = it) }
                                 ActionRow("Save token", enabled = haToken.isNotBlank()) {
                                     onSaveHaToken(haToken.trim()); haToken = ""
                                 }
@@ -615,7 +638,7 @@ internal fun SettingsScreen(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
-                            Group("Home page", footer = "A page right of the clock. Uptime Kuma needs a published status page, not a login.") {
+                            Group("Home page", footer = "Uptime Kuma needs a published status page, not a login.") {
                                 ToggleRow("Home page, with Home Assistant and Uptime Kuma", d.homePage) { d = d.copy(homePage = it) }
                                 if (d.homePage) {
                                     TextRow("Entities", d.homeEntities, placeholder = "light.desk, climate.home, script.goodnight") { d = d.copy(homeEntities = it) }
@@ -706,6 +729,7 @@ internal fun backdropLabel(b: ClockBackdrop) = when (b) {
     ClockBackdrop.NONE -> "Off"
     ClockBackdrop.AURORA -> "Aurora"
     ClockBackdrop.STARS -> "Stars"
+    ClockBackdrop.PICTURE -> "Picture from the PC"
 }
 
 internal fun panelLabel(p: Panel) = when (p) {

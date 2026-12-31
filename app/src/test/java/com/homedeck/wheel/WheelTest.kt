@@ -141,6 +141,19 @@ class WheelTest {
         assertEquals(true, v.round!!.outcome)
     }
 
+    @Test
+    fun aRestartOpensWithTheLastWheelButNotItsRound() {
+        val file = java.io.File.createTempFile("wheel", ".json").apply { delete(); deleteOnExit() }
+        fun state() = WheelState(client, saved = file) { view(round("2", 1)) }
+        val first = state()
+        assertEquals("nothing known yet", true, first.loading)
+        kotlinx.coroutines.runBlocking { first.refresh() }
+        val again = state()
+        assertEquals(games, again.view?.slices)
+        assertEquals(null, again.view?.round)
+        assertEquals("nobody but this Show is known to be there", listOf("a"), again.view?.people?.filter { it.here }?.map { it.id })
+    }
+
     /** The page as a player taps through it, against a companion that does what it is told. */
     @Test
     fun playsARoundThrough() {

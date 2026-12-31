@@ -37,8 +37,10 @@ pub const PAGES: &[Page] = &[
     ] },
     Page { name: "Clock", glyph: "\u{E823}", about: "How the clock looks and what it shows", groups: &[
         group("Time", "", &["clock24h", "clockShowSeconds", "clockLeadingZero"]),
-        group("Style", "", &["clockFont", "clockBold", "clockColorRgb", "clockBackdrop"]),
-        group("Shown with the clock", "", &["clockShowGlucose", "clockMediaControls", "haWeatherEntity"]),
+        group("Style", "", &["clockFont", "clockBold", "clockColorRgb"]),
+        group("Background", "A pattern or your own picture, behind the pages you choose.",
+            &["clockBackdrop", "backgroundCLOCK", "backgroundPC", "backgroundHOME", "backgroundGLUCOSE", "backgroundGAMES", "backgroundWHEEL", "backgroundQUICK"]),
+        group("Shown with the clock", "", &["clockShowGlucose", "clockMediaControls", "clockWeather", "haWeatherEntity"]),
     ] },
     Page { name: "Glucose", glyph: "\u{E95E}", about: "Readings, units, and the levels that count as low or high", groups: &[
         group("Readings", "The LibreLinkUp login is entered on the Echo Show itself.", &["glucoseEnabled", "lluPatientId"]),
@@ -56,7 +58,8 @@ pub const PAGES: &[Page] = &[
     Page { name: "Pages", glyph: "\u{E7C3}", about: "The start page, and moving between pages", groups: &[
         group("Navigation", "", &["defaultPanel", "autoReturnMinutes", "showPageIndicators"]),
         group("Pages shown", "With every page off, quick controls still show.", &["clockPage", "pcPage", "quickPage", "glucosePage", "gamesPage", "wheelPage"]),
-        group("Home page", "Right of the clock. Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
+        group("Order", "", &["pageOrder"]),
+        group("Home page", "Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
             &["homePage", "homeEntities", "kumaUrl"]),
     ] },
     Page { name: CONNECTIONS, glyph: "\u{E71B}", about: "This PC, Home Assistant and updates", groups: &[
@@ -129,14 +132,16 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
         "alarmPhoneCheckSeconds" if value("alarmPhoneBluetooth").is_some_and(|v| v.is_empty()) => Some("alarmPhoneBluetooth"),
         "alarmHigh" | "alarmNoData" if off("alarmEnabled") => Some("alarmEnabled"),
         "homeEntities" | "kumaUrl" if off("homePage") => Some("homePage"),
+        "haWeatherEntity" if off("clockWeather") => Some("clockWeather"),
+        k if k.starts_with("background") && value("clockBackdrop").is_some_and(|v| v == "NONE") => Some("clockBackdrop"),
         _ => None,
     }
 }
 
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
-    matches!(key, "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
-        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "kumaUrl")
+    key.starts_with("background") || matches!(key, "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
+        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "kumaUrl" | "haWeatherEntity")
 }
 
 /// Words people look for that the label doesn't use.
@@ -149,7 +154,7 @@ fn also_called(key: &str) -> &'static str {
         "inactivityDimMinutes" | "screenTimeoutMinutes" => "timeout sleep",
         "clock24h" => "12-hour am pm time format",
         "clockColorRgb" => "color",
-        "clockBackdrop" => "background",
+        "clockBackdrop" => "wallpaper picture image",
         "clockMediaControls" => "music spotify",
         "units" => "mmol mgdl",
         "staleMinutes" => "no data old",
@@ -205,6 +210,7 @@ const APP_SETTINGS: &[(&str, &str, &str)] = &[
     (APP, "Start in tray", "startup minimized hidden background"),
     (APP, "Glucose in tray", "icon reading taskbar"),
     (APP, "Play PC sound on the Echo Show", "audio speaker music experimental"),
+    (APP, "Use the Echo Show as a PC screen", "extra second monitor display virtual mirror wireless"),
     (APP, "Update automatically", "updates version check release"),
     (APP, "Pairing code", "pair connect connection unpair address"),
 ];

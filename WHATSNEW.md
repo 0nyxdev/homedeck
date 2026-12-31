@@ -1,0 +1,15 @@
+# What's new
+
+One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
+release's update pop-ups show the lines added since the release before it.
+
+- The PC can be woken from the PC page when it's asleep.
+- Weather next to the date on the clock, from Home Assistant.
+- Your own picture behind the clock or any other page, chosen in the PC companion.
+- Use the Echo Show as an extra monitor for your PC, with touch. Turn it on in the companion under App settings, then swipe to the far left.
+- The clock is the middle page now, and you can put the pages in your own order.
+- With glucose off, the button on top turns the screen off and on, instead of muting alarms.
+- Every page now shifts by a pixel or so each minute, to protect the screen.
+- Pages are ready before you open them, the game wheel included. Anything still loading shows its outline.
+- With glucose off, the Alarms settings are hidden, and the companion's Overview leaves glucose out.
+- Updates tell you what's new, before and after they install.

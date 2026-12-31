@@ -16,6 +16,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.File
+import kotlinx.serialization.json.Json
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.floor
@@ -132,18 +134,26 @@ internal fun drawnName(ms: Long, chosen: Int, count: Int): Int {
     return ((chosen - steps + (steps * (1f - (1f - t).pow(2.6f)) + .001f).toInt()) % count + count) % count
 }
 
+private const val CONNECTING = "Connecting to your PC…"
+private val LENIENT = Json { ignoreUnknownKeys = true }
+
 /** Follows the companion's wheel, and does what is tapped here. */
 internal class WheelState(
     private val client: PcClient,
     private val now: () -> Long = SystemClock::elapsedRealtime,
+    /** The wheel as it last was between rounds, so the page has it drawn before it is opened. */
+    private val saved: File? = null,
     /** Does an action, or null to only look, and returns the wheel as it is then. */
     private val ask: suspend (String?) -> WheelView = { if (it == null) client.wheel() else client.wheel(it) },
 ) {
-    var view by mutableStateOf<WheelView?>(null)
+    var view by mutableStateOf(saved?.let { runCatching { LENIENT.decodeFromString<WheelView>(it.readText()) }.getOrNull() })
         private set
+    private var kept = view
     /** Why there is nothing to show, or why a tap did nothing. */
-    var message by mutableStateOf("Connecting to your PC…")
+    var message by mutableStateOf(CONNECTING)
         private set
+    /** Not known yet, rather than out of reach. */
+    val loading get() = view == null && message == CONNECTING
     /** A picture of the game it landed on. */
     var cover by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -195,6 +205,7 @@ internal class WheelState(
     suspend fun refresh() {
         try {
             take(ask(null))
+            keep()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -204,6 +215,15 @@ internal class WheelState(
                 else "Update HomeDeck Companion on your PC to use the game wheel."
             }
         }
+    }
+
+    /** Without a name it isn't kept: the page would ask for one, keyboard and all, before it is opened. */
+    private suspend fun keep() {
+        val v = view?.takeIf { it.myName.isNotEmpty() } ?: return
+        val new = v.copy(round = null, people = v.people.map { it.copy(here = it.id == v.me, online = it.id == v.me) })
+        if (saved == null || new == kept) return
+        kept = new
+        withContext(Dispatchers.IO) { runCatching { saved.writeText(Json.encodeToString(new)) } }
     }
 
     /** Does it on the PC. One that came too late (someone else was quicker) is left to the next refresh. */

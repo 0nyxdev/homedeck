@@ -30,6 +30,7 @@ jobs:
       release: ${{ steps.p.outputs.release }}
       version: ${{ steps.p.outputs.version }}
       reuse_apk: ${{ steps.p.outputs.reuse_apk }}
+      notes: ${{ steps.p.outputs.notes }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,6 +72,12 @@ jobs:
           month="$(date -u +%Y).$(date -u +%-m)"
           last=$(git tag -l "v$month.*" | sed "s/^v$month\.//" | sort -n | tail -1)
           echo "version=$month.$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+          # The lines added to WHATSNEW.md since the last release, which the update pop-ups show.
+          {
+            echo "notes<<END_OF_NOTES"
+            if [ -n "$released" ]; then git diff "$released" "$GITHUB_SHA" -- WHATSNEW.md | sed -n 's/^+\(- .*\)/\1/p'; fi
+            echo "END_OF_NOTES"
+          } >> "$GITHUB_OUTPUT"
 
   android-test:
     needs: plan
@@ -225,8 +232,10 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ needs.plan.outputs.notes }}
         run: |
+          [ -z "$NOTES" ] || NOTES="## What's new"$'\n'"$NOTES"$'\n'
           # Safe to re-run: a release that already exists is left alone.
           gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create "v$V" homedeck-*.apk homedeck-companion-*.exe HomeDeckCompanionSetup-*.exe \
-              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HomeDeck $V" --generate-notes
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HomeDeck $V" --notes "$NOTES" --generate-notes

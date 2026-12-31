@@ -1,7 +1,11 @@
 package com.homedeck
 
+import com.homedeck.settings.Page
 import com.homedeck.settings.Panel
 import com.homedeck.settings.Settings
+import com.homedeck.settings.pagesShown
+import com.homedeck.settings.restingPage
+import com.homedeck.settings.swappedPages
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,9 +35,38 @@ class ScreenTest {
     @Test
     fun pagesAreInSwipeOrderAndThereIsAlwaysOne() {
         assertEquals(listOf(Page.PC, Page.CLOCK, Page.GLUCOSE, Page.QUICK), pagesShown(Settings()))
-        assertEquals(Page.entries, pagesShown(Settings(wheelPage = true, gamesPage = true, homePage = true)))
+        val all = pagesShown(Settings(wheelPage = true, gamesPage = true, homePage = true), pcScreen = true)
+        assertEquals(listOf(Page.SCREEN, Page.WHEEL, Page.GAMES, Page.CLOCK, Page.PC, Page.GLUCOSE, Page.HOME, Page.QUICK), all)
         assertEquals("no glucose, no page for it", listOf(Page.PC, Page.CLOCK, Page.QUICK), pagesShown(Settings(glucoseEnabled = false)))
         assertEquals(listOf(Page.QUICK), pagesShown(Settings(clockPage = false, pcPage = false, quickPage = false, glucosePage = false)))
+    }
+
+    @Test
+    fun theTopButtonOnlyMutesWhatThereIsAndNeverUnseen() {
+        val on = Settings(onboardingComplete = true, glucoseEnabled = true)
+        assertEquals(TopButton.TOGGLE_MUTE, topButton(on, covered = false, muted = false))
+        assertEquals(TopButton.WAKE, topButton(on, covered = true, muted = false))
+        assertEquals("the button that muted it, and covered the screen, undoes both", TopButton.TOGGLE_MUTE,
+            topButton(on.copy(muteScreenControl = true), covered = true, muted = true))
+        val noGlucose = on.copy(glucoseEnabled = false)
+        assertEquals(TopButton.SLEEP, topButton(noGlucose, covered = false, muted = false))
+        assertEquals(TopButton.WAKE, topButton(noGlucose, covered = true, muted = false))
+        assertEquals(TopButton.TOGGLE_MUTE, topButton(noGlucose.copy(muteScreenControl = true), covered = false, muted = false))
+        assertEquals("the red light is on while the screen is off", TopButton.WAKE, topButton(noGlucose, covered = false, muted = false, lightWentOff = true))
+        assertEquals(TopButton.TOGGLE_MUTE, topButton(on, covered = false, muted = true, lightWentOff = true))
+        assertEquals("setup", TopButton.WAKE, topButton(Settings(), covered = false, muted = false))
+    }
+
+    @Test
+    fun pagesCanBeMoved() {
+        val shown = pagesShown(Settings())
+        val order = swappedPages("", shown, 1)
+        assertEquals("PC,GLUCOSE,CLOCK,QUICK", order)
+        assertEquals("a page the order doesn't have goes last", listOf(Page.PC, Page.GLUCOSE, Page.CLOCK, Page.QUICK, Page.GAMES),
+            pagesShown(Settings(pageOrder = order, gamesPage = true)))
+        val hidden = pagesShown(Settings(pageOrder = order, glucosePage = false))
+        assertEquals(listOf(Page.PC, Page.CLOCK, Page.QUICK), hidden)
+        assertEquals("a hidden page keeps its place", "CLOCK,GLUCOSE,PC,QUICK", swappedPages(order, hidden, 0))
     }
 
     @Test

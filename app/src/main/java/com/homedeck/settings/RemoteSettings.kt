@@ -23,7 +23,7 @@ internal data class RemoteField(
     val key: String,
     val section: String,
     val label: String,
-    /** bool, number, text or choice. */
+    /** bool, number, text, choice, days, or order: its options from left to right, blank for the order they come in. */
     val type: String,
     val value: String,
     val unit: String = "",
@@ -85,6 +85,12 @@ private fun sound(type: AlarmType, label: String) =
         options = { s, _, files -> soundChoices(s.alarmSounds[type] ?: BUILT_IN_SOUND, files).map { RemoteOption(it, soundLabel(it, files)) } },
         get = { it.alarmSounds[type] ?: BUILT_IN_SOUND }, set = { s, v -> s.withAlarmSound(type, v) })
 
+private fun background(key: String): Spec {
+    val page = key.removePrefix("background")
+    return bool(key, "Display", "Behind the ${BACKGROUND_PAGES.getValue(page).replaceFirstChar { if (page == "PC") it else it.lowercaseChar() }} page",
+        { page in it.backgroundPages }) { withBackground(page, it) }
+}
+
 private val specs: List<Spec> = listOf(
     choice<ThemeMode>("themeMode", "Display", "Theme", ::themeLabel, { it.themeMode }) { copy(themeMode = it) },
     choice<NightStyle>("nightStyle", "Display", "Night look", { if (it == NightStyle.RED) "Red" else "Dimmed colour" },
@@ -118,7 +124,14 @@ private val specs: List<Spec> = listOf(
     bool("clockBold", "Display", "Bold clock", { it.clockBold }) { copy(clockBold = it) },
     choice<ClockFont>("clockFont", "Display", "Clock font", { it.name.lowercase().replaceFirstChar(Char::uppercase) },
         { it.clockFont }) { copy(clockFont = it) },
-    choice<ClockBackdrop>("clockBackdrop", "Display", "Clock screensaver", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
+    choice<ClockBackdrop>("clockBackdrop", "Display", "Background", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
+    background("backgroundCLOCK"),
+    background("backgroundPC"),
+    background("backgroundHOME"),
+    background("backgroundGLUCOSE"),
+    background("backgroundGAMES"),
+    background("backgroundWHEEL"),
+    background("backgroundQUICK"),
     Spec("clockColorRgb", "Display", "Clock colour (hex RRGGBB, blank = theme)", "text",
         get = { s -> s.clockColorRgb?.let { "%06X".format(it) }.orEmpty() },
         set = { s, v ->
@@ -128,6 +141,13 @@ private val specs: List<Spec> = listOf(
         }),
     bool("clockShowGlucose", "Display", "Glucose on clock", { it.clockShowGlucose }) { copy(clockShowGlucose = it) },
     bool("showPageIndicators", "Display", "Page dots", { it.showPageIndicators }) { copy(showPageIndicators = it) },
+    Spec("pageOrder", "Screens", "Page order (left to right, with the clock in the middle until you move a page)", "order",
+        get = { it.pageOrder },
+        set = { s, v ->
+            val names = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            require(names.distinct() == names && names.all { n -> Page.entries.any { it.name == n } }) { "Unknown page in the page order" }
+            s.copy(pageOrder = names.joinToString(","))
+        }),
     bool("animationsEnabled", "Display", "Animations", { it.animationsEnabled }) { copy(animationsEnabled = it) },
 
     bool("glucoseEnabled", "Glucose", "Glucose readings and alarms (off = no alarms at all, not even urgent low)", { it.glucoseEnabled }) { copy(glucoseEnabled = it) },
@@ -189,15 +209,16 @@ private val specs: List<Spec> = listOf(
     bool("glucosePage", "Screens", "Glucose page (alarms don't depend on it)", { it.glucosePage }) { copy(glucosePage = it) },
 
     Spec("haBaseUrl", "Connections", "Home Assistant URL (a new one needs signing in again)", "text", get = { it.haBaseUrl }, set = { s, v -> s.copy(haBaseUrl = v.trim()) }),
-    Spec("haWeatherEntity", "Connections", "Weather on clock (e.g. weather.home, blank = off)", "text",
+    bool("clockWeather", "Connections", "Weather on clock (from Home Assistant)", { it.haWeatherEntity.isNotBlank() }) { withClockWeather(it) },
+    Spec("haWeatherEntity", "Connections", "Weather entity (auto, or one such as weather.home)", "text",
         get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
     bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },
     bool("remoteSupport", "Connections", "Remote support (Tailscale)", { it.remoteSupport }) { copy(remoteSupport = it) },
     bool("volumeKeysPc", "Connections", "Volume buttons control the PC while its music shows", { it.volumeKeysPc }) { copy(volumeKeysPc = it) },
     bool("autoUpdate", "Connections", "Update the Echo Show by itself (when no alarm is on and nobody is using it)", { it.autoUpdate }) { copy(autoUpdate = it) },
-    bool("gamesPage", "Connections", "Games page, left of the PC page", { it.gamesPage }) { copy(gamesPage = it) },
+    bool("gamesPage", "Connections", "Games page", { it.gamesPage }) { copy(gamesPage = it) },
     bool("wheelPage", "Connections", "Game wheel page, for picking a game with friends", { it.wheelPage }) { copy(wheelPage = it) },
-    bool("homePage", "Connections", "Home page, right of the clock, with Home Assistant and Uptime Kuma", { it.homePage }) { copy(homePage = it) },
+    bool("homePage", "Connections", "Home page, with Home Assistant and Uptime Kuma", { it.homePage }) { copy(homePage = it) },
     Spec("homeEntities", "Connections", "Home Assistant entities to show (e.g. light.desk, climate.home)", "text",
         get = { it.homeEntities }, set = { s, v -> s.copy(homeEntities = v.trim()) }),
     Spec("kumaUrl", "Connections", "Uptime Kuma status page (e.g. http://host:3001/status/main, blank = off)", "text",
@@ -207,6 +228,7 @@ private val specs: List<Spec> = listOf(
 /**
  * Every companion-editable setting with its current value. [pairedPhones] maps Bluetooth address to name.
  * [soundFiles] are the alarm sounds on the device.
+ * [pcScreen] is whether the page for the PC's screen is on.
  * Remote support is listed only where it can work ([remoteSupport]: HomeDeck is device owner, Tailscale installed).
  */
 internal fun remoteFields(
@@ -214,9 +236,12 @@ internal fun remoteFields(
     pairedPhones: Map<String, String>,
     remoteSupport: Boolean = false,
     soundFiles: List<String> = emptyList(),
+    pcScreen: Boolean = false,
 ): List<RemoteField> =
     specs.filter { remoteSupport || it.key != "remoteSupport" }.map {
-    RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), it.options(s, pairedPhones, soundFiles), it.limits?.first, it.limits?.last)
+    val options = if (it.key == "pageOrder") pagesShown(s.copy(pageOrder = ""), pcScreen).map { p -> RemoteOption(p.name, p.label) }
+        else it.options(s, pairedPhones, soundFiles)
+    RemoteField(it.key, it.section, it.label, it.type, it.get(s), it.unit(s), options, it.limits?.first, it.limits?.last)
 }
 
 /**
@@ -228,13 +253,13 @@ internal fun remoteFields(
 private val exportKeys = setOf(
     "units", "haBaseUrl", "clock24h", "clockShowSeconds",
     "clockLeadingZero", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
-    "clockMediaControls", "showPageIndicators", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
+    "clockMediaControls", "showPageIndicators", "pageOrder", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
     "ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
     "homePage", "homeEntities", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
-)
+) + BACKGROUND_PAGES.keys.map { "background$it" }
 
 /** The exportable settings as typed JSON values. */
 internal fun exportSettings(s: Settings): JsonObject = buildJsonObject {

@@ -78,6 +78,7 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     choice("clock_font", Settings::clockFont) { copy(clockFont = it) },
     flag("clock_bold", Settings::clockBold) { copy(clockBold = it) },
     choice("clock_backdrop", Settings::clockBackdrop) { copy(clockBackdrop = it) },
+    text("background_pages", { it.backgroundPages.joinToString(",") }) { v -> copy(backgroundPages = v.split(',').filterTo(mutableSetOf(), BACKGROUND_PAGES::containsKey)) },
     StoredSetting(
         write = { s -> if (s.clockColorRgb == null) remove(CLOCK_COLOR) else this[CLOCK_COLOR] = s.clockColorRgb },
         read = { copy(clockColorRgb = it[CLOCK_COLOR]) },
@@ -85,6 +86,7 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     flag("clock_show_glucose", Settings::clockShowGlucose) { copy(clockShowGlucose = it) },
     flag("clock_media_controls", Settings::clockMediaControls) { copy(clockMediaControls = it) },
     flag("show_page_indicators", Settings::showPageIndicators) { copy(showPageIndicators = it) },
+    text("page_order", Settings::pageOrder) { copy(pageOrder = it) },
     flag("animations_enabled", Settings::animationsEnabled) { copy(animationsEnabled = it) },
     choice("theme_mode", Settings::themeMode) { copy(themeMode = it) },
     choice("night_style", Settings::nightStyle) { copy(nightStyle = it) },

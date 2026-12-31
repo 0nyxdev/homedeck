@@ -1,4 +1,5 @@
 {
   "id": 8, "edits": {"nightBrightness": "10"}, "mute": true, "testAlarm": "LOW", "testVolume": 50, "testSound": "low.mp3",
-  "audio": true, "haSignIn": {"code": "c", "clientId": "http://localhost", "baseUrl": "http://ha.example.test:8123"}, "haEntities": 3
+  "audio": true, "haSignIn": {"code": "c", "clientId": "http://localhost", "baseUrl": "http://ha.example.test:8123"}, "haEntities": 3,
+  "macs": ["02:00:5e:10:00:ff"], "wallpaper": "ab12", "screen": true
 }

@@ -51,19 +51,23 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 
 ## Remaining
 
-- [ ] Alarm state persistence across process restart (acknowledge/snooze currently in memory only)
+- [x] Alarm state persistence across process restart - `AlarmStateStoreTest`
 - [ ] Multi-connection selection (first `patientId` is used today)
 - [ ] Room DAO tests (JVM or instrumented, with fakes)
-- [ ] Chart long-press (inspect a point)
-- [ ] Glucose delta (change since previous reading)
+- [x] Chart long-press and drag to inspect a point
+- [x] Glucose change per 5 minutes, beside the reading
+- [x] Wake PC button on the PC page while the PC is away (Wake on LAN, same network only) - `WakePcTest`. UNVERIFIED: waking a real PC.
+- [x] Background picture behind any page, chosen in the PC companion - `ClockWallpaperTest`, `wallpaper.rs` tests. Checked on a real Show.
+- [x] The Show as a PC screen: an extra one through Virtual Display Driver, or a copy of the main one, with touch - `screen.rs`, `ContractTest`.
+- [x] Page order: the clock in the middle, or your own order, on the Show and in the companion - `Pages.kt`, `ScreenTest`.
+- [x] Weather on the clock from Home Assistant, off by default - `HomeAssistantClientTest`
 - [ ] Quick controls overlay, app drawer, system settings access
-- [ ] Signed APK release workflow and release signing (CI runs debug build only; no signed APK exists)
+- [x] Signed APK release workflow: merging to `main` publishes one
 - [ ] On-device validation (see OUTSTANDING below)
 
 ## Known inconsistencies
 
 - [ ] Alarm evaluator does not reject future-dated readings as stale (see `docs/ALARM_BEHAVIOUR.md`).
-- [ ] Android backup not disabled (see `docs/SECURITY.md`).
 
 ## Not implemented
 

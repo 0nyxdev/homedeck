@@ -30,6 +30,19 @@ class UpdaterTest {
     }
 
     @Test
+    fun whatsNewCoversEveryReleaseSinceTheOneInstalled() {
+        val releases = listOf(
+            Release("v2026.12.78", "## What's new\r\n- **Weather** on the clock\r\n\r\n## What's Changed\r\n* Tidy up by @x"),
+            Release("v2026.12.77", "## What's new\n* Faster wheel"),
+            Release("v2026.12.76", "## What's new\n- Old"),
+            Release("v2026.12.75", null),
+        )
+        assertEquals(listOf("Weather on the clock", "Faster wheel"), whatsNew(releases, after = "2026.12.76", upTo = "2026.12.78"))
+        assertEquals(listOf("Faster wheel"), whatsNew(releases, after = "2026.12.76", upTo = "2026.12.77"))
+        assertEquals(emptyList<String>(), whatsNew(releases, after = "2026.12.78", upTo = "2026.12.78"))
+    }
+
+    @Test
     fun restartsOnceForNewlyCompiledCode() {
         assertTrue(restartFor(compiled = 200, started = 100, restartedFor = 0))
         assertFalse("already running it", restartFor(compiled = 200, started = 300, restartedFor = 0))

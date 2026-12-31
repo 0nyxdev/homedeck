@@ -10,6 +10,8 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
+import com.homedeck.ui.clock.ClockWallpaper
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmFeed
 import com.homedeck.alarm.PhoneWatch
@@ -29,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -203,6 +206,11 @@ open class HomeDeckApp : Application() {
 
     private data class AlarmInputs(val state: GlucoseState, val settings: Settings, val pausedUntil: Long, val startRefused: Boolean, val held: Boolean)
 
+    val wallpaper by lazy { ClockWallpaper(filesDir) }
+
+    /** The paired PC offers one of its screens, as it last said. */
+    val pcScreen = MutableStateFlow(false)
+
     /** "12° Cloudy" from the Home Assistant weather entity for the clock; null when off or unavailable. */
     val weather = MutableStateFlow<String?>(null)
 
@@ -226,7 +234,9 @@ open class HomeDeckApp : Application() {
     /** Room light in lux from the ambient light sensor; null until the first reading. */
     val roomLux: StateFlow<Float?> by lazy { roomLux(this).stateIn(scope, SharingStarted.Eagerly, null) }
 
-    val mutedUntil: StateFlow<Long> by lazy { settingsRepo.mutedUntil.stateIn(scope, SharingStarted.Eagerly, 0L) }
+    val mutedUntil: StateFlow<Long> by lazy {
+        combine(settingsRepo.mutedUntil, settingsRepo.settings) { until, s -> if (s.canMute) until else 0L }.stateIn(scope, SharingStarted.Eagerly, 0L)
+    }
     /** Mute mode: alarms pause (urgent low still sounds), the screen dims and a badge shows. */
     val muteButton: StateFlow<Boolean> by lazy { mutedUntil.map { it > 0L }.stateIn(scope, SharingStarted.Eagerly, false) }
 
@@ -238,28 +248,53 @@ open class HomeDeckApp : Application() {
         settingsRepo.setMutedUntil(if (!on) 0L else if (hours == 0) Long.MAX_VALUE else System.currentTimeMillis() + hours * 3_600_000L)
     }
 
+    /** The Show has woken up. */
+    val screenOn = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     /**
      * Under LineageOS the Show's top (mic/camera) button is a power key: it turns the screen off. The clock keeps the
-     * screen on, so the screen going off while the clock is showing means that button. Each press toggles mute mode
-     * and wakes the screen straight back. An alarm screen in front is left alone.
+     * screen on, so the screen going off while the clock is showing means that button. See [topButton] for what a press
+     * does; unless it is to sleep, the screen is woken straight back. An alarm screen in front is left alone.
      */
     private fun watchMuteButton() {
+        // Android reads the red light's switch as muting the microphone. On some Shows it is stuck, so only a change counts.
+        val audio = getSystemService(AudioManager::class.java)
+        var light = audio.isMicrophoneMute
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (!MainActivity.showingRecently()) return
-                // During setup the screen times out and the top button is how people turn it off; neither is a mute.
-                scope.launch { if (settingsRepo.settings.first().onboardingComplete) toggleMute() }
-                @Suppress("DEPRECATION") // still the only way for an app to turn the screen back on from the background
-                val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE
-                getSystemService(PowerManager::class.java).newWakeLock(flags, "homedeck:mute-button").acquire(1_000L)
+                val covered = screenBrightness == 0f
+                val lightWentOff = light && !audio.isMicrophoneMute
+                light = audio.isMicrophoneMute
+                val pending = goAsync() // keeps the Show awake until this is done
+                scope.launch {
+                    try {
+                        val press = topButton(settingsRepo.settings.first(), covered, muteButton.value, lightWentOff)
+                        Log.i("TopButton", "light ${if (light) "on" else "off"}: $press")
+                        if (press == TopButton.TOGGLE_MUTE) toggleMute()
+                        if (press == TopButton.SLEEP) return@launch
+                        @Suppress("DEPRECATION") // still the only way for an app to turn the screen back on from the background
+                        val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE
+                        getSystemService(PowerManager::class.java).newWakeLock(flags, "homedeck:mute-button").acquire(1_000L)
+                    } finally {
+                        pending.finish()
+                    }
+                }
             }
         }, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        // Waking must never lead to HomeDeck's own black cover, which can come up while the Show sleeps.
+        registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                light = audio.isMicrophoneMute
+                screenOn.tryEmit(Unit)
+            }
+        }, IntentFilter(Intent.ACTION_SCREEN_ON))
         // A timed mute ends by itself.
         scope.launch {
             while (true) {
                 val until = settingsRepo.mutedUntil.first()
                 val expired = until in 1..System.currentTimeMillis()
-                if (expired || until != 0L && !settingsRepo.settings.first().onboardingComplete) settingsRepo.setMutedUntil(0L)
+                if (expired || until != 0L && !settingsRepo.settings.first().canMute) settingsRepo.setMutedUntil(0L)
                 delay(30_000L)
             }
         }

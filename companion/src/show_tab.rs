@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// The clock background that is a picture chosen here.
+const PICTURE: &str = "PICTURE";
+
 /// One drawn settings row: the Show's field with the value being edited.
 fn field_row(i: usize, f: &show_settings::Field, value: &str, changed: bool) -> FieldRow {
     let (title, note, kind) = match f.key.as_str() {
@@ -26,8 +29,9 @@ fn field_row(i: usize, f: &show_settings::Field, value: &str, changed: bool) -> 
         kind: kind.into(),
         value: value.into(),
         unit: f.unit.as_str().into(),
-        options: ModelRc::new(VecModel::from(f.options.iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
+        options: ModelRc::new(VecModel::from(f.ordered(if f.kind == "order" { value } else { "" }).iter().map(|o| SharedString::from(o.label.as_str())).collect::<Vec<_>>())),
         option_index: f.options.iter().position(|o| o.value == value).map_or(-1, |p| p as i32),
+        picture: f.key == "clockBackdrop" && f.options.iter().any(|o| o.value == PICTURE),
         changed,
         child: settings_layout::is_child(&f.key),
         visible: true,
@@ -191,16 +195,28 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         })
     };
 
-    // Draws everything anew, for new fields or dropped edits.
+    // Draws every row anew, for new fields or dropped edits. The same settings keep their rows, so the page stays
+    // scrolled where it is.
     let redraw = {
         let (form, groups, tally, store) = (form.clone(), groups.clone(), tally.clone(), shared.settings.clone());
         Rc::new(move || {
-            {
+            let same = {
                 let mut form = form.borrow_mut();
                 form.fields = store.lock().unwrap().fields.clone();
-                form.placed = settings_layout::place(&form.fields);
-            }
+                let placed = settings_layout::place(&form.fields);
+                std::mem::replace(&mut form.placed, placed) == form.placed
+            };
             let drawn = form.borrow().groups();
+            if same {
+                for (n, (group, rows)) in drawn.into_iter().enumerate() {
+                    let Some(old) = groups.row_data(n) else { continue };
+                    for (r, row) in rows.into_iter().enumerate() {
+                        old.fields.set_row_data(r, row);
+                    }
+                    groups.set_row_data(n, GroupRow { fields: old.fields.clone(), ..group });
+                }
+                return tally();
+            }
             groups.set_vec(drawn.into_iter().map(|(g, rows)| GroupRow { fields: ModelRc::new(VecModel::from(rows)), ..g }).collect::<Vec<_>>());
             tally();
         })
@@ -248,6 +264,25 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
             e(i as usize, value);
         }
     });
+    let (weak, f) = (ui.as_weak(), form.clone());
+    ui.on_choose_wallpaper(move |i| {
+        let Some(ui) = weak.upgrade() else { return };
+        let (weak, showing) = (weak.clone(), f.borrow().saved(i as usize).as_deref() == Some(PICTURE));
+        let dialog = rfd::FileDialog::new().set_title("Choose a background picture").add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp"]);
+        crate::buttons_tab::pick_file(&ui, dialog, move |path| {
+            let stored = crate::wallpaper::store(&path);
+            crate::on_ui(&weak, move |ui| {
+                if stored.is_ok() {
+                    ui.invoke_field_edited(i, PICTURE.into());
+                }
+                ui.set_toast(match stored {
+                    Err(e) => e.into(),
+                    Ok(()) if showing => "The Echo Show will change its picture in a moment.".into(),
+                    Ok(()) => "Select Apply to show it on the Echo Show.".into(),
+                });
+            });
+        });
+    });
     let (e, f) = (edit.clone(), form.clone());
     ui.on_field_reset(move |i| {
         let value = f.borrow().saved(i as usize);
@@ -270,6 +305,16 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         let value = f.borrow().value(i as usize);
         if let Some(value) = value {
             e(i as usize, show_settings::flip_day(&value, day as usize));
+        }
+    });
+    let (e, f) = (edit.clone(), form.clone());
+    ui.on_field_swap(move |i, at| {
+        let next = {
+            let form = f.borrow();
+            form.value(i as usize).and_then(|v| form.fields[i as usize].swapped(&v, at as usize))
+        };
+        if let Some(value) = next {
+            e(i as usize, value);
         }
     });
     let (weak, f, u) = (ui.as_weak(), form.clone(), update.clone());
