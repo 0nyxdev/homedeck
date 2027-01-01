@@ -79,6 +79,11 @@ import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.device.nextDark
 import com.homedeck.device.roomScale
+import com.homedeck.doodle.DoodleEvent
+import com.homedeck.doodle.DoodlePage
+import com.homedeck.doodle.DoodleSounds.Sound
+import com.homedeck.doodle.rememberDoodleSounds
+import com.homedeck.doodle.rememberDoodles
 import com.homedeck.games.GamesPage
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
@@ -118,6 +123,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.DateFormat
+import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Date
 import kotlin.math.max
@@ -542,6 +548,21 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         }
     }
 
+    val latest by rememberUpdatedState(settings)
+    fun atNight() = latest.inQuietHours(LocalDateTime.now())
+    val doodleSound = rememberDoodleSounds {
+        !latest.doodleSounds || covered || app.muteButton.value || AlarmController.status.value.sounding != null || atNight()
+    }
+    val doodles = rememberDoodles(pcPairing, settings.doodlePage, room = { !covered && !settingsShown && currentPage() == Page.DOODLES }) { events ->
+        // As with music: nobody is moved off something they are using, nor is the clock changed at night.
+        if (DoodleEvent.DOODLE in events && latest.doodleOpens && currentPage() == Page.CLOCK && !settingsShown && !covered && !pongus && !pagerState.isScrollInProgress && !atNight()) goTo(Page.DOODLES)
+        doodleSound(when {
+            DoodleEvent.DOODLE in events -> Sound.ARRIVED
+            DoodleEvent.ENTER in events -> Sound.ENTER
+            else -> Sound.LEAVE
+        })
+    }
+
     LaunchedEffect(pagerState) {
         snapshotFlow { currentPage() }.collect {
             lastPage = it.ordinal
@@ -633,6 +654,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         silent = { app.muteButton.value },
                         onTurning = { wheelTurning = it },
                     )
+                    Page.DOODLES -> DoodlePage(doodles, settings.doodleColour, doodleSound)
                     Page.MUSIC -> NowPlayingPage(pcMedia, settings, onPage = { !covered && !settingsShown && currentPage() == Page.MUSIC })
                     Page.HOME -> HomePage(app.home, settings, onPage = { !covered && !settingsShown && currentPage() == Page.HOME })
                     Page.GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.GAMES })

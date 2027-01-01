@@ -4,6 +4,7 @@ package com.homedeck.settings
 internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) {
     /** Turned on in the companion, not in Settings. */
     SCREEN("panel-screen", { false }),
+    DOODLES("panel-doodles", { it.doodlePage }),
     WHEEL("panel-wheel", { it.wheelPage }),
     GAMES("panel-games", { it.gamesPage }),
     PC("panel-pc", { it.pcPage }),
@@ -17,6 +18,7 @@ internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) 
 internal val Page.label get() = when (this) {
     Page.SCREEN -> "PC screen"
     Page.MUSIC -> "Now playing"
+    Page.DOODLES -> "Doodles"
     else -> BACKGROUND_PAGES.getValue(name)
 }
 
