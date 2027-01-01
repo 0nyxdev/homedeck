@@ -21,6 +21,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /** [refused]: it answered, and doesn't accept the token. [missing]: it has no such entity. */
@@ -44,6 +45,10 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
     /** GET {base}/api/states/{entity}. */
     suspend fun entity(baseUrl: String, token: String, entityId: String): Result<JsonObject> =
         execute { stateRequest(baseUrl, token, entityId) }.mapCatching { Json.parseToJsonElement(it).jsonObject }
+
+    /** A sensor's readings since [fromMillis]: GET {base}/api/history/period/{from}. */
+    internal suspend fun history(baseUrl: String, token: String, entityId: String, fromMillis: Long): Result<List<Reading>> =
+        execute { historyRequest(baseUrl, token, entityId, fromMillis) }.mapCatching { withContext(Dispatchers.Default) { readings(it) } }
 
     /** What the Home page could show: GET {base}/api/states. */
     suspend fun entities(baseUrl: String, token: String): Result<List<HomeEntity>> =
@@ -172,6 +177,12 @@ class HomeAssistantClient(http: OkHttpClient = defaultHttp) {
                 .url(apiUrl(baseUrl, "states/$entityId"))
                 .header("Authorization", "Bearer $token")
                 .get()
+                .build()
+
+        internal fun historyRequest(baseUrl: String, token: String, entityId: String, fromMillis: Long): Request =
+            Request.Builder()
+                .url(apiUrl(baseUrl, "history/period/${Instant.ofEpochMilli(fromMillis)}?filter_entity_id=$entityId&minimal_response&no_attributes"))
+                .header("Authorization", "Bearer $token")
                 .build()
 
         internal fun pingRequest(baseUrl: String, token: String): Request =

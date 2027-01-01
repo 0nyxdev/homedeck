@@ -56,6 +56,8 @@ class HomeStateTest {
         assertEquals("Off", tile("light.desk", """{"state":"unknown"}""").status)
         assertEquals(HomeTile("switch.big_lamp", "Big lamp", "Unavailable"), tile("switch.big_lamp", """{"state":"unavailable","attributes":{}}"""))
         assertEquals("21.5 °C", tile("sensor.t", """{"state":"21.5","attributes":{"unit_of_measurement":"°C"}}""").status)
+        assertTrue(tile("sensor.w", """{"state":"21.5","attributes":{"unit_of_measurement":"W"}}""").measured)
+        assertFalse(tile("sensor.mode", """{"state":"idle"}""").measured)
         assertEquals("Open", tile("binary_sensor.d", """{"state":"on","attributes":{"device_class":"door"}}""").status)
         // Locks and covers are shown, never worked from here.
         assertEquals(TileAction.None, tile("lock.front", """{"state":"locked"}""").action)

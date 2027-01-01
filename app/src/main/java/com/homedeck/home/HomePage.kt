@@ -35,8 +35,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +81,8 @@ internal fun HomePage(state: HomeState, settings: Settings, onPage: () -> Boolea
     val ids = remember(settings.homeEntities) { entityIds(settings.homeEntities) }
     var kuma by remember(settings.kumaUrl) { mutableStateOf<KumaStatus?>(null) }
     WhileShown(onPage, ids, settings.haBaseUrl, every = 5_000) { state.refresh(ids) }
+    val measured = remember(state.tiles) { state.tiles.filter { it.measured }.map { it.id } }
+    if (measured.isNotEmpty()) WhileShown(onPage, measured, settings.haBaseUrl, every = 60_000) { state.refreshGraphs(measured) }
     if (settings.kumaUrl.isNotBlank()) WhileShown(onPage, settings.kumaUrl, every = 60_000) { kuma = fetchKuma(settings.kumaUrl) }
 
     val p = LocalPalette.current
@@ -107,7 +115,7 @@ internal fun HomePage(state: HomeState, settings: Settings, onPage: () -> Boolea
                                                 val c = tile.climate
                                                 val size = Modifier.width(span(tile.cells))
                                                 if (c != null) ClimateTile(tile, c, size, state, compact = part.name != null)
-                                                else Tile(tile, size, compact = part.name != null, onClick = { state.tap(it) }, onLevel = state::setLevel)
+                                                else Tile(tile, size, state.graphs[tile.id].orEmpty(), compact = part.name != null, onClick = { state.tap(it) }, onLevel = state::setLevel)
                                             }
                                         }
                                     }
@@ -188,7 +196,7 @@ private fun GroupName(name: String) {
 
 /** Filled as far as the light is bright. Tap for on or off; one that dims is also dragged up and down. */
 @Composable
-private fun Tile(tile: HomeTile, modifier: Modifier, compact: Boolean, onClick: (HomeTile) -> Unit, onLevel: (HomeTile, Float) -> Unit) {
+private fun Tile(tile: HomeTile, modifier: Modifier, graph: List<Float?>, compact: Boolean, onClick: (HomeTile) -> Unit, onLevel: (HomeTile, Float) -> Unit) {
     val p = LocalPalette.current
     val now by rememberUpdatedState(tile)
     val changeLevel by rememberUpdatedState(onLevel)
@@ -225,6 +233,7 @@ private fun Tile(tile: HomeTile, modifier: Modifier, compact: Boolean, onClick: 
                     }
                 }),
     ) {
+        if (graph.isNotEmpty()) Graph(graph, p.text, Modifier.matchParentSize())
         TileText(tile, p.text, if (tile.failed) p.warn else p.muted, percentage, compact)
         // The same again in the other colours, seen only where it is filled, so the text reads on both sides of the edge.
         Box(Modifier.matchParentSize().clearAndSetSemantics {}.drawWithContent {
@@ -234,6 +243,36 @@ private fun Tile(tile: HomeTile, modifier: Modifier, compact: Boolean, onClick: 
             }
         }) { TileText(tile, p.background, p.background.copy(alpha = 0.65f), percentage, compact) }
     }
+}
+
+/** A soft line with a fade under it, low on the card so the text stays easy to read. */
+@Composable
+private fun Graph(heights: List<Float?>, colour: Color, modifier: Modifier) {
+    Spacer(modifier.drawWithCache {
+        val stroke = 2.dp.toPx()
+        val top = size.height * 0.42f
+        val bottom = size.height * 0.94f
+        val step = size.width / (heights.size - 1)
+        val points = heights.mapIndexedNotNull { i, h -> h?.let { Offset(i * step, bottom - it * (bottom - top)) } }
+        val line = Path().apply {
+            moveTo(points[0].x, points[0].y)
+            points.zipWithNext { a, b ->
+                val middle = (a.x + b.x) / 2
+                cubicTo(middle, a.y, middle, b.y, b.x, b.y)
+            }
+        }
+        val under = Path().apply {
+            addPath(line)
+            lineTo(points.last().x, size.height)
+            lineTo(points[0].x, size.height)
+            close()
+        }
+        val fade = Brush.verticalGradient(listOf(colour.copy(alpha = 0.20f), colour.copy(alpha = 0.03f)), top, size.height)
+        onDrawBehind {
+            drawPath(under, fade)
+            drawPath(line, colour.copy(alpha = 0.32f), style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+    })
 }
 
 @Composable

@@ -28,6 +28,13 @@ class HomeAssistantClientTest {
     }
 
     @Test
+    fun historyAsksForOneSensorSinceATime() {
+        val url = HomeAssistantClient.historyRequest("http://ha.test:8123", "tok", "sensor.pc", 1_800_000_000_000).url
+        assertEquals("/api/history/period/2027-01-15T08:00:00Z", url.encodedPath)
+        assertEquals("sensor.pc", url.queryParameter("filter_entity_id"))
+    }
+
+    @Test
     fun trailingSlashInBaseUrlIsNormalised() {
         val req = HomeAssistantClient.stateRequest("http://192.168.1.5:8123/", "tok", "light.desk")
         assertEquals("http://192.168.1.5:8123/api/states/light.desk", req.url.toString())
