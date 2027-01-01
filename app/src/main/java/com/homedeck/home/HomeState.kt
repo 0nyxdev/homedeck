@@ -36,6 +36,8 @@ data class HomeTile(
     val climate: Climate? = null,
     /** How bright, or how fast, 0 to 1; null for what is only on or off. */
     val level: Float? = null,
+    /** A number that goes up and down, so worth a graph. */
+    val measured: Boolean = false,
     /** The last tap failed; [status] says why. */
     val failed: Boolean = false,
 )
@@ -109,7 +111,10 @@ internal fun homeTile(id: String, json: JsonObject): HomeTile {
             val opening = text("device_class") in setOf("door", "window", "garage_door", "opening")
             HomeTile(id, name, if (state == "unknown") "Unknown" else if (opening) (if (on) "Open" else "Closed") else if (on) "On" else "Off")
         }
-        else -> HomeTile(id, name, text("unit_of_measurement")?.takeIf { state != "unknown" }?.let { "$state $it" } ?: readable(state))
+        else -> {
+            val unit = text("unit_of_measurement")?.takeIf { state != "unknown" }
+            HomeTile(id, name, unit?.let { "$state $it" } ?: readable(state), measured = domain == "sensor" && unit != null && state.toFloatOrNull() != null)
+        }
     }
 }
 
@@ -137,6 +142,10 @@ class HomeState(
     var tiles by mutableStateOf(
         runCatching { Json.decodeFromString<Map<String, JsonObject>>(saved!!.readText()).map { homeTile(it.key, it.value) } }.getOrDefault(emptyList()),
     )
+        private set
+
+    /** The last hour of each measured tile; see [graph]. */
+    var graphs by mutableStateOf(emptyMap<String, List<Float?>>())
         private set
 
     /** Shown in place of the tiles. */
@@ -189,6 +198,18 @@ class HomeState(
         }
         tiles.forEach { t -> t.level?.takeIf { it > 0 }?.let { lastLevel[t.id] = it } }
         message = null
+    }
+
+    /** One that can't be fetched keeps what it had: the graph is an extra, and the tile itself says what is wrong. */
+    suspend fun refreshGraphs(ids: List<String>) {
+        val config = config() ?: return
+        if (config == refused) return
+        val (base, token) = config
+        val at = now()
+        val fresh = coroutineScope {
+            ids.map { id -> async { ha.history(base, token, id, at - GRAPH_MS).getOrNull()?.let { id to graph(it, at) } } }.awaitAll()
+        }.filterNotNull()
+        graphs = graphs.filterKeys { it in ids } + fresh
     }
 
     private fun say(text: String) {
