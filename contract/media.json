@@ -1,1 +1,1 @@
-{"available": true, "source": "Spotify", "title": "Song", "artist": "Band", "playing": true, "canToggle": true, "canPrevious": true, "canNext": true, "artId": "a1", "muted": true, "hideCard": true}
+{"available": true, "source": "Spotify", "title": "Song", "artist": "Band", "playing": true, "canToggle": true, "canPrevious": true, "canNext": true, "artId": "a1", "muted": true, "positionMs": 61000, "durationMs": 200000, "hideCard": true}

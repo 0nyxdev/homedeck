@@ -47,6 +47,8 @@ internal enum class PcMediaAction(val path: String) {
     VolumeDown("volume-down"), Mute("mute"), VolumeUp("volume-up"),
 }
 
+internal const val LEVEL_BARS = 24
+
 internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.shared) {
     private val json = Json { ignoreUnknownKeys = true }
     private val http = OkHttpClient.Builder()
@@ -174,6 +176,9 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
     /** The PC's sound as endless PCM. It sends something at least twice a second, so a longer gap means it has gone. */
     fun audio(): Call = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS).build()
         .newCall(authorized(pairing.url.resolve("v1/audio")!!).get().build())
+
+    /** How loud the PC's sound is from bass to treble: [LEVEL_BARS] bytes at a time, without end. */
+    fun levels(): Call = screenStreamHttp.newCall(authorized(pairing.url.resolve("v1/media/levels")!!).get().build())
 
     suspend fun send(action: PcMediaAction) = withContext(Dispatchers.IO) {
         http.newCall(request(action).post(ByteArray(0).toRequestBody()).build()).execute().use {

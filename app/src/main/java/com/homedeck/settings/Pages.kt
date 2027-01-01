@@ -7,13 +7,18 @@ internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) 
     WHEEL("panel-wheel", { it.wheelPage }),
     GAMES("panel-games", { it.gamesPage }),
     PC("panel-pc", { it.pcPage }),
+    MUSIC("panel-music", { it.musicPage }),
     CLOCK("panel-clock", { it.clockPage }),
     GLUCOSE("panel-glucose", { it.glucoseEnabled && it.glucosePage }),
     HOME("panel-home", { it.homePage }),
     QUICK("panel-quick", { it.quickPage }),
 }
 
-internal val Page.label get() = BACKGROUND_PAGES[name] ?: "PC screen"
+internal val Page.label get() = when (this) {
+    Page.SCREEN -> "PC screen"
+    Page.MUSIC -> "Now playing"
+    else -> BACKGROUND_PAGES.getValue(name)
+}
 
 /**
  * The pages to swipe through, left to right: the clock in the middle, or in [Settings.pageOrder] once there is one,

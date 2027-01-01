@@ -1,6 +1,7 @@
 package com.homedeck.media
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
@@ -83,6 +85,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /** Decodes artwork downsampled to about 512 px, so a large cover never costs much memory. */
 private suspend fun decodeArt(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.Default) {
@@ -107,7 +110,7 @@ private suspend fun <T> orNull(fetch: suspend () -> T): T? = try {
 
 private const val CONNECTING = "Connecting to PC…"
 
-internal class PcMediaState(private val client: PcClient) {
+internal class PcMediaState(val client: PcClient) {
     private val requests = Mutex()
     var playback by mutableStateOf<PcPlayback?>(null)
         private set
@@ -124,6 +127,23 @@ internal class PcMediaState(private val client: PcClient) {
         private set
     var art by mutableStateOf<ImageBitmap?>(null)
         private set
+    /** Where the track was, and when that was so. */
+    private var heard by mutableStateOf(0L to 0L)
+
+    /** How far into the track it is at [now], of elapsedRealtime; null when the player doesn't say. */
+    fun positionMs(now: Long): Long? {
+        val length = playback?.takeIf { it.positionMs != null }?.durationMs ?: return null
+        return (heard.first + if (playback?.playing == true) now - heard.second else 0).coerceIn(0, length)
+    }
+
+    private fun hear(new: PcPlayback) {
+        val now = SystemClock.elapsedRealtime()
+        val at = new.positionMs ?: return
+        // Players are a little off each time they say; following that would make the lyrics and the line jitter.
+        val expected = if (new.artId == playback?.artId && new.playing == playback?.playing) positionMs(now) else null
+        if (expected == null || abs(expected - at) > 700) heard = at to now
+    }
+
     /** The track [art] belongs to. */
     private var artId = ""
     private var artAsked = ""
@@ -180,7 +200,7 @@ internal class PcMediaState(private val client: PcClient) {
 
     private suspend fun refreshPlayback() {
         try {
-            playback = client.playback()
+            client.playback().let { hear(it); playback = it }
             unreachable = false
             message = if (playback?.available == true) "" else "Nothing is playing on your PC."
             val id = playback?.artId.orEmpty()
@@ -208,7 +228,11 @@ internal class PcMediaState(private val client: PcClient) {
         busy = true
         commandFailed = false
         // Flip play/pause at once; the refresh after the command confirms or corrects it.
-        if (action == PcMediaAction.Toggle) playback = playback?.let { it.copy(playing = !it.playing) }
+        if (action == PcMediaAction.Toggle) {
+            val now = SystemClock.elapsedRealtime()
+            positionMs(now)?.let { heard = it to now }
+            playback = playback?.let { it.copy(playing = !it.playing) }
+        }
         try {
             requests.withLock {
                 client.send(action)
@@ -357,16 +381,16 @@ internal fun ClockPcMedia(state: PcMediaState, onOpen: () -> Unit) {
 
 /** Previous, play/pause and next for [playback]. Not greyed while a press is sent: that flickered; [PcMediaState.send] drops repeats. */
 @Composable
-private fun Transport(state: PcMediaState, playback: PcPlayback) {
+internal fun Transport(state: PcMediaState, playback: PcPlayback, size: Dp = 48.dp) {
     val scope = rememberCoroutineScope()
-    ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious) {
+    ClockTransportButton("Previous", PcMediaAction.Previous, playback.canPrevious, size) {
         scope.launch { state.send(PcMediaAction.Previous) }
     }
     ClockTransportButton(if (playback.playing) "Pause" else "Play", PcMediaAction.Toggle,
-        playback.canToggle, pausedGlyph = playback.playing) {
+        playback.canToggle, size, pausedGlyph = playback.playing) {
         scope.launch { state.send(PcMediaAction.Toggle) }
     }
-    ClockTransportButton("Next", PcMediaAction.Next, playback.canNext) {
+    ClockTransportButton("Next", PcMediaAction.Next, playback.canNext, size) {
         scope.launch { state.send(PcMediaAction.Next) }
     }
 }
@@ -376,23 +400,24 @@ private fun ClockTransportButton(
     label: String,
     action: PcMediaAction,
     enabled: Boolean,
+    size: Dp,
     pausedGlyph: Boolean = false,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
     val primary = action == PcMediaAction.Toggle
     Box(
-        modifier = Modifier.size(48.dp)
+        modifier = Modifier.size(size)
             .clip(ClockMediaShape)
             .background(if (primary && enabled) p.text.copy(alpha = .14f) else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(24.dp)) {
+        Canvas(Modifier.size(size / 2)) {
             val color = p.text.copy(alpha = if (enabled) 1f else .32f)
-            val width = size.width
-            val height = size.height
+            val width = this.size.width
+            val height = this.size.height
             if (pausedGlyph) {
                 for (left in listOf(.22f, .57f)) {
                     drawRect(color, Offset(width * left, height * .15f), Size(width * .2f, height * .7f))
