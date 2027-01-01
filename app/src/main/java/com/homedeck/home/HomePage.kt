@@ -267,10 +267,10 @@ private fun Graph(heights: List<Float?>, colour: Color, modifier: Modifier) {
             lineTo(points[0].x, size.height)
             close()
         }
-        val fade = Brush.verticalGradient(listOf(colour.copy(alpha = 0.20f), colour.copy(alpha = 0.03f)), top, size.height)
+        val fade = Brush.verticalGradient(listOf(colour.copy(alpha = 0.14f), colour.copy(alpha = 0.02f)), top, size.height)
         onDrawBehind {
             drawPath(under, fade)
-            drawPath(line, colour.copy(alpha = 0.32f), style = Stroke(stroke, cap = StrokeCap.Round))
+            drawPath(line, colour.copy(alpha = 0.20f), style = Stroke(stroke, cap = StrokeCap.Round))
         }
     })
 }

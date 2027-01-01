@@ -23,19 +23,19 @@ class GraphTest {
     fun anHourBecomesHeights() {
         // Older than the hour: what it was when the hour began. Then twice as much, half an hour ago.
         val g = graph(listOf(ago(90.0, 100f), ago(30.5, 150f), ago(30.2, 250f)), now)
-        assertEquals(60, g.size)
+        assertEquals(20, g.size)
         assertEquals(0f, g.first())
         assertEquals("averaged, and kept until the next reading", 1f, g.last())
-        assertEquals(0f, g[28])
-        assertEquals(1f, g[30])
+        assertEquals(0f, g[8])
+        assertEquals(1f, g[10])
     }
 
     @Test
     fun aSensorThatJustStartedHasNoPast() {
         val g = graph(listOf(ago(5.5, 10f), ago(1.5, 20f)), now)
-        assertNull(g[53])
-        assertEquals(0f, g[54])
-        assertEquals(1f, g[59])
+        assertNull(g[17])
+        assertEquals(0f, g[18])
+        assertEquals(1f, g[19])
         assertTrue(graph(emptyList(), now).isEmpty())
     }
 
