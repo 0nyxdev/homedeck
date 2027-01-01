@@ -59,6 +59,11 @@ pub fn stream(mut out: Box<dyn Write + Send>, on: impl Fn() -> bool) -> std::io:
     Ok(())
 }
 
+/// Whether `capture` still listens to the output it would pick now.
+pub fn current(capture: &Capture) -> bool {
+    source().is_ok_and(|s| s.id == capture.id)
+}
+
 struct Source {
     device: IMMDevice,
     id: String,
@@ -93,7 +98,7 @@ fn source() -> windows::core::Result<Source> {
     }
 }
 
-struct Capture {
+pub struct Capture {
     id: String,
     client: IAudioClient,
     packets: IAudioCaptureClient,
@@ -103,7 +108,7 @@ struct Capture {
 }
 
 impl Capture {
-    fn open() -> windows::core::Result<Capture> {
+    pub fn open() -> windows::core::Result<Capture> {
         let Source { device, id, cable } = source()?;
         let format = WAVEFORMATEX {
             wFormatTag: 1, // PCM
@@ -130,7 +135,7 @@ impl Capture {
     }
 
     /// Adds everything played since the last call.
-    fn read(&self, pcm: &mut Vec<u8>) -> windows::core::Result<()> {
+    pub fn read(&self, pcm: &mut Vec<u8>) -> windows::core::Result<()> {
         let start = pcm.len();
         unsafe {
             while self.packets.GetNextPacketSize()? > 0 {

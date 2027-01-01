@@ -34,7 +34,7 @@ class ContractTest {
 
     @Test
     fun readsWhatThePcIsPlaying() = assertEquals(
-        PcPlayback(true, "Spotify", "Song", "Band", true, true, true, true, "a1", muted = true, hideCard = true),
+        PcPlayback(true, "Spotify", "Song", "Band", true, true, true, true, "a1", muted = true, positionMs = 61_000, durationMs = 200_000, hideCard = true),
         answer("media") { it.playback() }.first,
     )
 

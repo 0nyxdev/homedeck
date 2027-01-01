@@ -22,6 +22,9 @@ internal data class PcPlayback(
     val artId: String = "",
     /** Whether the PC's speakers are muted; null when it has none or the companion is older. */
     val muted: Boolean? = null,
+    /** How far into the track it is, and its length; null when the player doesn't say. */
+    val positionMs: Long? = null,
+    val durationMs: Long? = null,
     /** The music card is turned off in the companion's Buttons tab. */
     val hideCard: Boolean = false,
 )

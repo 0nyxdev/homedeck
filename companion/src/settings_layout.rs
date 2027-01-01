@@ -60,6 +60,7 @@ pub const PAGES: &[Page] = &[
         group("Navigation", "", &["defaultPanel", "autoReturnMinutes", "showPageIndicators"]),
         group("Pages shown", "With every page off, quick controls still show.", &["clockPage", "pcPage", "quickPage", "glucosePage", "gamesPage", "wheelPage"]),
         group("Order", "", &["pageOrder"]),
+        group("Now playing", "The music on this PC, full screen. It opens from the clock.", &["musicPage", "musicOpens", "musicBars", "musicLyrics"]),
         group("Home page", "Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
             &["homePage", "homeEntities", "homeGroups", "kumaUrl"]),
     ] },
@@ -133,6 +134,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
         "alarmPhoneCheckSeconds" if value("alarmPhoneBluetooth").is_some_and(|v| v.is_empty()) => Some("alarmPhoneBluetooth"),
         "alarmHigh" | "alarmNoData" if off("alarmEnabled") => Some("alarmEnabled"),
         "homeEntities" | "homeGroups" | "kumaUrl" if off("homePage") => Some("homePage"),
+        "musicOpens" | "musicBars" | "musicLyrics" if off("musicPage") => Some("musicPage"),
         "haWeatherEntity" if off("clockWeather") => Some("clockWeather"),
         k if k.starts_with("background") && value("clockBackdrop").is_some_and(|v| v == "NONE") => Some("clockBackdrop"),
         _ => None,
@@ -142,7 +144,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
     key.starts_with("background") || matches!(key, "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
-        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity")
+        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity" | "musicOpens" | "musicBars" | "musicLyrics")
 }
 
 /// Words people look for that the label doesn't use.
@@ -165,6 +167,8 @@ fn also_called(key: &str) -> &'static str {
         "alarmPhoneBluetooth" => "bluetooth nearby away",
         "defaultPanel" => "home page default",
         "haBaseUrl" => "ha smart home token",
+        "musicPage" => "spotify song album art full screen",
+        "musicBars" => "visualiser visualizer spectrum",
         "homeGroups" => "ha smart home rooms area",
         "homePage" | "homeEntities" => "ha smart home lights heating",
         "kumaUrl" => "monitor services down",

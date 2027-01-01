@@ -78,6 +78,13 @@ data class Settings(
     val gamesPage: Boolean = false,
     /** Adds the game wheel, shared with friends through the PC companion. */
     val wheelPage: Boolean = false,
+    /** Adds a page for what the PC plays. */
+    val musicPage: Boolean = false,
+    /** That page opens from the clock when music starts, and closes when it stops. */
+    val musicOpens: Boolean = true,
+    val musicBars: Boolean = true,
+    /** Asks lrclib.net for the words, which tells it the artist and title. */
+    val musicLyrics: Boolean = false,
     val clockPage: Boolean = true,
     val pcPage: Boolean = true,
     val quickPage: Boolean = true,

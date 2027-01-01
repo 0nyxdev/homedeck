@@ -591,6 +591,7 @@ internal fun SettingsScreen(
                                 ToggleRow("Glucose", d.glucosePage) { d = d.copy(glucosePage = it) }
                                 ToggleRow("Games", d.gamesPage) { d = d.copy(gamesPage = it) }
                                 ToggleRow("Game Night Wheel", d.wheelPage) { d = d.copy(wheelPage = it) }
+                                ToggleRow("Now playing", d.musicPage) { d = d.copy(musicPage = it) }
                                 ToggleRow("Home", d.homePage) { d = d.copy(homePage = it) }
                             }
                             Group("Order", footer = "Left to right. The clock is in the middle until you move a page.") {
@@ -651,6 +652,11 @@ internal fun SettingsScreen(
                                     TextRow("Groups", d.homeGroups, placeholder = "Office: light.desk; Bedroom: switch.lamp") { d = d.copy(homeGroups = it) }
                                     TextRow("Uptime Kuma", d.kumaUrl, placeholder = "http://host:3001/status/main", keyboard = KeyboardType.Uri) { d = d.copy(kumaUrl = it) }
                                 }
+                            }
+                            if (d.musicPage) Group("Now playing", footer = "Lyrics come from lrclib.net, which sees the artist and title of what you play.") {
+                                ToggleRow("Open when music starts", d.musicOpens) { d = d.copy(musicOpens = it) }
+                                ToggleRow("Bars that move with the music", d.musicBars) { d = d.copy(musicBars = it) }
+                                ToggleRow("Lyrics", d.musicLyrics) { d = d.copy(musicLyrics = it) }
                             }
                             Group("PC companion", footer = "Controls whatever is playing on the PC: Spotify, browsers, VLC and more.") {
                                 ToggleRow("Media controls on clock", d.clockMediaControls) { d = d.copy(clockMediaControls = it) }

@@ -13,6 +13,7 @@ mod games;
 mod ha_sign_in;
 mod http;
 mod keys;
+mod levels;
 mod mcp;
 mod media;
 mod net;

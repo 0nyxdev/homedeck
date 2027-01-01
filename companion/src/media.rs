@@ -26,6 +26,11 @@ pub struct Playback {
     /// Whether the PC's speakers are muted; absent when there are none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
+    /// How far into the track it is, and how long that is, for players that say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
     /// Set from the Buttons tab: the Show leaves out its music card and gives the buttons the room.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_card: bool,
@@ -65,8 +70,11 @@ impl Media {
         };
         let can_toggle = can(&|c| c.IsPlayPauseToggleEnabled())
             || if playing { can(&|c| c.IsPauseEnabled()) } else { can(&|c| c.IsPlayEnabled()) };
+        let (position_ms, duration_ms) = timeline(&session, playing).unzip();
         Playback {
             available: true,
+            position_ms,
+            duration_ms,
             source: friendly_source(&session.SourceAppUserModelId().map(|s| s.to_string_lossy()).unwrap_or_default()),
             art_id: if title.is_empty() { String::new() } else { short_hash(&format!("{title}\u{1f}{artist}")) },
             title,
@@ -110,6 +118,26 @@ impl Media {
     }
 }
 
+/// Where the track is now, and its length, in ms. Players only report now and then, so the time since is added.
+fn timeline(session: &Session, playing: bool) -> Option<(i64, i64)> {
+    let t = session.GetTimelineProperties().ok()?;
+    let (start, end) = (t.StartTime().ok()?.ticks(), t.EndTime().ok()?.ticks());
+    // Windows counts 100 ns steps from 1601.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as i64 / 100 + 116_444_736_000_000_000;
+    let since = if playing { now - t.LastUpdatedTime().ok()?.ticks() } else { 0 };
+    place(t.Position().ok()?.ticks() - start, end - start, since)
+}
+
+/// All in 100 ns steps. None for a live stream, which has no length.
+fn place(position: i64, length: i64, since: i64) -> Option<(i64, i64)> {
+    if length <= 0 {
+        return None;
+    }
+    // A player that never says when it last updated would otherwise be centuries in.
+    let since = if (0..=length).contains(&since) { since } else { 0 };
+    Some(((position + since).clamp(0, length) / 10_000, length / 10_000))
+}
+
 /// "Spotify.exe" -> "Spotify", "Microsoft.MicrosoftEdge...!App" / "MSEdge" -> "Edge", Firefox's hashed id -> "Firefox".
 pub fn friendly_source(id: &str) -> String {
     let base = id.split('!').next().unwrap_or(id).trim_end_matches(".exe").trim_end_matches(".EXE");
@@ -147,10 +175,19 @@ mod tests {
     }
 
     #[test]
+    fn a_place_in_the_track_moves_on_between_reports() {
+        let s = 10_000_000;
+        assert_eq!(super::place(10 * s, 200 * s, 5 * s), Some((15_000, 200_000)));
+        assert_eq!(super::place(199 * s, 200 * s, 5 * s), Some((200_000, 200_000)));
+        assert_eq!(super::place(10 * s, 200 * s, 9_999_999 * s), Some((10_000, 200_000)), "never reported");
+        assert_eq!(super::place(10 * s, 0, 0), None);
+    }
+
+    #[test]
     fn matches_the_contract() {
         let playback = super::Playback {
             available: true, source: "Spotify".into(), title: "Song".into(), artist: "Band".into(), playing: true, can_toggle: true,
-            can_previous: true, can_next: true, art_id: "a1".into(), muted: Some(true), hide_card: true,
+            can_previous: true, can_next: true, art_id: "a1".into(), muted: Some(true), position_ms: Some(61_000), duration_ms: Some(200_000), hide_card: true,
         };
         assert_eq!(serde_json::to_value(playback).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/media.json")).unwrap());
     }

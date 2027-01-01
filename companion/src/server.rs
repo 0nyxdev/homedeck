@@ -397,6 +397,12 @@ fn answer(shared: &Shared, jobs: &mpsc::Sender<Job>, request: Request) -> Answer
             let _ = crate::audio::stream(out, on);
         }));
     }
+    if request.method == Method::Get && request.path == "/v1/media/levels" {
+        let token = shared.token.clone();
+        return Answer::Stream(Box::new(move |out| {
+            let _ = crate::levels::stream(out, || authorized(request.authorization.as_deref(), &token.read().unwrap()));
+        }));
+    }
     let direct = settings_route(shared, &request.method, &request.path, &request.body)
         .or_else(|| wheel_route(&shared.wheel, &request.method, &request.path, &request.body))
         .or_else(|| screen_route(&shared.screen, &request.method, &request.path, &request.body));

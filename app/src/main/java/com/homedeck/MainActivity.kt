@@ -85,6 +85,8 @@ import com.homedeck.glucose.GlucoseState
 import com.homedeck.home.HomePage
 import com.homedeck.media.ClockPcMedia
 import com.homedeck.media.MonitorPage
+import com.homedeck.media.MusicWatch
+import com.homedeck.media.NowPlayingPage
 import com.homedeck.media.PcMediaAction
 import com.homedeck.media.PcPage
 import com.homedeck.media.rememberPcMedia
@@ -484,8 +486,9 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // Page reads stay out of this scope (derived state, snapshot flows, PageDots): recomposing here
     // recomposes every page, which costs a dropped frame mid-swipe on the Show.
     val clockMedia by rememberUpdatedState(settings.clockMediaControls)
+    val musicOpens by rememberUpdatedState(settings.musicPage && settings.musicOpens)
     val settingsShown by rememberUpdatedState(settingsOpen)
-    val pcShown = { !settingsShown && currentPage().let { it == Page.PC || (clockMedia && it == Page.CLOCK) } }
+    val pcShown = { !settingsShown && currentPage().let { it == Page.PC || it == Page.MUSIC || (it == Page.CLOCK && (clockMedia || musicOpens)) } }
     // "Screen off" is a black cover over these pages, so whatever polls or animates has to stop by itself.
     val covered by rememberUpdatedState(screenOff)
     // The volume buttons still work under it, and need to know whether the PC is there.
@@ -495,7 +498,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     DisposableEffect(pcMedia) {
         MainActivity.pcVolume = pcMedia?.let { state ->
             { up: Boolean, press: Boolean ->
-                (volumeKeys && pcShown() && state.playback?.available == true).also { taken ->
+                (volumeKeys && pcShown() && (clockMedia || currentPage() != Page.CLOCK) && state.playback?.available == true).also { taken ->
                     if (taken && press) scope.launch { state.send(if (up) PcMediaAction.VolumeUp else PcMediaAction.VolumeDown) }
                 }
             }
@@ -515,6 +518,28 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
     fun goTo(page: Page) {
         scope.launch { pagerState.animateScrollToPage(pages.indexOf(page)) }
+    }
+
+    // Music opens its page, but only from the clock: nobody is moved off something they are using.
+    LaunchedEffect(pcMedia, musicOpens) {
+        if (pcMedia == null || !musicOpens) return@LaunchedEffect
+        val watch = MusicWatch()
+        var opened = false
+        while (true) {
+            delay(1_000)
+            val playback = pcMedia.playback?.takeIf { pcShown() } ?: continue
+            when (watch.see(playback.available && playback.playing, SystemClock.elapsedRealtime())) {
+                MusicWatch.Change.Started -> if (currentPage() == Page.CLOCK && !covered && !pongus && !pagerState.isScrollInProgress) {
+                    opened = true
+                    goTo(Page.MUSIC)
+                }
+                MusicWatch.Change.Stopped -> {
+                    if (opened && currentPage() == Page.MUSIC) goTo(restingPage())
+                    opened = false
+                }
+                MusicWatch.Change.None -> Unit
+            }
+        }
     }
 
     LaunchedEffect(pagerState) {
@@ -563,8 +588,12 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // nor from the PC's screen, which is there to be looked at.
     var wheelTurning by remember { mutableStateOf(false) }
     var monitorLive by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.autoReturnMinutes) {
-        snapshotFlow { Triple(touches.intValue, currentPage(), if (currentPage() == Page.WHEEL) wheelTurning else monitorLive) }.collectLatest { (_, page, busy) ->
+    LaunchedEffect(settings.autoReturnMinutes, pcMedia) {
+        snapshotFlow { Triple(touches.intValue, currentPage(), when (currentPage()) {
+            Page.WHEEL -> wheelTurning
+            Page.MUSIC -> pcMedia?.playback?.playing == true
+            else -> monitorLive
+        }) }.collectLatest { (_, page, busy) ->
             if (settings.autoReturnMinutes > 0 && page != restingPage() && !busy) {
                 delay(settings.autoReturnMinutes * MINUTE_MS)
                 pagerState.animateScrollToPage(pages.indexOf(restingPage()))
@@ -604,6 +633,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         silent = { app.muteButton.value },
                         onTurning = { wheelTurning = it },
                     )
+                    Page.MUSIC -> NowPlayingPage(pcMedia, settings, onPage = { !covered && !settingsShown && currentPage() == Page.MUSIC })
                     Page.HOME -> HomePage(app.home, settings, onPage = { !covered && !settingsShown && currentPage() == Page.HOME })
                     Page.GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.GAMES })
                     Page.SCREEN -> MonitorPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.SCREEN }, keep = app.pcScreenKeep, onLive = { monitorLive = it })

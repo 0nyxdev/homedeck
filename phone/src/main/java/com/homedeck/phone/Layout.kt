@@ -28,6 +28,7 @@ internal val SETTINGS_PAGES = listOf(
         "Navigation" to "defaultPanel autoReturnMinutes showPageIndicators",
         "Pages shown" to "clockPage pcPage quickPage glucosePage gamesPage wheelPage",
         "Order" to "pageOrder",
+        "Now playing" to "musicPage musicOpens musicBars musicLyrics",
         "Home page" to "homePage homeEntities homeGroups kumaUrl"),
     page("Glucose", "Readings, units, and what counts as low or high",
         "Readings" to "glucoseEnabled lluPatientId",
