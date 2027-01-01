@@ -88,6 +88,8 @@ data class Settings(
     val homePage: Boolean = false,
     /** Home Assistant entity ids, in the order shown; see [entityIds]. */
     val homeEntities: String = "",
+    /** Which of [homeEntities] are shown together under a name; see [entityGroups]. */
+    val homeGroups: String = "",
     /** A public Uptime Kuma status page, http://host:3001/status/name; blank shows none. */
     val kumaUrl: String = "",
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
@@ -198,6 +200,22 @@ internal fun sameServer(a: String, b: String): Boolean = a.trim().trimEnd('/').e
 /** The ids in a list typed with commas, spaces or new lines. */
 internal fun entityIds(text: String): List<String> = text.split(',', ' ', '\n').map(String::trim).filter(String::isNotEmpty).distinct()
 
+/** A named group of tiles on the Home page. */
+internal data class EntityGroup(val name: String, val ids: List<String>)
+
+/** Groups written as "Office: light.desk, light.ceiling; Bedroom: switch.lamp". */
+internal fun entityGroups(text: String): List<EntityGroup> = text.split(';', '\n').filter(String::isNotBlank)
+    .map { EntityGroup(it.substringBefore(':', "").trim(), entityIds(it.substringAfter(':'))) }
+
+private fun groupsError(text: String): String? = entityGroups(text).firstNotNullOfOrNull { g ->
+    when {
+        g.name.isEmpty() -> "Write groups as Office: light.desk; Bedroom: switch.lamp"
+        g.name.length > MAX_GROUP_NAME -> "Group names can have up to $MAX_GROUP_NAME letters"
+        else -> g.ids.firstOrNull { !ENTITY_ID.matches(it) }?.let { "\"${it.take(40)}\" in ${g.name} isn't a Home Assistant entity id, such as light.desk" }
+    }
+}
+
+private const val MAX_GROUP_NAME = 30
 private val ENTITY_ID = Regex("[a-z0-9_]+\\.[a-z0-9_]+")
 private const val MAX_ENTITIES = 24
 
@@ -222,6 +240,7 @@ fun Settings.validationError(): String? = when {
     entityIds(homeEntities).any { !ENTITY_ID.matches(it) } ->
         "\"${entityIds(homeEntities).first { !ENTITY_ID.matches(it) }.take(40)}\" isn't a Home Assistant entity id, such as light.desk"
     entityIds(homeEntities).size > MAX_ENTITIES -> "The Home page shows up to $MAX_ENTITIES entities"
+    groupsError(homeGroups) != null -> groupsError(homeGroups)
     kumaUrl.isNotBlank() && kumaApi(kumaUrl) == null -> "The Uptime Kuma address must be a status page, such as http://host:3001/status/main"
     thresholdsError(urgentLowMgDl, lowMgDl, highMgDl) != null -> thresholdsError(urgentLowMgDl, lowMgDl, highMgDl)
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"

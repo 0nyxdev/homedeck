@@ -362,6 +362,19 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
             e(i, value);
         }
     });
+    // The groups as the picker shows them. Typing there updates this, so that it isn't redrawn under the cursor.
+    let drawn_groups = Rc::new(RefCell::new(String::new()));
+    let (f, e, drawn) = (form.clone(), edit.clone(), drawn_groups.clone());
+    ui.on_ha_device_group(move |id, name| {
+        let edit = {
+            let form = f.borrow();
+            form.fields.iter().position(|field| field.key == "homeGroups").map(|i| (i, with_group(&form.value(i).unwrap_or_default(), &id, &name)))
+        };
+        if let Some((i, value)) = edit {
+            *drawn.borrow_mut() = value.clone();
+            e(i, value);
+        }
+    });
     let store = shared.settings.clone();
     ui.on_ha_load_devices(move || store.lock().unwrap().ask_ha_devices());
 
@@ -411,12 +424,16 @@ pub fn show_settings_controls(ui: &AppWindow, shared: &server::Shared) {
         }
         if ui.get_ha_picker_open() {
             let selected = device_ids(&form.borrow().value_of("homeEntities").unwrap_or_default());
+            let groups = form.borrow().value_of("homeGroups");
             let query = ui.get_ha_device_query().trim().to_lowercase();
             let mut store = store.lock().unwrap();
             store.expire_ha_request();
             let basis = (store.ha_revision, selected, query);
-            if last_picker.as_ref() != Some(&basis) {
-                draw_device_picker(&ui, store.ha_devices.as_ref(), &basis.1, &basis.2);
+            ui.set_ha_can_group(groups.is_some());
+            let groups = groups.unwrap_or_default();
+            if last_picker.as_ref() != Some(&basis) || *drawn_groups.borrow() != groups {
+                draw_device_picker(&ui, store.ha_devices.as_ref(), &basis.1, &basis.2, &groups);
+                *drawn_groups.borrow_mut() = groups;
                 last_picker = Some(basis);
             }
         }
@@ -456,6 +473,35 @@ fn device_ids(value: &str) -> Vec<String> {
     ids
 }
 
+/// Groups written as "Office: light.desk, light.ceiling; Bedroom: switch.lamp", as the Show reads them.
+fn device_groups(value: &str) -> Vec<(String, Vec<String>)> {
+    value.split([';', '\n']).filter_map(|g| g.split_once(':')).map(|(name, ids)| (name.trim().to_owned(), device_ids(ids))).collect()
+}
+
+/// `value` with the device moved to the group called `name`, or to none when that is blank.
+fn with_group(value: &str, id: &str, name: &str) -> String {
+    let name = name.replace([':', ';', '\n'], " ");
+    let name = name.trim();
+    let mut groups = device_groups(value);
+    let mut place = groups.len();
+    for (at, (_, ids)) in groups.iter_mut().enumerate() {
+        if ids.iter().any(|other| other == id) {
+            ids.retain(|other| other != id);
+            // A group of its own is renamed where it is, as happens with every letter typed.
+            if ids.is_empty() {
+                place = place.min(at);
+            }
+        }
+    }
+    if !name.is_empty() {
+        match groups.iter_mut().find(|(other, ids)| other == name && !ids.is_empty()) {
+            Some((_, ids)) => ids.push(id.to_owned()),
+            None => groups.insert(place, (name.to_owned(), vec![id.to_owned()])),
+        }
+    }
+    groups.iter().filter(|(_, ids)| !ids.is_empty()).map(|(name, ids)| format!("{name}: {}", ids.join(", "))).collect::<Vec<_>>().join("; ")
+}
+
 fn readable_device_name(id: &str) -> String {
     let name = id.rsplit('.').next().unwrap_or_default().replace('_', " ");
     let mut characters = name.chars();
@@ -465,7 +511,8 @@ fn readable_device_name(id: &str) -> String {
     }
 }
 
-fn draw_device_picker(ui: &AppWindow, catalog: Option<&Result<Vec<show_settings::HomeEntity>, String>>, selected: &[String], query: &str) {
+fn draw_device_picker(ui: &AppWindow, catalog: Option<&Result<Vec<show_settings::HomeEntity>, String>>, selected: &[String], query: &str, groups: &str) {
+    let groups = device_groups(groups);
     let devices = catalog.and_then(|result| result.as_ref().ok()).map(Vec::as_slice).unwrap_or_default();
     let mut name_counts = BTreeMap::new();
     for device in devices {
@@ -483,7 +530,8 @@ fn draw_device_picker(ui: &AppWindow, catalog: Option<&Result<Vec<show_settings:
             }
             name.clone()
         });
-        HaDeviceRow { id: id.into(), name: name.into() }
+        let group = groups.iter().find(|(_, ids)| ids.iter().any(|other| other == id)).map_or("", |(name, _)| name.as_str());
+        HaDeviceRow { id: id.into(), name: name.into(), group: group.into() }
     };
     ui.set_ha_selected_devices(ModelRc::new(VecModel::from(selected.iter().map(|id| {
         row(id, devices.iter().find(|device| &device.id == id))
@@ -520,6 +568,15 @@ mod tests {
 
     fn drafts(f: &Form) -> Vec<(&str, &str)> {
         f.drafts.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
+    }
+
+    #[test]
+    fn devices_move_between_groups() {
+        let value = with_group("Office: light.a, light.b; Bedroom: switch.c", "light.b", "Bedroom");
+        assert_eq!(value, "Office: light.a; Bedroom: switch.c, light.b");
+        assert_eq!(with_group(&value, "light.a", "Of: fice "), "Of  fice: light.a; Bedroom: switch.c, light.b", "renamed in place");
+        assert_eq!(with_group(&value, "light.a", " "), "Bedroom: switch.c, light.b");
+        assert_eq!(with_group("", "light.a", "Office"), "Office: light.a");
     }
 
     #[test]

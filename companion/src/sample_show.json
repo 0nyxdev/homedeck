@@ -86,5 +86,6 @@
 {"key": "wheelPage", "section": "Connections", "label": "Game wheel page, for picking a game with friends", "value": "false", "type": "bool"},
 {"key": "homePage", "section": "Connections", "label": "Home page, with Home Assistant and Uptime Kuma", "value": "true", "type": "bool"},
 {"key": "homeEntities", "section": "Connections", "label": "Home Assistant entities to show (e.g. light.desk, climate.home)", "value": "climate.home, light.desk", "type": "text"},
+{"key": "homeGroups", "section": "Connections", "label": "Home page groups (e.g. Office: light.desk, light.ceiling; Bedroom: switch.lamp)", "value": "Office: light.desk", "type": "text"},
 {"key": "kumaUrl", "section": "Connections", "label": "Uptime Kuma status page (e.g. http://host:3001/status/main, blank = off)", "value": "", "type": "text"}
 ]}

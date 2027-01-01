@@ -238,6 +238,7 @@ internal fun SettingsScreen(
         haBaseUrl = d.haBaseUrl.trim(),
         haWeatherEntity = d.haWeatherEntity.trim(),
         homeEntities = d.homeEntities.trim(),
+        homeGroups = d.homeGroups.trim(),
         kumaUrl = d.kumaUrl.trim(),
         alarmPhoneBluetooth = d.alarmPhoneBluetooth.trim(),
     )
@@ -647,6 +648,7 @@ internal fun SettingsScreen(
                                 ToggleRow("Home page, with Home Assistant and Uptime Kuma", d.homePage) { d = d.copy(homePage = it) }
                                 if (d.homePage) {
                                     TextRow("Entities", d.homeEntities, placeholder = "light.desk, climate.home, script.goodnight") { d = d.copy(homeEntities = it) }
+                                    TextRow("Groups", d.homeGroups, placeholder = "Office: light.desk; Bedroom: switch.lamp") { d = d.copy(homeGroups = it) }
                                     TextRow("Uptime Kuma", d.kumaUrl, placeholder = "http://host:3001/status/main", keyboard = KeyboardType.Uri) { d = d.copy(kumaUrl = it) }
                                 }
                             }

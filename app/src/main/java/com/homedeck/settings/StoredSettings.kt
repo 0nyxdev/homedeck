@@ -69,6 +69,7 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     flag("mute_screen_control", Settings::muteScreenControl) { copy(muteScreenControl = it) },
     flag("home_page", Settings::homePage) { copy(homePage = it) },
     text("home_entities", Settings::homeEntities) { copy(homeEntities = it) },
+    text("home_groups", Settings::homeGroups) { copy(homeGroups = it) },
     text("kuma_url", Settings::kumaUrl) { copy(kumaUrl = it) },
     text("alarm_phone_bluetooth", Settings::alarmPhoneBluetooth) { copy(alarmPhoneBluetooth = it) },
     number("alarm_phone_check_seconds", PHONE_CHECK_SECONDS, Settings::alarmPhoneCheckSeconds) { copy(alarmPhoneCheckSeconds = it) },

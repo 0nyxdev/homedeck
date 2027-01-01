@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- Group devices on the Home page under your own names, such as Office and Bedroom. Type a group next to each device in the companion, under Choose devices.
 - The top button lets the display go to sleep when it turns off the red mic light and there is nothing to mute.
 - The PC screen page uses the Echo Show's hardware video decoder when available. Older companions still work.
 - Keep the extra PC screen active in Windows without streaming pictures while the Echo Show is off or on another page.

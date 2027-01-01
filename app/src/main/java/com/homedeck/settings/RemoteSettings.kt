@@ -206,6 +206,8 @@ private val specs: List<Spec> = listOf(
     bool("homePage", "Connections", "Home page, with Home Assistant and Uptime Kuma", { it.homePage }) { copy(homePage = it) },
     Spec("homeEntities", "Connections", "Home Assistant entities to show (e.g. light.desk, climate.home)", "text",
         get = { it.homeEntities }, set = { s, v -> s.copy(homeEntities = v.trim()) }),
+    Spec("homeGroups", "Connections", "Home page groups (e.g. Office: light.desk, light.ceiling; Bedroom: switch.lamp)", "text",
+        get = { it.homeGroups }, set = { s, v -> s.copy(homeGroups = v.trim()) }),
     Spec("kumaUrl", "Connections", "Uptime Kuma status page (e.g. http://host:3001/status/main, blank = off)", "text",
         get = { it.kumaUrl }, set = { s, v -> s.copy(kumaUrl = v.trim()) }),
 )
@@ -242,7 +244,7 @@ private val exportKeys = setOf(
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours",
     "ambientDim", "cameraCoverDims", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "autoUpdate",
-    "homePage", "homeEntities", "kumaUrl",
+    "homePage", "homeEntities", "homeGroups", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 ) + BACKGROUND_PAGES.keys.map { "background$it" }
 
