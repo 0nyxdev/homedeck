@@ -7,43 +7,45 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-private const val RATE = 44_100
+internal const val SOUND_RATE = 44_100
+private const val RATE = SOUND_RATE
 
-/** The wheel's clicks and fanfares, made here rather than shipped as files. Media volume, so alarms are always louder. */
-internal class WheelSounds {
-    private val tick = lazy { track(tone(18, 1_900.0, .18, decay = 260.0)) }
-    private val drawn = lazy { track(chord(listOf(523.25, 783.99), 90)) }
-    private val win = lazy { track(chord(listOf(523.25, 659.25, 783.99, 1046.5, 1318.5), 95)) }
-    private val passed = lazy { track(chord(listOf(783.99, 1046.5, 1318.5, 1567.98), 70)) }
-    private val failed = lazy { track(chord(listOf(392.0, 311.13, 233.08), 170)) }
-
-    fun tick() = play(tick)
-    fun drawn() = play(drawn)
-    fun win() = play(win)
-    fun passed() = play(passed)
-    fun failed() = play(failed)
-
-    fun release() = listOf(tick, drawn, win, passed, failed).forEach { if (it.isInitialized()) it.value?.release() }
-
-    /** A sound that can't be played is only missed; the wheel goes on. */
-    private fun play(sound: Lazy<AudioTrack?>) {
-        runCatching {
-            sound.value?.run {
-                if (playState != AudioTrack.PLAYSTATE_STOPPED) stop()
-                reloadStaticData()
-                play()
-            }
+/** A sound that can't be played is only missed; the page goes on. */
+internal fun Lazy<AudioTrack?>.replay() {
+    runCatching {
+        value?.run {
+            if (playState != AudioTrack.PLAYSTATE_STOPPED) stop()
+            reloadStaticData()
+            play()
         }
     }
+}
 
-    private fun track(samples: ShortArray): AudioTrack? = runCatching {
-        AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(samples.size * 2)
-            .build().apply { write(samples, 0, samples.size) }
-    }.getOrNull()
+/** Ready to play. Media volume, so alarms are always louder. */
+internal fun soundTrack(samples: ShortArray): AudioTrack? = runCatching {
+    AudioTrack.Builder()
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+        .setTransferMode(AudioTrack.MODE_STATIC)
+        .setBufferSizeInBytes(samples.size * 2)
+        .build().apply { write(samples, 0, samples.size) }
+}.getOrNull()
+
+/** The wheel's clicks and fanfares, made here rather than shipped as files. */
+internal class WheelSounds {
+    private val tick = lazy { soundTrack(tone(18, 1_900.0, .18, decay = 260.0)) }
+    private val drawn = lazy { soundTrack(chord(listOf(523.25, 783.99), 90)) }
+    private val win = lazy { soundTrack(chord(listOf(523.25, 659.25, 783.99, 1046.5, 1318.5), 95)) }
+    private val passed = lazy { soundTrack(chord(listOf(783.99, 1046.5, 1318.5, 1567.98), 70)) }
+    private val failed = lazy { soundTrack(chord(listOf(392.0, 311.13, 233.08), 170)) }
+
+    fun tick() = tick.replay()
+    fun drawn() = drawn.replay()
+    fun win() = win.replay()
+    fun passed() = passed.replay()
+    fun failed() = failed.replay()
+
+    fun release() = listOf(tick, drawn, win, passed, failed).forEach { if (it.isInitialized()) it.value?.release() }
 
     private fun tone(ms: Int, hz: Double, loud: Double, decay: Double) = ShortArray(RATE * ms / 1_000) {
         val t = it / RATE.toDouble()

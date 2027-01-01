@@ -155,7 +155,7 @@ impl Doc {
 }
 
 /// One line, no control characters, not too long.
-fn tidy(name: &str) -> String {
+pub fn tidy(name: &str) -> String {
     let one_line: String = name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect();
     one_line.trim().to_string()
 }
@@ -167,7 +167,7 @@ fn random() -> u64 {
     u64::from_le_bytes(bytes)
 }
 
-fn random_hex<const N: usize>() -> String {
+pub fn random_hex<const N: usize>() -> String {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).expect("Windows random numbers");
     hex::encode(bytes)
@@ -360,6 +360,8 @@ pub struct Wheel {
     inner: Mutex<Inner>,
     /// Told of every change here that the others should hear about.
     pub changed: tokio::sync::watch::Sender<u64>,
+    /// What the same friends draw for each other.
+    pub doodles: crate::doodles::Doodles,
 }
 
 impl Wheel {
@@ -369,7 +371,8 @@ impl Wheel {
             // Unreadable: keep it to be looked at rather than write over it.
             let _ = std::fs::rename(file(), file().with_extension("bad"));
         }
-        let wheel = Wheel::from(read.and_then(Result::ok).unwrap_or_default());
+        let mut wheel = Wheel::from(read.and_then(Result::ok).unwrap_or_default());
+        wheel.doodles = crate::doodles::Doodles::load();
         Arc::new(wheel)
     }
 
@@ -381,7 +384,7 @@ impl Wheel {
         }
         let me = iroh::SecretKey::from_bytes(&key_bytes(&saved.key).unwrap_or_default()).public().to_string();
         let inner = Inner { saved, me, dirty, ..Default::default() };
-        Wheel { inner: Mutex::new(inner), changed: Default::default() }
+        Wheel { inner: Mutex::new(inner), ..Default::default() }
     }
 
     /// Moves rounds along and writes changes down, for as long as the companion runs.
@@ -690,6 +693,7 @@ impl Wheel {
             i.saved.doc = Doc { people: [(me, mine), (host.clone(), Person::default())].into(), ..Default::default() };
             i.saved.group = Some(secret);
             i.peers.clear();
+            self.doodles.clear();
             true
         }).then_some(()).ok_or("You're already in that group.")
     }
@@ -714,6 +718,7 @@ impl Wheel {
             }
             i.saved.doc.round = Round { n: i.saved.doc.round.n, ..Default::default() };
             i.peers.clear();
+            self.doodles.clear();
             true
         });
     }
@@ -861,6 +866,36 @@ mod tests {
             }
             self.sync();
         }
+    }
+
+    /// Over the real network: `cargo test -- --ignored doodles_reach`.
+    #[test]
+    #[ignore]
+    fn doodles_reach_a_friend_and_wait_for_one_who_was_off() {
+        let [ann, bob] = ["Ann", "Bob"].map(|name| {
+            let w = Arc::new(Wheel::from(Saved::default()));
+            w.set_name(name);
+            w
+        });
+        bob.join(&ann.invite()).unwrap();
+        let png = || crate::doodles::draw(&[vec![(9, 30), (90, 60)]], None).unwrap();
+        assert!(ann.send_doodle(3, png(), "before".into()));
+        crate::wheel_net::spawn(ann.clone());
+        crate::wheel_net::spawn(bob.clone());
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let until = Instant::now() + Duration::from_secs(40);
+            while !done() {
+                assert!(Instant::now() < until, "{what}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        wait("the one sent while Bob was off", &|| bob.doodles.all().iter().any(|d| d.text == "before" && d.name == "Ann"));
+        assert!(bob.send_doodle(4, png(), String::new()));
+        wait("Bob's answer", &|| ann.doodles.all().len() == 2);
+        bob.doodles_after(0);
+        bob.doodles.enter(true);
+        bob.changed.send_modify(|n| *n += 1);
+        wait("Bob coming in", &|| ann.doodles_after(0).people.iter().any(|p| p.name == "Bob" && p.here));
     }
 
     #[test]

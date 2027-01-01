@@ -29,6 +29,7 @@ internal val SETTINGS_PAGES = listOf(
         "Pages shown" to "clockPage pcPage quickPage glucosePage gamesPage wheelPage",
         "Order" to "pageOrder",
         "Now playing" to "musicPage musicOpens musicBars musicLyrics",
+        "Doodles" to "doodlePage doodleOpens doodleSounds doodleColour",
         "Home page" to "homePage homeEntities homeGroups kumaUrl"),
     page("Glucose", "Readings, units, and what counts as low or high",
         "Readings" to "glucoseEnabled lluPatientId",

@@ -100,6 +100,19 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
     /** This Show has left the wheel page. */
     suspend fun wheelLeave() = run("v1/wheel", "leave", "")
 
+    /** Doodles that came after [rev]. [room]: the page is open here, which the others are told. */
+    suspend fun doodles(rev: Long, room: Boolean): DoodleView =
+        getJson(authorized(pairing.url.resolve("v1/doodles/${if (room) "room/" else ""}$rev")!!).get().build(), limit = 1_000_000)
+
+    suspend fun sendDoodle(colour: Int, png: String) = withContext(Dispatchers.IO) {
+        val body = """{"colour":$colour,"png":"$png"}""".toRequestBody("application/json".toMediaType())
+        http.newCall(authorized(pairing.url.resolve("v1/doodles")!!).post(body).build()).execute().use {
+            if (!it.isSuccessful) throw PcRefused("The PC could not send it.")
+        }
+    }
+
+    suspend fun doodlesLeave() = run("v1/doodles", "leave", "")
+
     suspend fun press(id: String) = run("v1/buttons", id, "The PC could not run that button.")
 
     private suspend fun run(path: String, id: String, failed: String) = withContext(Dispatchers.IO) {

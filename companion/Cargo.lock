@@ -2373,6 +2373,7 @@ name = "homedeck-companion"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "data-encoding",
  "getrandom 0.4.4",
  "hex",
  "image",

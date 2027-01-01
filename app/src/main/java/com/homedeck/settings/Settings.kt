@@ -22,6 +22,14 @@ enum class ThemeMode { AUTO, DAY, NIGHT }
 
 /** Night look: the normal range colours dimmed (default, readable), or all-red for dark adaptation. */
 enum class NightStyle { DIM_COLOUR, RED }
+
+/** Whose doodle it is. The companion knows them by number, so keep the order. */
+enum class DoodleColour(val label: String, val argb: Int) {
+    GREY_BLUE("Grey blue", 0xFF61829A.toInt()), BROWN("Brown", 0xFFBA4900.toInt()), RED("Red", 0xFFFB0018.toInt()), PINK("Pink", 0xFFFB8AFB.toInt()),
+    ORANGE("Orange", 0xFFFB9200.toInt()), YELLOW("Yellow", 0xFFF3E300.toInt()), LIME("Lime", 0xFFAAFB00.toInt()), GREEN("Green", 0xFF00FB00.toInt()),
+    DARK_GREEN("Dark green", 0xFF00A238.toInt()), MINT("Mint", 0xFF49DB8A.toInt()), LIGHT_BLUE("Light blue", 0xFF30BAF3.toInt()), BLUE("Blue", 0xFF0059F3.toInt()),
+    NAVY("Navy", 0xFF000092.toInt()), PURPLE("Purple", 0xFF8A00D3.toInt()), VIOLET("Violet", 0xFFD300EB.toInt()), MAGENTA("Magenta", 0xFFFB0092.toInt()),
+}
 enum class ClockFont { SANS, SERIF, MONO }
 enum class ClockBackdrop { NONE, AURORA, STARS, PICTURE }
 
@@ -85,6 +93,13 @@ data class Settings(
     val musicBars: Boolean = true,
     /** Asks lrclib.net for the words, which tells it the artist and title. */
     val musicLyrics: Boolean = false,
+    /** Adds a page to draw and write to the wheel's friends on. */
+    val doodlePage: Boolean = false,
+    /** That page opens from the clock when a friend sends something. */
+    val doodleOpens: Boolean = true,
+    /** Never in quiet hours, whatever this says. */
+    val doodleSounds: Boolean = true,
+    val doodleColour: DoodleColour = DoodleColour.BLUE,
     val clockPage: Boolean = true,
     val pcPage: Boolean = true,
     val quickPage: Boolean = true,

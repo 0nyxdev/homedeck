@@ -57,6 +57,12 @@ class ContractTest {
     )
 
     @Test
+    fun readsDoodles() = assertEquals(
+        DoodleView(7, "p1", true, listOf(WheelSeat("p1", "Ann", here = true, online = true)), listOf(Doodle("d1", "p1", "Ann", 11, 1_000, "iVBO", "Hi"))),
+        answer("doodles") { it.doodles(3, room = true) }.first,
+    )
+
+    @Test
     fun reportsSettingsAndReadsTheEdits() {
         val report = SettingsReport(
             listOf(RemoteField("nightBrightness", "Screen", "Night brightness", "number", "5", "%", listOf(RemoteOption("5", "Five")), 1, 100)),

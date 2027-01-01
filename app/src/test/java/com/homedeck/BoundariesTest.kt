@@ -11,6 +11,7 @@ class BoundariesTest {
         "alarm" to "glucose settings ui",
         "device" to "",
         "diagnostics" to "alarm glucose",
+        "doodle" to "media settings wheel",
         "games" to "media ui wheel",
         "glucose" to "diagnostics",
         "home" to "settings ui",

@@ -1,15 +1,16 @@
-//! Carries the game wheel between the companions of a group, over iroh: encrypted end to end, straight from PC to PC
+//! Carries the game wheel and doodles between the companions of a group, over iroh: encrypted end to end, straight from PC to PC
 //! where the routers allow it and through a relay where they don't. A PC is reached by its public key, so nobody has
 //! to know an address or open a port. Without a group, none of this runs.
 //!
 //! Everyone calls everyone else and talks on the call they made, one message per stream. Messages can arrive in any
 //! order or twice; [`crate::wheel::Doc::merge`] doesn't mind.
 
+use crate::doodles::Doodle;
 use crate::wheel::{Doc, Wheel};
 use iroh::endpoint::{presets, Connection, QuicTransportConfig, VarInt};
 use iroh::{Endpoint, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -27,6 +28,11 @@ struct Message {
     here: bool,
     /// Left out when it hasn't changed since the last one on this call.
     doc: Option<Doc>,
+    /// The doodles page is open there. Older companions leave these two out, and skip them.
+    #[serde(default)]
+    room: bool,
+    #[serde(default)]
+    doodle: Option<Doodle>,
 }
 
 pub fn spawn(wheel: Arc<Wheel>) {
@@ -113,23 +119,28 @@ async fn call(endpoint: Endpoint, peer: EndpointId, wheel: Arc<Wheel>) {
 async fn tell(call: &Connection, wheel: &Wheel) {
     let mut changed = wheel.changed.subscribe();
     let mut told: Option<Doc> = None;
+    let mut seen = HashSet::new();
     while let Some(group) = wheel.group() {
         changed.mark_unchanged();
-        let (doc, here) = (wheel.doc(), wheel.here());
-        let message = Message { group, here, doc: (told.as_ref() != Some(&doc)).then(|| doc.clone()) };
-        let Ok(json) = serde_json::to_vec(&message) else { return };
-        let sent = async {
-            let mut stream = call.open_uni().await.ok()?;
-            stream.write_all(&json).await.ok()?;
-            stream.finish().ok()
-        };
-        if !matches!(timeout(Duration::from_secs(10), sent).await, Ok(Some(()))) {
-            return;
+        let (doc, here, room) = (wheel.doc(), wheel.here(), wheel.doodles.here());
+        let doc_news = (told.as_ref() != Some(&doc)).then(|| doc.clone());
+        // One doodle to a message, so a full page of them never makes one too long.
+        let doodles = wheel.doodles.untold(&mut seen).into_iter().map(|d| (None, Some(d)));
+        for (doc, doodle) in std::iter::once((doc_news, None)).chain(doodles) {
+            let Ok(json) = serde_json::to_vec(&Message { group: group.clone(), here, doc, room, doodle }) else { return };
+            let sent = async {
+                let mut stream = call.open_uni().await.ok()?;
+                stream.write_all(&json).await.ok()?;
+                stream.finish().ok()
+            };
+            if !matches!(timeout(Duration::from_secs(10), sent).await, Ok(Some(()))) {
+                return;
+            }
         }
         told = Some(doc);
         tokio::select! {
             _ = changed.changed() => {}
-            _ = sleep(if here { HERE_EVERY } else { ON_EVERY }) => {}
+            _ = sleep(if here || room { HERE_EVERY } else { ON_EVERY }) => {}
             _ = call.closed() => return,
         }
     }
@@ -146,5 +157,9 @@ async fn listen(call: Connection, wheel: &Wheel) {
             return;
         };
         wheel.hear(&from, m.here, m.doc.as_ref());
+        wheel.doodles.peer(&from, m.room);
+        if m.doodle.is_some_and(|d| wheel.doodles.take(d)) {
+            wheel.changed.send_modify(|n| *n += 1); // for those the sender can't reach
+        }
     }
 }
