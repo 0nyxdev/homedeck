@@ -109,6 +109,7 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_st_ha("Not signed in".into());
             ui.set_page(6);
         })),
+        ("show-connections-devices", Box::new(|ui: &AppWindow| ui.set_ha_picker_open(true))),
         ("search", Box::new(|ui: &AppWindow| {
             ui.set_search("weekend".into());
             ui.invoke_search_changed("weekend".into());

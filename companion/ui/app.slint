@@ -41,6 +41,9 @@ export component AppWindow inherits Window {
     callback ha-sign-in();
     callback ha-load-devices();
     callback ha-device-toggle(string);
+    callback ha-device-group(string, string);
+    // Older Echo Show versions have no groups.
+    in property <bool> ha-can-group;
     in-out property <bool> ha-picker-open;
     in property <int> ha-settings-page: -1;
     in-out property <string> ha-device-query;
@@ -679,6 +682,13 @@ export component AppWindow inherits Window {
                                             for device in root.ha-selected-devices: SettingRow {
                                                 indent: true;
                                                 title: device.name;
+                                                if root.ha-can-group: LineEdit {
+                                                    width: 140px;
+                                                    text: device.group;
+                                                    placeholder-text: "Group";
+                                                    accessible-label: "Group for " + device.name;
+                                                    edited(text) => { root.ha-device-group(device.id, text); }
+                                                }
                                                 PillButton { label: "Remove"; clicked => { root.ha-device-toggle(device.id); } }
                                             }
                                             SettingRow {

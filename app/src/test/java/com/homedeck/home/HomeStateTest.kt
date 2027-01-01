@@ -1,6 +1,8 @@
 package com.homedeck.home
 
 import com.homedeck.settings.Settings
+import com.homedeck.settings.EntityGroup
+import com.homedeck.settings.entityGroups
 import com.homedeck.settings.entityIds
 import com.homedeck.settings.validationError
 import kotlinx.coroutines.CoroutineScope
@@ -127,7 +129,7 @@ class HomeStateTest {
     @Test
     fun wideTilesStartANewRowWhenTheyDoNotFit() {
         fun of(id: String, wide: Boolean = false) = HomeTile(id, id, "", climate = if (wide) Climate(null, null, 1.0, 0.0, 1.0, false, false, null, null) else null)
-        val rows = rows(listOf(of("a"), of("b"), of("c"), of("heat", wide = true), of("d"), of("e"), of("f")))
+        val rows = rows(listOf(of("a"), of("b"), of("c"), of("heat", wide = true), of("d"), of("e"), of("f"))).map { row -> row.flatMap { it.tiles } }
         assertEquals(listOf(listOf("a", "b", "c"), listOf("heat", "d", "e"), listOf("f")), rows.map { r -> r.map { it.id } })
     }
 
@@ -214,6 +216,30 @@ class HomeStateTest {
         assertEquals(KumaStatus("1 of 2 down: DNS", KumaStatus.Level.Down), of("""{"status":1}""", """{"status":1},{"status":0}"""))
         assertEquals(KumaStatus("1 of 2 not confirmed: DNS", KumaStatus.Level.Waiting), of("""{"status":1}""", ""))
         assertEquals(KumaStatus("1 up, 1 in maintenance", KumaStatus.Level.Up), of("""{"status":1}""", """{"status":3}"""))
+    }
+
+    @Test
+    fun groupsShareRowsAndKeepTheirNames() {
+        fun tile(id: String) = HomeTile(id, id, "Off")
+        val tiles = listOf("a", "b", "c", "d", "e", "f", "g", "h").map(::tile)
+        val groups = listOf(EntityGroup("Two", listOf("b", "gone", "a")), EntityGroup("Empty", listOf("gone")), EntityGroup("Five", listOf("c", "d", "e", "f", "g", "a")))
+        fun shape(rows: List<List<RowPart>>) = rows.map { row -> row.map { p -> p.name to p.tiles.joinToString("") { it.id } } }
+        assertEquals(
+            listOf(listOf("Two" to "ba"), listOf("Five" to "cdef"), listOf("Five" to "g", "Other" to "h")),
+            shape(rows(tiles, groups)),
+        )
+        assertEquals(listOf(listOf(null to "abcd"), listOf(null to "efgh")), shape(rows(tiles)))
+        assertEquals(emptyList<Any>(), rows(emptyList()))
+    }
+
+    @Test
+    fun groupsAreChecked() {
+        assertEquals(
+            listOf(EntityGroup("My office", listOf("light.a", "light.b")), EntityGroup("Bed", listOf("switch.c"))),
+            entityGroups(" My office: light.a, light.b ;\nBed:switch.c;"),
+        )
+        assertNull(Settings(homeGroups = "My office: light.a; Bed: switch.c").validationError())
+        for (bad in listOf("light.a", ": light.a", "Bed: Lamp", "x".repeat(31) + ": light.a")) assertNotNull(bad, Settings(homeGroups = bad).validationError())
     }
 
     @Test

@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -55,6 +57,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.homedeck.settings.Settings
+import com.homedeck.settings.EntityGroup
+import com.homedeck.settings.entityGroups
 import com.homedeck.settings.entityIds
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.Skeleton
@@ -75,7 +79,7 @@ internal fun HomePage(state: HomeState, settings: Settings, onPage: () -> Boolea
 
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(Gap)) {
-        val screens = remember(state.tiles) { rows(state.tiles).chunked(ROWS) }
+        val screens = remember(state.tiles, settings.homeGroups) { rows(state.tiles, entityGroups(settings.homeGroups)).chunked(ROWS) }
         var screen by rememberSaveable { mutableIntStateOf(0) }
         val at = screen.coerceIn(0, maxOf(0, screens.lastIndex))
         val message = state.message
@@ -88,17 +92,29 @@ internal fun HomePage(state: HomeState, settings: Settings, onPage: () -> Boolea
                 Text(message, Modifier.padding(horizontal = 60.dp), color = p.muted, fontSize = 20.sp, textAlign = TextAlign.Center)
             }
         } else {
-            repeat(ROWS) { n ->
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                    val row = screens.getOrNull(at)?.getOrNull(n).orEmpty()
-                    row.forEach { tile ->
-                        key(tile.id) {
-                            val c = tile.climate
-                            if (c != null) ClimateTile(tile, c, Modifier.weight(2f), state)
-                            else Tile(tile, Modifier.weight(1f), onClick = { state.tap(it) }, onLevel = state::setLevel)
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val cell = (maxWidth - Gap * (COLUMNS - 1)) / COLUMNS
+                fun span(cells: Int) = cell * cells + Gap * (cells - 1)
+                Column(verticalArrangement = Arrangement.spacedBy(Gap)) {
+                    repeat(ROWS) { n ->
+                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(Gap)) {
+                            screens.getOrNull(at)?.getOrNull(n).orEmpty().forEach { part ->
+                                Column(Modifier.width(span(part.cells))) {
+                                    if (part.name != null) GroupName(part.name)
+                                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(Gap)) {
+                                        part.tiles.forEach { tile ->
+                                            key(tile.id) {
+                                                val c = tile.climate
+                                                val size = Modifier.width(span(tile.cells))
+                                                if (c != null) ClimateTile(tile, c, size, state, compact = part.name != null)
+                                                else Tile(tile, size, compact = part.name != null, onClick = { state.tap(it) }, onLevel = state::setLevel)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    repeat(COLUMNS - row.sumOf { it.cells }) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -131,16 +147,48 @@ private const val COLUMNS = 4
 private const val ROWS = 2
 private val HomeTile.cells get() = if (climate != null) 2 else 1
 
+/** Tiles side by side in a row, under their group's name; no name when nothing is grouped. */
+internal data class RowPart(val name: String?, val tiles: List<HomeTile>) {
+    val cells get() = tiles.sumOf { it.cells }
+}
+
 /** In order, starting a new row when the next one doesn't fit. */
-internal fun rows(tiles: List<HomeTile>): List<List<HomeTile>> = tiles.fold(mutableListOf<MutableList<HomeTile>>()) { rows, tile ->
+private fun <T> wrap(items: List<T>, cells: (T) -> Int): List<List<T>> = items.fold(mutableListOf<MutableList<T>>()) { rows, item ->
     val last = rows.lastOrNull()
-    if (last != null && last.sumOf { it.cells } + tile.cells <= COLUMNS) last += tile else rows += mutableListOf(tile)
+    if (last != null && last.sumOf(cells) + cells(item) <= COLUMNS) last += item else rows += mutableListOf(item)
     rows
+}
+
+/**
+ * Small groups share a row; one too wide for a row goes on in the next, with its name again.
+ * What is in no group comes last. A group's entity that isn't on the page is skipped.
+ */
+internal fun rows(tiles: List<HomeTile>, groups: List<EntityGroup> = emptyList()): List<List<RowPart>> {
+    val left = tiles.associateByTo(LinkedHashMap()) { it.id }
+    val named = groups.map { g -> g.name to g.ids.mapNotNull(left::remove) }.filter { it.second.isNotEmpty() }
+    val parts = named + ((if (named.isEmpty()) null else "Other") to left.values.toList())
+    return wrap(parts.flatMap { (name, of) -> wrap(of) { it.cells }.map { RowPart(name, it) } }) { it.cells }
+}
+
+/** The name, and a line as wide as the group so it's clear what belongs to it. */
+@Composable
+private fun GroupName(name: String) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp).height(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            name, Modifier.semantics { heading() }, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+            color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Box(Modifier.weight(1f).height(1.dp).background(p.text.copy(alpha = 0.14f)))
+    }
 }
 
 /** Filled as far as the light is bright. Tap for on or off; one that dims is also dragged up and down. */
 @Composable
-private fun Tile(tile: HomeTile, modifier: Modifier, onClick: (HomeTile) -> Unit, onLevel: (HomeTile, Float) -> Unit) {
+private fun Tile(tile: HomeTile, modifier: Modifier, compact: Boolean, onClick: (HomeTile) -> Unit, onLevel: (HomeTile, Float) -> Unit) {
     val p = LocalPalette.current
     val now by rememberUpdatedState(tile)
     val changeLevel by rememberUpdatedState(onLevel)
@@ -177,34 +225,34 @@ private fun Tile(tile: HomeTile, modifier: Modifier, onClick: (HomeTile) -> Unit
                     }
                 }),
     ) {
-        TileText(tile, p.text, if (tile.failed) p.warn else p.muted, percentage)
+        TileText(tile, p.text, if (tile.failed) p.warn else p.muted, percentage, compact)
         // The same again in the other colours, seen only where it is filled, so the text reads on both sides of the edge.
         Box(Modifier.matchParentSize().clearAndSetSemantics {}.drawWithContent {
             clipRect(top = size.height * (1 - (draggedLevel ?: animatedFill))) {
                 drawRect(if (adjusts) Color.White else p.text)
                 this@drawWithContent.drawContent()
             }
-        }) { TileText(tile, p.background, p.background.copy(alpha = 0.65f), percentage) }
+        }) { TileText(tile, p.background, p.background.copy(alpha = 0.65f), percentage, compact) }
     }
 }
 
 @Composable
-private fun TileText(tile: HomeTile, name: Color, status: Color, percentage: Int?) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Text(tile.name, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = name, maxLines = 3, overflow = TextOverflow.Ellipsis)
+private fun TileText(tile: HomeTile, name: Color, status: Color, percentage: Int?, compact: Boolean) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = if (compact) 12.dp else 16.dp)) {
+        Text(tile.name, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = name, maxLines = if (compact) 2 else 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tile.status, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 20.sp, color = status, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(tile.status, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 20.sp, color = status, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             if (percentage != null) Text("$percentage%", fontSize = 16.sp, lineHeight = 20.sp, color = status, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun ClimateTile(tile: HomeTile, c: Climate, modifier: Modifier, state: HomeState) {
+private fun ClimateTile(tile: HomeTile, c: Climate, modifier: Modifier, state: HomeState, compact: Boolean) {
     val p = LocalPalette.current
     Row(
-        modifier.fillMaxHeight().clip(Corner).background(p.text.copy(alpha = 0.07f)).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier.fillMaxHeight().clip(Corner).background(p.text.copy(alpha = 0.07f)).padding(horizontal = 20.dp, vertical = if (compact) 8.dp else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.weight(1f)) {
@@ -216,14 +264,15 @@ private fun ClimateTile(tile: HomeTile, c: Climate, modifier: Modifier, state: H
                 color = if (tile.failed || c.heating || c.boosted) p.warn else p.muted,
             )
         }
-        Column(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+        Column(Modifier.width(180.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp, Alignment.CenterVertically)) {
+            val round = Modifier.size(if (compact) 46.dp else 52.dp)
             if (c.target != null) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Button("−", Modifier.size(52.dp), 28, "Cooler") { state.adjust(tile, -1) }
+                Button("−", round, 28, "Cooler") { state.adjust(tile, -1) }
                 Text(degrees(c.target), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = p.text, maxLines = 1)
-                Button("+", Modifier.size(52.dp), 28, "Warmer") { state.adjust(tile, 1) }
+                Button("+", round, 28, "Warmer") { state.adjust(tile, 1) }
             }
             val preset = if (c.boosted) c.cancel else c.boost
-            if (preset != null) Button(if (c.boosted) "Cancel boost" else preset, Modifier.fillMaxWidth().height(44.dp), 16) { state.boost(tile) }
+            if (preset != null) Button(if (c.boosted) "Cancel boost" else preset, Modifier.fillMaxWidth().height(if (compact) 40.dp else 44.dp), 16) { state.boost(tile) }
         }
     }
 }
