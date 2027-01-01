@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -80,7 +81,8 @@ internal fun NowPlayingPage(state: PcMediaState?, settings: Settings, onPage: ()
     val accent = if (night) p.text else look?.accent ?: p.text
     val now = rememberPageClock(onPage)
     Box(Modifier.fillMaxSize()) {
-        if (!night) Crossfade(look?.backdrop, animationSpec = tween(900), label = "Now playing backdrop") { picture ->
+        // A little larger than the page, which is moved a few pixels now and then against burn-in.
+        if (!night) Crossfade(look?.backdrop, Modifier.scale(1.04f), animationSpec = tween(900), label = "Now playing backdrop") { picture ->
             if (picture != null) {
                 Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)))
