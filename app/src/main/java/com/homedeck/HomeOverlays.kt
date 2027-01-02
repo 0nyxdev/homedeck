@@ -57,7 +57,7 @@ import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.quick.QuickPanel
 import com.homedeck.ui.rememberNowMillis
 import kotlinx.coroutines.launch
-import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -114,6 +114,7 @@ internal fun SettingsOverlay(app: HomeDeckApp, settings: Settings, glucose: Gluc
                     }
                 },
                 roomLux = app.roomLux.collectAsState().value,
+                someoneHere = app.someoneHere.collectAsState().value,
                 pcScreen = app.pcScreen.collectAsState().value,
                 phoneStatus = run {
                     val away by app.phone.away.collectAsState()
@@ -165,6 +166,11 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
     val away by app.phone.away.collectAsState()
     val mutedUntil by app.mutedUntil.collectAsState()
     val night by app.night.collectAsState()
+    val level by app.screenLevel.collectAsState()
+    val roomScale by app.roomScale.collectAsState()
+    val brightnessSet by app.brightnessSet.collectAsState()
+    val hereLevel by app.hereLevel.collectAsState()
+    val here = app.someoneHere.collectAsState().value == true
     fun update(change: (Settings) -> Settings) = scope.launch { app.settingsRepo.update(change) }
     QuickPanel(
         glucoseOn = settings.glucoseEnabled,
@@ -177,7 +183,15 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
         alarmHours = settings.alarmHoursText(localDateTime(now)),
         quietUntil = settings.alarmsQuietUntil(localDateTime(now)),
         nightMode = settings.themeMode,
-        brightness = if (night) max(settings.nightBrightness, 1) else settings.dayBrightnessPercent,
+        brightness = if (level > 0f) (level * 100).roundToInt() else settings.dayBrightnessPercent,
+        brightnessSet = brightnessSet,
+        personHere = here,
+        brightnessReason = when {
+            here -> if (hereLevel == null) "Person detected" else "Person · set by you"
+            night -> "Night"
+            roomScale < 1f -> "Auto · room light"
+            else -> null
+        },
         onPause = { m -> scope.launch { app.settingsRepo.pauseAlarmsUntil(System.currentTimeMillis() + m * MINUTE_MS) } },
         onResume = { scope.launch { app.settingsRepo.pauseAlarmsUntil(0L) } },
         onAlarmsOn = { on -> update { it.copy(alarmEnabled = on) } },
@@ -189,7 +203,17 @@ internal fun QuickPage(app: HomeDeckApp, settings: Settings, onScreenOff: () -> 
             window.attributes = window.attributes.apply { screenBrightness = pct / 100f }
             (context as? MainActivity)?.hideBars()
         },
-        onBrightness = { pct -> update { if (night) it.copy(nightBrightness = pct) else it.copy(dayBrightnessPercent = pct) } },
+        onBrightness = { pct ->
+            // With someone here the day level isn't in use: keep this one until they leave, and the saved level as it was.
+            if (here) app.hereLevel.value = pct / 100f
+            scope.launch {
+                if (!here) app.settingsRepo.update {
+                    val saved = dayBrightnessFor(pct, roomScale)
+                    if (night) it.copy(nightBrightness = saved) else it.copy(dayBrightnessPercent = saved)
+                }
+                app.brightnessSet.value++
+            }
+        },
         modifier = Modifier.fillMaxSize(),
     )
 }

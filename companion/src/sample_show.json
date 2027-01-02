@@ -16,6 +16,8 @@
 {"key": "ambientDim", "section": "Display", "label": "Dim with room light", "value": "true", "type": "bool"},
 {"key": "cameraCoverDims", "section": "Display", "label": "Dim while the camera cover is closed", "value": "true", "type": "bool"},
 {"key": "litRoomOverridesNight", "section": "Display", "label": "Lit room overrides night and off hours", "value": "false", "type": "bool"},
+{"key": "presenceBright", "section": "Display", "label": "Full brightness when someone is here (camera)", "value": "false", "type": "bool"},
+{"key": "presenceHoldMinutes", "section": "Display", "label": "Nobody here after", "value": "5", "type": "number", "unit": "min", "min": 1, "max": 60},
 {"key": "darkScreenOff", "section": "Display", "label": "Screen off in the dark", "value": "false", "type": "bool"},
 {"key": "darkScreenOffMinutes", "section": "Display", "label": "In the dark, screen off after", "value": "5", "type": "number", "unit": "min", "min": 1, "max": 60},
 {"key": "darkLux", "section": "Display", "label": "Dark below", "value": "1", "type": "number", "unit": "lux", "min": 0, "max": 100},

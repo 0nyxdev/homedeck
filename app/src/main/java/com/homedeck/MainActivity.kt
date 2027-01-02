@@ -97,6 +97,11 @@ import java.time.ZoneId
 import com.homedeck.update.UpdateState
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.homedeck.device.humanPresence
 import com.homedeck.device.nextDark
 import com.homedeck.device.roomScale
 import com.homedeck.nerdochat.NerdoChatEvent
@@ -234,6 +239,29 @@ private fun HomeRoot() {
     settings?.let { HomeContent(app, it) }
 }
 
+/** Whether the camera sees someone. The camera is open only while [enabled], [looking] and HomeDeck is in front. */
+@Composable
+private fun rememberSomeoneHere(app: HomeDeckApp, enabled: Boolean, looking: Boolean, holdMs: Long): Boolean {
+    val activity = LocalActivity.current as ComponentActivity
+    val granted = { activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
+    // Asked here rather than in Settings, so turning it on from the phone or PC asks too.
+    LaunchedEffect(enabled) {
+        if (enabled && !granted()) activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), 0)
+    }
+    LaunchedEffect(enabled, looking, holdMs) {
+        if (!enabled || !looking) return@LaunchedEffect
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!granted()) return@repeatOnLifecycle
+            try {
+                humanPresence(app, holdMs).collect { app.someoneHere.value = it }
+            } finally {
+                app.someoneHere.value = null
+            }
+        }
+    }
+    return app.someoneHere.collectAsState().value == true
+}
+
 @Composable
 private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     val context = LocalContext.current
@@ -329,11 +357,21 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         },
         if (settings.animationsEnabled) 1500 else 0,
     )
-    LaunchedEffect(off, night, dimmed, muted, scale, settings.nightBrightness, settings.dayBrightnessPercent, settings.mutedBrightnessPercent) {
+    val here = rememberSomeoneHere(
+        app,
+        enabled = settings.onboardingComplete && settings.presenceBright,
+        looking = !night && !off && !muted,
+        holdMs = settings.presenceHoldMinutes * MINUTE_MS,
+    )
+    LaunchedEffect(here) { if (!here) app.hereLevel.value = null }
+    val hereLevel by app.hereLevel.collectAsState()
+    val brightnessSet by app.brightnessSet.collectAsState()
+    LaunchedEffect(brightnessSet, hereLevel, off, night, here, dimmed, muted, scale, settings.nightBrightness, settings.dayBrightnessPercent, settings.mutedBrightnessPercent) {
         val window = (context as ComponentActivity).window
-        val level = screenLevel(settings, off, night, dimmed, muted, scale)
+        val level = screenLevel(settings, off, night, dimmed, muted, scale, if (here) hereLevel ?: 1f else null)
         window.attributes = window.attributes.apply { screenBrightness = level }
-        app.screenBrightness = level
+        app.screenLevel.value = level
+        app.roomScale.value = scale
         app.night.value = night
         (context as? MainActivity)?.hideBars()
     }

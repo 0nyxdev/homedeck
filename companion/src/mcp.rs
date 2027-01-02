@@ -732,8 +732,8 @@ mod tests {
     fn every_field_is_listed_and_the_patient_is_not_named() {
         let mut fields = sample();
         assert_eq!(shown_fields(&fields, "").len(), fields.len());
-        fields.iter_mut().find(|f| f.key == PRIVATE).unwrap().value = "someone".into();
-        assert!(!json!(shown_fields(&fields, "")).to_string().contains("someone"));
+        fields.iter_mut().find(|f| f.key == PRIVATE).unwrap().value = "patient-zero".into();
+        assert!(!json!(shown_fields(&fields, "")).to_string().contains("patient-zero"));
         assert!(shown_fields(&fields, "page dots").iter().any(|f| f["key"] == "showPageIndicators"));
     }
 

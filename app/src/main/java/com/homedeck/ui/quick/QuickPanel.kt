@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -76,7 +77,13 @@ fun QuickPanel(
     /** When alarms can next sound while outside the alarm hours, e.g. "22:00"; null inside them. */
     quietUntil: String?,
     nightMode: ThemeMode,
+    /** What the screen is at now, whoever or whatever set it. */
     brightness: Int,
+    /** Changes when the bar is let go, so it returns to [brightness] even if that stayed the same. */
+    brightnessSet: Int,
+    personHere: Boolean,
+    /** Why the brightness is what it is, when it isn't simply the chosen level. */
+    brightnessReason: String?,
     onPause: (minutes: Int) -> Unit,
     onResume: () -> Unit,
     onAlarmsOn: (Boolean) -> Unit,
@@ -155,12 +162,19 @@ fun QuickPanel(
         }
 
         // Brightness: previews live while dragging, saves on release.
-        val level = remember(brightness) { SliderState(brightness.toFloat(), steps = 0, 1f..100f) }
+        val level = remember(brightness, brightnessSet) { SliderState(brightness.toFloat(), steps = 0, 1f..100f) }
         Row(
             Modifier.fillMaxWidth().height(64.dp).clip(Corner).background(p.text.copy(alpha = 0.07f)).padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Brightness", fontSize = 16.sp, color = p.text, modifier = Modifier.width(120.dp))
+            if (personHere) {
+                Icon(Icons.Filled.Person, contentDescription = null, tint = p.ok, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.width(if (brightnessReason == null) 120.dp else 148.dp)) {
+                Text("Brightness", fontSize = 16.sp, color = p.text)
+                if (brightnessReason != null) Text(brightnessReason, fontSize = 12.sp, color = p.muted, maxLines = 1)
+            }
             Slider(
                 state = level,
                 onValueChange = { level.value = it; onBrightnessPreview(it.roundToInt()) },
