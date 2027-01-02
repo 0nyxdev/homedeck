@@ -12,6 +12,7 @@ import com.homedeck.nerdochat.LINES
 import com.homedeck.nerdochat.allLetters
 import com.homedeck.nerdochat.paperOf
 import com.homedeck.nerdochat.pixelPaint
+import com.homedeck.nerdochat.status
 import com.homedeck.settings.Settings
 import com.homedeck.settings.ThemeMode
 import kotlinx.coroutines.flow.first
@@ -54,6 +55,15 @@ class NerdoChatPageTest {
         ink { while (it.type("W")) Unit; assertEquals(LINES - 1, it.line) }
         ink { it.write("some words that are too long for one line of it"); assertEquals(2, it.rows()) }
         for (c in allLetters()) ink { assertTrue("$c draws nothing", it.type(c) && it.rows() == 1) }
+    }
+
+    @Test
+    fun theStatusSaysWhoIsHere() {
+        val font = pixelPaint(InstrumentationRegistry.getInstrumentation().targetContext)
+        assertEquals("Just you here", status(emptyList(), font))
+        assertEquals("Ross is here", status(listOf("Ross"), font))
+        assertEquals("Ross and Aaron are here", status(listOf("Ross", "Aaron"), font))
+        assertEquals("9 friends here", status(List(9) { "Friend" }, font))
     }
 
     @Test
@@ -120,6 +130,7 @@ class NerdoChatPageTest {
                     assertFalse("An old message opened the page", inRoom.get())
                     messages += """{"id":"d2","from":"p2","name":"Ross","colour":8,"at":2,"png":"$smile"}"""
                     assertTrue("The page did not open", device.wait(Until.hasObject(By.desc("Message from Ross")), 12_000))
+                    assertTrue("No status", device.wait(Until.hasObject(By.desc("NerdoChat. Ross is here")), 5_000))
                     SystemClock.sleep(1_500)
                     val page = device.findObject(By.desc("Drawing paper and keyboard")).visibleBounds
                     val u = page.height() / 240f

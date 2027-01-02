@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- NerdoChat shows who is here under its name.
 - Doodles is now called NerdoChat. Your messages and settings carry over.
 - On the Doodles page the tools line up with the keys, and both fill the page.
 - Doodles looks and feels more like the old handheld: marks for what was sent, doodles that slide up as you send them, and hold backspace to delete more. Tap a doodle to choose it for RETRIEVE, so a stray tap no longer replaces your drawing.
