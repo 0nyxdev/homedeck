@@ -17,6 +17,7 @@ mod levels;
 mod mcp;
 mod media;
 mod nerdochat;
+mod night;
 mod net;
 mod pairing;
 mod server;

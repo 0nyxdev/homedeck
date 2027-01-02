@@ -113,6 +113,9 @@ pub struct Doc {
     pub games: BTreeMap<String, Entry>,
     pub people: BTreeMap<String, Person>,
     pub round: Round,
+    /// Older companions leave it out, and skip it.
+    #[serde(default)]
+    pub night: crate::night::Night,
 }
 
 impl Doc {
@@ -142,6 +145,7 @@ impl Doc {
                 }
             }
         }
+        self.night.merge(&other.night);
         *self != before
     }
 
@@ -624,6 +628,11 @@ impl Wheel {
         Ok(())
     }
 
+    /// Changes what is planned; `f` also gets who this is.
+    pub fn edit_night(&self, f: impl FnOnce(&mut crate::night::Night, &str) -> bool) -> bool {
+        self.edit(|i| f(&mut i.saved.doc.night, &i.me))
+    }
+
     // ---- People and the group ----
 
     pub fn people(&self) -> Vec<Seat> {
@@ -717,6 +726,7 @@ impl Wheel {
                 (p.gone, p.rev) = (false, p.rev + 1);
             }
             i.saved.doc.round = Round { n: i.saved.doc.round.n, ..Default::default() };
+            i.saved.doc.night = i.saved.doc.night.cleared(&me);
             i.peers.clear();
             self.nerdochat.clear();
             true
@@ -896,6 +906,12 @@ mod tests {
         bob.nerdochat.enter(true);
         bob.changed.send_modify(|n| *n += 1);
         wait("Bob coming in", &|| ann.nerdochat_after(0).people.iter().any(|p| p.name == "Bob" && p.here));
+        let state = |w: &Wheel| serde_json::to_value(w.night()).unwrap()["night"]["state"].clone();
+        let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 3_600_000;
+        assert!(ann.propose_night(soon));
+        wait("the game night", &|| state(&bob) == "asked");
+        assert!(bob.answer_night(true));
+        wait("Bob's yes", &|| state(&ann) == "on");
     }
 
     #[test]
@@ -1037,6 +1053,46 @@ mod tests {
         assert_eq!(f.0[0].others().len(), 1);
         f.0[2].forget();
         assert_eq!((f.0[2].list().len(), f.0[2].others().len(), f.0[2].group()), (2, 0, None));
+    }
+
+    #[test]
+    fn a_game_night_is_on_once_everyone_said_yes() {
+        let f = Friends::new(1);
+        let view = |w: usize| serde_json::to_value(f.0[w].night()).unwrap();
+        let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 3_600_000;
+        assert!(view(0)["night"].is_null());
+        assert!(!f.0[0].propose_night(5), "in the past");
+        assert!(f.0[0].propose_night(soon));
+        f.sync();
+        assert!(f.0[1].answer_night(true));
+        assert!(!f.0[1].answer_night(true), "said already");
+        f.sync();
+        assert_eq!((view(2)["night"]["state"].clone(), view(2)["people"].as_array().unwrap().len()), ("asked".into(), 3));
+        assert!(f.0[2].answer_night(false));
+        f.sync();
+        assert_eq!(view(0)["night"]["state"], "off");
+        assert!(f.0[2].answer_night(true), "may change their mind");
+        f.sync();
+        assert_eq!(view(0)["night"]["state"], "on");
+        let Some(crate::action::Action::Url { url }) = f.0[0].night_calendar("google") else { panic!() };
+        assert!(url.starts_with("https://calendar.google.com/") && url.ends_with("With%20Bob%2C%20Cat."), "{url}");
+        assert!(f.0[0].night_calendar("other").is_none());
+        // Two at once: everybody ends up with the same one.
+        assert!(f.0[0].propose_night(soon + 1) && f.0[1].propose_night(soon + 2));
+        f.sync();
+        assert_eq!(view(0)["night"], view(1)["night"]);
+        assert!(f.0[1].cancel_night());
+        f.sync();
+        assert!(view(0)["night"].is_null());
+    }
+
+    #[test]
+    fn a_list_from_an_older_companion_has_no_game_night() {
+        let old: Doc = serde_json::from_str(r#"{"games":{},"people":{},"round":{"n":1,"by":"","players":[],"spinner":"","slices":[],"pick":null,"land":0,"votes":{},"closed":false,"out":[]}}"#).unwrap();
+        let f = Friends::new(1);
+        f.0[0].propose_night(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 60_000);
+        f.0[0].hear("x", false, Some(&old));
+        assert!(serde_json::to_value(f.0[0].night()).unwrap()["night"].is_object());
     }
 
     #[test]

@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homedeck.glucose.GlucoseBand
@@ -55,6 +56,9 @@ fun ClockPanel(
     mediaControls: (@Composable () -> Unit)? = null,
     /** "12° Cloudy" from Home Assistant, shown after the date. */
     weather: String? = null,
+    /** What is coming up, in a line of its own. */
+    agenda: String? = null,
+    onAgendaTap: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val nowMs by rememberNowMillis(if (settings.clockShowSeconds) 1_000L else 60_000L)
@@ -106,6 +110,10 @@ fun ClockPanel(
                     }
                 }
                 Text(text = if (weather != null) "$date · $weather" else date, color = p.muted, fontSize = minOf(30f, clockSize * .2f).sp)
+                if (agenda != null) Text(
+                    agenda, Modifier.padding(horizontal = 24.dp).clickable(enabled = onAgendaTap != null) { onAgendaTap?.invoke() }, color = p.text,
+                    fontSize = minOf(24f, clockSize * .16f).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
             if (mediaControls != null) {
                 Box(

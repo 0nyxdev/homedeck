@@ -9,6 +9,7 @@ same files, so a field renamed on one side only fails a test instead of quietly 
 | `buttons.json` | companion, `GET /v1/buttons` | `PcButton` | `buttons::PublicButton` |
 | `games.json` | companion, `GET /v1/games` | `PcGames` | `games::Games` |
 | `wheel.json` | companion, `GET /v1/wheel` | `WheelView` | `wheel::View` |
+| `night.json` | companion, `GET /v1/night` | `NightView` | `night::View` |
 | `nerdochat.json` | companion, `GET /v1/nerdochat/{rev}` | `NerdoChatView` | `nerdochat::View` |
 | `settings-report.json` | Show, `POST /v1/settings` | `SettingsReport` | `show_settings::Report` |
 | `settings-edits.json` | companion, the answer to that | `SettingsEdits` | `show_settings::Edits` |

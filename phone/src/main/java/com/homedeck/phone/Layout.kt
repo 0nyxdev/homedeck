@@ -24,7 +24,7 @@ internal val SETTINGS_PAGES = listOf(
         "Time" to "clock24h clockShowSeconds clockLeadingZero",
         "Style" to "clockFont clockBold clockColorRgb",
         "Background" to "clockBackdrop backgroundCLOCK backgroundPC backgroundHOME backgroundGLUCOSE backgroundGAMES backgroundWHEEL backgroundQUICK",
-        "Shown with the clock" to "clockShowGlucose clockMediaControls clockWeather haWeatherEntity"),
+        "Shown with the clock" to "clockShowGlucose clockMediaControls clockWeather haWeatherEntity calendars"),
     page("Pages", "Which pages there are, and their order",
         "Navigation" to "defaultPanel autoReturnMinutes showPageIndicators",
         "Pages shown" to "clockPage pcPage quickPage glucosePage gamesPage wheelPage",

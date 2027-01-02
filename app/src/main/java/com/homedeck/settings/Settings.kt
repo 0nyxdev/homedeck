@@ -1,5 +1,6 @@
 package com.homedeck.settings
 
+import com.homedeck.agenda.calendarLinksSound
 import com.homedeck.alarm.AlarmType
 import com.homedeck.alarm.BUILT_IN_SOUND
 import com.homedeck.alarm.validSoundName
@@ -114,6 +115,8 @@ data class Settings(
     val homeGroups: String = "",
     /** A public Uptime Kuma status page, http://host:3001/status/name; blank shows none. */
     val kumaUrl: String = "",
+    /** Private iCalendar links, for the next event on the clock. Whoever has one can read that calendar. */
+    val calendars: String = "",
     /** Bluetooth MAC of the paired phone; when set, only urgent low sounds while the phone is out of range. */
     val alarmPhoneBluetooth: String = "",
     /** How often to page the phone; longer saves phone battery. */
@@ -268,6 +271,7 @@ fun Settings.validationError(): String? = when {
     entityIds(homeEntities).size > MAX_ENTITIES -> "The Home page shows up to $MAX_ENTITIES entities"
     groupsError(homeGroups) != null -> groupsError(homeGroups)
     kumaUrl.isNotBlank() && kumaApi(kumaUrl) == null -> "The Uptime Kuma address must be a status page, such as http://host:3001/status/main"
+    !calendarLinksSound(calendars) -> "A calendar link must start with https:// or webcal://"
     thresholdsError(urgentLowMgDl, lowMgDl, highMgDl) != null -> thresholdsError(urgentLowMgDl, lowMgDl, highMgDl)
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"
     hysteresisMgDl !in SettingsLimits.HYSTERESIS_MGDL -> "Hysteresis must be 0-30 mg/dL"

@@ -233,6 +233,7 @@ pub fn route(pc: &dyn Pc, shared: &Shared, method: &Method, path: &str) -> Reply
             Reply::file(games::cover(&p["/v1/games/".len()..p.len() - "/cover".len()]), "image/jpeg")
         }
         (Method::Post, p) if p.starts_with("/v1/games/") => Reply::did(games::find(&p["/v1/games/".len()..]).map(|g| pc.run(&g.launch))),
+        (Method::Post, p) if p.starts_with("/v1/night/calendar/") => Reply::did(shared.wheel.night_calendar(&p["/v1/night/calendar/".len()..]).map(|a| pc.run(&a))),
         (Method::Post, "/v1/wheel/launch") => Reply::did(shared.wheel.picked().and_then(|s| games::launch(&s.name, s.steam)).map(|a| pc.run(&a))),
         _ => Reply::empty(404),
     }
@@ -287,6 +288,24 @@ fn wheel_route(wheel: &Arc<crate::wheel::Wheel>, method: &Method, path: &str, bo
         _ => return None,
     };
     Some(if done { Reply::json(&wheel.view()) } else { Reply::empty(409) })
+}
+
+/// The game night, apart from opening a calendar.
+fn night_route(wheel: &crate::wheel::Wheel, method: &Method, path: &str, body: &[u8]) -> Option<Reply> {
+    let done = match (method, path.strip_prefix("/v1/night")?) {
+        (Method::Get, "") => true,
+        (Method::Post, "") => {
+            let Some(at) = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v["at"].as_u64()) else {
+                return Some(Reply::empty(400));
+            };
+            wheel.propose_night(at)
+        }
+        (Method::Post, "/yes") => wheel.answer_night(true),
+        (Method::Post, "/no") => wheel.answer_night(false),
+        (Method::Post, "/cancel") => wheel.cancel_night(),
+        _ => return None,
+    };
+    Some(if done { Reply::json(&wheel.night()) } else { Reply::empty(409) })
 }
 
 /// NerdoChat messages from friends: `/room/{rev}` while the page is open, and `/{rev}` to only hear of new ones.
@@ -439,6 +458,7 @@ fn answer(shared: &Shared, jobs: &mpsc::Sender<Job>, request: Request) -> Answer
     }
     let direct = settings_route(shared, &request.method, &request.path, &request.body)
         .or_else(|| wheel_route(&shared.wheel, &request.method, &request.path, &request.body))
+        .or_else(|| night_route(&shared.wheel, &request.method, &request.path, &request.body))
         .or_else(|| nerdochat_route(&shared.wheel, &request.method, &request.path, &request.body))
         .or_else(|| screen_route(&shared.screen, &request.method, &request.path, &request.body));
     if let Some(reply) = direct {
@@ -591,6 +611,23 @@ mod tests {
         assert_eq!(*pc.media.borrow(), vec!["next"]);
         let refused = Fake { fail: true, ..Default::default() };
         assert_eq!(route(&refused, &s, &Method::Post, "/v1/media/toggle").status, 409);
+    }
+
+    #[test]
+    fn night_routes() {
+        let (s, pc) = (shared(), Fake::default());
+        let ask = |method: &Method, path: &str, body: &str| night_route(&s.wheel, method, path, body.as_bytes());
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/night/calendar/google").status, 404, "nothing planned");
+        assert_eq!(ask(&Method::Post, "/v1/night", "{}").unwrap().status, 400);
+        assert_eq!(ask(&Method::Post, "/v1/night", r#"{"at":5}"#).unwrap().status, 409);
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 60_000;
+        let view: serde_json::Value = serde_json::from_slice(&ask(&Method::Post, "/v1/night", &format!(r#"{{"at":{at}}}"#)).unwrap().body).unwrap();
+        assert_eq!((&view["night"]["at"], &view["night"]["state"]), (&at.into(), &"on".into()));
+        assert!(ask(&Method::Post, "/v1/night/calendar/google", "").is_none(), "left to the one that can open it");
+        assert_eq!(route(&pc, &s, &Method::Post, "/v1/night/calendar/outlook").status, 204);
+        assert_eq!(*pc.ran.borrow(), vec!["url"]);
+        assert_eq!(ask(&Method::Post, "/v1/night/cancel", "").unwrap().status, 200);
+        assert_eq!(ask(&Method::Post, "/v1/night/yes", "").unwrap().status, 409);
     }
 
     #[test]

@@ -240,6 +240,7 @@ internal fun SettingsScreen(
         homeEntities = d.homeEntities.trim(),
         homeGroups = d.homeGroups.trim(),
         kumaUrl = d.kumaUrl.trim(),
+        calendars = d.calendars.trim(),
         alarmPhoneBluetooth = d.alarmPhoneBluetooth.trim(),
     )
     // Compare against the untouched form, not [settings]: unit rounding (mmol/L) would otherwise read as a change.
@@ -653,6 +654,9 @@ internal fun SettingsScreen(
                                     fontSize = CaptionSize,
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
+                            }
+                            Group("Calendar", footer = "Shows your next event on the clock. Easier to paste in HomeDeck Companion, under Clock. Google: Settings, your calendar, Secret address in iCal format. Outlook: Settings, Shared calendars, Publish, ICS.") {
+                                TextRow("Private links", d.calendars, placeholder = "https://…/basic.ics", keyboard = KeyboardType.Uri) { d = d.copy(calendars = it) }
                             }
                             Group("Home page", footer = "Uptime Kuma needs a published status page, not a login.") {
                                 ToggleRow("Home page, with Home Assistant and Uptime Kuma", d.homePage) { d = d.copy(homePage = it) }

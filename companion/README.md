@@ -88,6 +88,10 @@ All requests need `Authorization: Bearer <token>`, except the pairing routes mar
 | POST | `/v1/wheel/launch` | Starts the game it landed on here, or opens its Steam page: 204, 404 nothing to start, 500 `{error}` |
 | POST | `/v1/wheel/name` | Body `{name}`: what the others see |
 | POST | `/v1/wheel/games/{id}` | Adds an installed Steam game: 204, 404 unknown, 409 `{error}` already listed or full |
+| GET | `/v1/night` | The game night the group plans: `{me, people, night?}`. It is on once everyone asked said yes |
+| POST | `/v1/night` | Body `{at}`, in milliseconds since 1970: proposes one in place of the last. 200 with the plan, 409 when it is in the past |
+| POST | `/v1/night/{yes,no,cancel}` | Answers it or calls it off: 200 with the plan, 409 when it can't be done now |
+| POST | `/v1/night/calendar/{google,outlook}` | Opens that website's page for a new event here, filled in: 204 |
 | GET | `/v1/nerdochat/{rev}`, `/v1/nerdochat/room/{rev}` | Messages that arrived after `rev` (0: all), and who is there: `{rev, me, group, people, messages}`. `room` counts as having the page open |
 | POST | `/v1/nerdochat` | Body `{colour, png}`: sends one, 208 by 80 in base64. 204, or 400 when it isn't one |
 | POST | `/v1/nerdochat/leave` | This Show closed the page: 204 |

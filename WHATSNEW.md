@@ -3,6 +3,8 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- Plan a game night with your friends: press Game night on the game wheel and pick a day. A bell tells them, and it is on once everyone says yes. The clock shows when it is, and the bell reminds you on the day.
+- Your next calendar event on the clock, from Google or Outlook, without signing in: paste the private calendar link in the companion, under Clock. Add a game night to either calendar from its screen.
 - A small bell in the corner of every page when a NerdoChat message is waiting. Tap it to open NerdoChat. The page no longer opens by itself, unless you turn that back on in Settings.
 - NerdoChat shows who is here under its name.
 - Doodles is now called NerdoChat. Your messages and settings carry over.
