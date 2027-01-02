@@ -1,4 +1,4 @@
-package com.homedeck.doodle
+package com.homedeck.nerdochat
 
 import android.content.Context
 import android.graphics.Bitmap

@@ -7,11 +7,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.homedeck.doodle.Ink
-import com.homedeck.doodle.LINES
-import com.homedeck.doodle.allLetters
-import com.homedeck.doodle.paperOf
-import com.homedeck.doodle.pixelPaint
+import com.homedeck.nerdochat.Ink
+import com.homedeck.nerdochat.LINES
+import com.homedeck.nerdochat.allLetters
+import com.homedeck.nerdochat.paperOf
+import com.homedeck.nerdochat.pixelPaint
 import com.homedeck.settings.Settings
 import com.homedeck.settings.ThemeMode
 import kotlinx.coroutines.flow.first
@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
-class DoodlePageTest {
+class NerdoChatPageTest {
     private fun ink(draw: (Ink) -> Unit) = Ink(pixelPaint(InstrumentationRegistry.getInstrumentation().targetContext)).apply(draw)
 
     @Test
@@ -57,7 +57,7 @@ class DoodlePageTest {
     }
 
     @Test
-    fun aFriendsDoodleOpensThePageAndOneGoesBack() {
+    fun aFriendsMessageOpensThePageAndOneGoesBack() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val device = UiDevice.getInstance(inst)
         val app = inst.targetContext.applicationContext as HomeDeckApp
@@ -76,7 +76,7 @@ class DoodlePageTest {
             it.stroke(102, 32, 102, 36, 2); it.stroke(118, 32, 118, 36, 2)
             it.stroke(100, 48, 110, 54, 2); it.stroke(110, 54, 120, 48, 2)
         }.png()
-        val doodles = CopyOnWriteArrayList(listOf("""{"id":"d1","from":"p2","name":"Ross","colour":8,"at":1,"png":"$blank","text":"anyone up for a game tonight?"}"""))
+        val messages = CopyOnWriteArrayList(listOf("""{"id":"d1","from":"p2","name":"Ross","colour":8,"at":1,"png":"$blank","text":"anyone up for a game tonight?"}"""))
         val posted = AtomicInteger()
         val inRoom = AtomicBoolean()
         try {
@@ -90,19 +90,19 @@ class DoodlePageTest {
                         val path = request.path.orEmpty()
                         return when {
                             request.getHeader("Authorization") != "Bearer $token" -> MockResponse().setResponseCode(401)
-                            path == "/v1/doodles" -> {
+                            path == "/v1/nerdochat" -> {
                                 val body = request.body.readUtf8().removePrefix("{")
-                                doodles += """{"id":"d${doodles.size + 1}","from":"p1","name":"Matt","at":${doodles.size + 1},$body"""
+                                messages += """{"id":"d${messages.size + 1}","from":"p1","name":"Matt","at":${messages.size + 1},$body"""
                                 posted.incrementAndGet()
                                 MockResponse().setResponseCode(204)
                             }
-                            path == "/v1/doodles/leave" -> MockResponse().setResponseCode(204).also { inRoom.set(false) }
-                            path.startsWith("/v1/doodles/") -> {
+                            path == "/v1/nerdochat/leave" -> MockResponse().setResponseCode(204).also { inRoom.set(false) }
+                            path.startsWith("/v1/nerdochat/") -> {
                                 if ("/room/" in path) inRoom.set(true)
                                 val rev = path.substringAfterLast('/').toInt()
                                 MockResponse().setBody(
-                                    """{"rev":${doodles.size},"me":"p1","group":true,"people":[{"id":"p1","name":"Matt","here":${inRoom.get()},"online":true},
-                                        {"id":"p2","name":"Ross","here":true,"online":true}],"doodles":[${doodles.drop(rev).joinToString(",")}]}""",
+                                    """{"rev":${messages.size},"me":"p1","group":true,"people":[{"id":"p1","name":"Matt","here":${inRoom.get()},"online":true},
+                                        {"id":"p2","name":"Ross","here":true,"online":true}],"messages":[${messages.drop(rev).joinToString(",")}]}""",
                                 )
                             }
                             else -> MockResponse().setResponseCode(404)
@@ -111,15 +111,15 @@ class DoodlePageTest {
                 }
                 mock.start(InetAddress.getByName("127.0.0.1"), 0)
                 runBlocking {
-                    app.settingsRepo.save(Settings(onboardingComplete = true, glucoseEnabled = false, themeMode = ThemeMode.DAY, doodlePage = true,
+                    app.settingsRepo.save(Settings(onboardingComplete = true, glucoseEnabled = false, themeMode = ThemeMode.DAY, nerdoChatPage = true,
                         nightDimStartHour = 0, nightDimEndHour = 0, quietDays = 0))
                     app.settingsRepo.setPcPairing("https://localhost:${mock.port}|$fingerprint|$token")
                 }
                 ActivityScenario.launch(MainActivity::class.java).use {
                     SystemClock.sleep(7_000)
-                    assertFalse("An old doodle opened the page", inRoom.get())
-                    doodles += """{"id":"d2","from":"p2","name":"Ross","colour":8,"at":2,"png":"$smile"}"""
-                    assertTrue("The page did not open", device.wait(Until.hasObject(By.desc("Doodle from Ross")), 12_000))
+                    assertFalse("An old message opened the page", inRoom.get())
+                    messages += """{"id":"d2","from":"p2","name":"Ross","colour":8,"at":2,"png":"$smile"}"""
+                    assertTrue("The page did not open", device.wait(Until.hasObject(By.desc("Message from Ross")), 12_000))
                     SystemClock.sleep(1_500)
                     val page = device.findObject(By.desc("Drawing paper and keyboard")).visibleBounds
                     val u = page.height() / 240f
@@ -134,11 +134,11 @@ class DoodlePageTest {
                     val now = device.findObject(By.desc("Drawing paper and keyboard")).visibleBounds
                     assertTrue("Drawing moved the page", kotlin.math.abs(now.left - page.left) < 20) // a few pixels each minute are against burn-in
                     device.click(x(210), y(221))
-                    assertTrue("It did not come back", device.wait(Until.hasObject(By.desc("Doodle from Matt")), 5_000))
+                    assertTrue("It did not come back", device.wait(Until.hasObject(By.desc("Message from Matt")), 5_000))
                     assertEquals(1, posted.get())
                     // Tapping one only chooses it: what is on the paper stays until RETRIEVE.
-                    device.findObjects(By.desc("Doodle from Ross")).last().click()
-                    assertTrue("Not chosen", device.wait(Until.hasObject(By.desc("Doodle from Ross").checked(true)), 2_000))
+                    device.findObjects(By.desc("Message from Ross")).last().click()
+                    assertTrue("Not chosen", device.wait(Until.hasObject(By.desc("Message from Ross").checked(true)), 2_000))
                     SystemClock.sleep(2_500)
                     device.pressBack()
                     SystemClock.sleep(2_000)

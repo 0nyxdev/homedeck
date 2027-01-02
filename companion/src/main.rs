@@ -16,6 +16,7 @@ mod keys;
 mod levels;
 mod mcp;
 mod media;
+mod nerdochat;
 mod net;
 mod pairing;
 mod server;
@@ -23,7 +24,6 @@ mod settings_layout;
 mod show_settings;
 mod speaker;
 mod updater;
-mod doodles;
 mod wheel;
 mod wheel_net;
 

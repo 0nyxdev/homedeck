@@ -1,4 +1,4 @@
-package com.homedeck.doodle
+package com.homedeck.nerdochat
 
 import com.homedeck.wheel.SOUND_RATE
 import com.homedeck.wheel.replay
@@ -10,7 +10,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Little beeps and scratches in the manner of a handheld of its time, made here rather than copied from one. */
-internal class DoodleSounds {
+internal class NerdoChatSounds {
     enum class Sound { PEN, RUBBER, KEY, TOOL, SEND, ARRIVED, ENTER, LEAVE, CLEAR, COPY, NO }
 
     private val tracks = Sound.entries.associateWith { lazy { soundTrack(made(it)) } }

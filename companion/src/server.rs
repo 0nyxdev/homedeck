@@ -289,22 +289,22 @@ fn wheel_route(wheel: &Arc<crate::wheel::Wheel>, method: &Method, path: &str, bo
     Some(if done { Reply::json(&wheel.view()) } else { Reply::empty(409) })
 }
 
-/// Doodles from friends: `/room/{rev}` while the page is open, and `/{rev}` to only hear of new ones.
-fn doodle_route(wheel: &crate::wheel::Wheel, method: &Method, path: &str, body: &[u8]) -> Option<Reply> {
+/// NerdoChat messages from friends: `/room/{rev}` while the page is open, and `/{rev}` to only hear of new ones.
+fn nerdochat_route(wheel: &crate::wheel::Wheel, method: &Method, path: &str, body: &[u8]) -> Option<Reply> {
     #[derive(serde::Deserialize)]
     struct Sent {
         colour: u8,
         png: String,
     }
-    let rest = path.strip_prefix("/v1/doodles")?;
+    let rest = path.strip_prefix("/v1/nerdochat")?;
     let enter = |open| {
-        if wheel.doodles.enter(open) {
+        if wheel.nerdochat.enter(open) {
             wheel.changed.send_modify(|n| *n += 1);
         }
     };
     Some(match (method, rest) {
         (Method::Post, "") => {
-            let sent = serde_json::from_slice::<Sent>(body).is_ok_and(|s| wheel.send_doodle(s.colour, s.png, String::new()));
+            let sent = serde_json::from_slice::<Sent>(body).is_ok_and(|s| wheel.send_nerdochat(s.colour, s.png, String::new()));
             Reply::empty(if sent { 204 } else { 400 })
         }
         (Method::Post, "/leave") => {
@@ -317,7 +317,7 @@ fn doodle_route(wheel: &crate::wheel::Wheel, method: &Method, path: &str, body: 
             if room.is_some() {
                 enter(true);
             }
-            Reply::json(&wheel.doodles_after(rev))
+            Reply::json(&wheel.nerdochat_after(rev))
         }
         _ => Reply::empty(404),
     })
@@ -439,7 +439,7 @@ fn answer(shared: &Shared, jobs: &mpsc::Sender<Job>, request: Request) -> Answer
     }
     let direct = settings_route(shared, &request.method, &request.path, &request.body)
         .or_else(|| wheel_route(&shared.wheel, &request.method, &request.path, &request.body))
-        .or_else(|| doodle_route(&shared.wheel, &request.method, &request.path, &request.body))
+        .or_else(|| nerdochat_route(&shared.wheel, &request.method, &request.path, &request.body))
         .or_else(|| screen_route(&shared.screen, &request.method, &request.path, &request.body));
     if let Some(reply) = direct {
         return Answer::Reply(reply);
@@ -594,22 +594,22 @@ mod tests {
     }
 
     #[test]
-    fn doodle_routes() {
+    fn nerdochat_routes() {
         let s = shared();
-        let ask = |method: &Method, path: &str, body: &str| doodle_route(&s.wheel, method, path, body.as_bytes()).unwrap();
+        let ask = |method: &Method, path: &str, body: &str| nerdochat_route(&s.wheel, method, path, body.as_bytes()).unwrap();
         let view = |path: &str| serde_json::from_slice::<serde_json::Value>(&ask(&Method::Get, path, "").body).unwrap();
-        assert_eq!(view("/v1/doodles/0")["people"][0]["here"], false);
-        let first = view("/v1/doodles/room/0");
+        assert_eq!(view("/v1/nerdochat/0")["people"][0]["here"], false);
+        let first = view("/v1/nerdochat/room/0");
         assert_eq!((&first["rev"], &first["people"][0]["here"]), (&0.into(), &true.into()));
-        let png = crate::doodles::draw(&[vec![(1, 30), (9, 40)]], None).unwrap();
-        assert_eq!(ask(&Method::Post, "/v1/doodles", &format!(r#"{{"colour":11,"png":"{png}"}}"#)).status, 204);
-        assert_eq!(ask(&Method::Post, "/v1/doodles", r#"{"colour":11,"png":"AAAA"}"#).status, 400);
-        let second = view("/v1/doodles/room/0");
-        assert_eq!(second["doodles"][0]["png"], png);
-        assert_eq!(view(&format!("/v1/doodles/room/{}", second["rev"]))["doodles"], serde_json::json!([]));
-        ask(&Method::Post, "/v1/doodles/leave", "");
-        assert_eq!(view("/v1/doodles/0")["people"][0]["here"], false);
-        assert_eq!(ask(&Method::Get, "/v1/doodles/x", "").status, 404);
+        let png = crate::nerdochat::draw(&[vec![(1, 30), (9, 40)]], None).unwrap();
+        assert_eq!(ask(&Method::Post, "/v1/nerdochat", &format!(r#"{{"colour":11,"png":"{png}"}}"#)).status, 204);
+        assert_eq!(ask(&Method::Post, "/v1/nerdochat", r#"{"colour":11,"png":"AAAA"}"#).status, 400);
+        let second = view("/v1/nerdochat/room/0");
+        assert_eq!(second["messages"][0]["png"], png);
+        assert_eq!(view(&format!("/v1/nerdochat/room/{}", second["rev"]))["messages"], serde_json::json!([]));
+        ask(&Method::Post, "/v1/nerdochat/leave", "");
+        assert_eq!(view("/v1/nerdochat/0")["people"][0]["here"], false);
+        assert_eq!(ask(&Method::Get, "/v1/nerdochat/x", "").status, 404);
     }
 
     #[test]

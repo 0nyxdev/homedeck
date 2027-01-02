@@ -139,16 +139,16 @@ internal data class WheelView(
     val myName get() = people.firstOrNull { it.id == me }?.name.orEmpty()
 }
 
-/** One doodle. What is written by hand or by key is in the picture; [text] is for this Show to write. */
+/** One message. What is written by hand or by key is in the picture; [text] is for this Show to write. */
 @Serializable
-internal data class Doodle(
+internal data class ChatMessage(
     val id: String, val from: String = "", val name: String = "", val colour: Int = 0, val at: Long = 0,
     /** In base64. */
     val png: String = "", val text: String = "",
 )
 
-/** The doodles that arrived since [rev] was last something else. */
+/** The messages that arrived since [rev] was last something else. */
 @Serializable
-internal data class DoodleView(
-    val rev: Long = 0, val me: String = "", val group: Boolean = false, val people: List<WheelSeat> = emptyList(), val doodles: List<Doodle> = emptyList(),
+internal data class NerdoChatView(
+    val rev: Long = 0, val me: String = "", val group: Boolean = false, val people: List<WheelSeat> = emptyList(), val messages: List<ChatMessage> = emptyList(),
 )

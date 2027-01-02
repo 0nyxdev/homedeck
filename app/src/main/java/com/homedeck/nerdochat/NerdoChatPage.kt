@@ -1,4 +1,4 @@
-package com.homedeck.doodle
+package com.homedeck.nerdochat
 
 import android.graphics.Paint
 import android.graphics.Rect
@@ -62,10 +62,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.homedeck.doodle.DoodleSounds.Sound
+import com.homedeck.nerdochat.NerdoChatSounds.Sound
 import com.homedeck.media.PcClient
 import com.homedeck.media.PcPairing
-import com.homedeck.settings.DoodleColour
+import com.homedeck.settings.NerdoChatColour
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -86,11 +86,11 @@ private val Edge = Color(0xFF8E8E9C)
 private val Shade = Color(0xFFDADAE6)
 private val Dark = Color(0xFF2C2C34)
 
-/** Follows friends' doodles for as long as the page is turned on: closely while [room] says it is open, and now and then otherwise. */
+/** Follows friends' messages for as long as the page is turned on: closely while [room] says it is open, and now and then otherwise. */
 @Composable
-internal fun rememberDoodles(code: String?, on: Boolean, room: () -> Boolean, onEvents: (Set<DoodleEvent>) -> Unit): DoodleState? {
+internal fun rememberNerdoChat(code: String?, on: Boolean, room: () -> Boolean, onEvents: (Set<NerdoChatEvent>) -> Unit): NerdoChatState? {
     val context = LocalContext.current
-    val state = remember(code, on) { code?.takeIf { on }?.let(PcPairing::parse)?.let { DoodleState(PcClient(it), pixelPaint(context)) } }
+    val state = remember(code, on) { code?.takeIf { on }?.let(PcPairing::parse)?.let { NerdoChatState(PcClient(it), pixelPaint(context)) } }
     val lifecycle = (context as LifecycleOwner).lifecycle
     val events by rememberUpdatedState(onEvents)
     LaunchedEffect(state, lifecycle) {
@@ -113,7 +113,7 @@ internal fun rememberDoodles(code: String?, on: Boolean, room: () -> Boolean, on
 
 /** Draw and write to friends: what they sent on the left, and the paper, pens and letters on the right. */
 @Composable
-internal fun DoodlePage(state: DoodleState?, colour: DoodleColour, sound: (Sound) -> Unit) {
+internal fun NerdoChatPage(state: NerdoChatState?, colour: NerdoChatColour, sound: (Sound) -> Unit) {
     // Past its edges too: every page moves by a pixel or few against burn-in.
     BoxWithConstraints(Modifier.fillMaxSize().drawBehind { drawRect(Ground, Offset(-20f, -20f), Size(size.width + 40, size.height + 40)) }, Alignment.Center) {
         // Whole pixels only, or the letters blur.
@@ -122,7 +122,7 @@ internal fun DoodlePage(state: DoodleState?, colour: DoodleColour, sound: (Sound
         val name = state?.me
         if (state == null || name == null) {
             Text(
-                if (state == null) "Pair a PC on the PC page to send doodles." else state.message,
+                if (state == null) "Pair a PC on the PC page to use NerdoChat." else state.message,
                 Modifier.padding(60.dp), color = Dark, fontSize = 20.sp, textAlign = TextAlign.Center,
             )
         } else Row(Modifier.size(u * 2 * HALF, u * TALL)) {
@@ -139,7 +139,7 @@ internal fun DoodlePage(state: DoodleState?, colour: DoodleColour, sound: (Sound
 
 /** What was sent, under the page's name, with a mark for each beside it: dark for those in view. */
 @Composable
-private fun Log(state: DoodleState, font: Paint, px: Int, chosen: String?, modifier: Modifier, onChoose: (String) -> Unit) {
+private fun Log(state: NerdoChatState, font: Paint, px: Int, chosen: String?, modifier: Modifier, onChoose: (String) -> Unit) {
     val u = with(LocalDensity.current) { px.toDp() }
     val list = rememberLazyListState()
     val last = state.log.lastOrNull()?.key
@@ -158,7 +158,7 @@ private fun Log(state: DoodleState, font: Paint, px: Int, chosen: String?, modif
     }.clipToBounds()) {
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(u * 15, u * TOP, u * 15, u * (TOP + 1)), verticalArrangement = Arrangement.spacedBy(u * 4, Alignment.Bottom)) {
             item("title") {
-                Spacer(Modifier.fillMaxWidth().height(u * (if (state.alone) 108 else 60)).semantics { contentDescription = if (state.alone) ALONE.joinToString(" ") else "Doodles" }.drawBehind {
+                Spacer(Modifier.fillMaxWidth().height(u * (if (state.alone) 108 else 60)).semantics { contentDescription = if (state.alone) ALONE.joinToString(" ") else "NerdoChat" }.drawBehind {
                     drawIntoCanvas {
                         it.nativeCanvas.scale(px.toFloat(), px.toFloat())
                         it.nativeCanvas.title(font)
@@ -182,7 +182,7 @@ private fun Log(state: DoodleState, font: Paint, px: Int, chosen: String?, modif
                 else Spacer(
                     Modifier.animateItem().width(u * (PAPER_W + 2)).height(u * (item.rows * LINE_H + 2))
                         .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Choose for RETRIEVE") { onChoose(item.key) }
-                        .semantics { contentDescription = "Doodle from ${item.name}"; selected = item.key == chosen }
+                        .semantics { contentDescription = "Message from ${item.name}"; selected = item.key == chosen }
                         .drawBehind {
                             drawIntoCanvas {
                                 it.nativeCanvas.scale(px.toFloat(), px.toFloat())
@@ -198,7 +198,7 @@ private fun Log(state: DoodleState, font: Paint, px: Int, chosen: String?, modif
 
 private val ALONE = listOf("Only you so far. Invite friends", "in HomeDeck Companion, under", "Game wheel.")
 
-private const val TITLE = "Doodles"
+private const val TITLE = "NerdoChat"
 
 /** The page's name in big letters, each in a colour of its own, with a dark edge. */
 private fun android.graphics.Canvas.title(font: Paint) {
@@ -215,7 +215,7 @@ private fun android.graphics.Canvas.title(font: Paint) {
     restore()
 }
 
-/** Round the chosen doodle, two pixels thick. */
+/** Round the chosen message, two pixels thick. */
 private fun android.graphics.Canvas.frame(h: Int) {
     val w = PAPER_W + 2
     val colour = Dark.toArgb()
@@ -291,7 +291,7 @@ private fun keysOf(board: Int): List<Key> = KEYBOARDS[board].flatMapIndexed { ro
 internal fun allLetters() = KEYBOARDS.indices.flatMap(::keysOf).map { it.label }.filter { it.codePointCount(0, it.length) == 1 && it !in " ↵" || it.endsWith('\uFE0E') }
 
 @Composable
-private fun Composer(state: DoodleState, name: String, colour: DoodleColour, font: Paint, ink: Ink, px: Float, sound: (Sound) -> Unit, chosen: () -> String?, onRetrieved: () -> Unit, modifier: Modifier) {
+private fun Composer(state: NerdoChatState, name: String, colour: NerdoChatColour, font: Paint, ink: Ink, px: Float, sound: (Sound) -> Unit, chosen: () -> String?, onRetrieved: () -> Unit, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var tool by remember { mutableStateOf(Tool.PEN) }
     var thick by remember { mutableStateOf(true) }
@@ -535,8 +535,8 @@ private fun android.graphics.Canvas.icon(rows: List<String>, key: Key, colour: I
 
 /** Plays what the page asks for, unless [silent]. Scratches come faster than they can be heard, so some are skipped. */
 @Composable
-internal fun rememberDoodleSounds(silent: () -> Boolean): (Sound) -> Unit {
-    val sounds = remember { DoodleSounds() }
+internal fun rememberNerdoChatSounds(silent: () -> Boolean): (Sound) -> Unit {
+    val sounds = remember { NerdoChatSounds() }
     DisposableEffect(Unit) { onDispose { sounds.release() } }
     val quiet by rememberUpdatedState(silent)
     val scratches = remember { Channel<Sound>(Channel.CONFLATED) }

@@ -24,7 +24,7 @@ const HERE: Duration = Duration::from_secs(4);
 const PEER_HERE: Duration = Duration::from_secs(9);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Doodle {
+pub struct ChatMessage {
     pub id: String,
     /// Whose, by their companion's key, and what they called themselves.
     pub from: String,
@@ -41,7 +41,9 @@ pub struct Doodle {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
-    doodle: Doodle,
+    /// `doodle` in files from before 2027.1.7.
+    #[serde(alias = "doodle")]
+    message: ChatMessage,
     /// When it got here. Always later than the one before.
     heard: u64,
 }
@@ -60,11 +62,11 @@ pub struct View {
     pub me: String,
     pub group: bool,
     pub people: Vec<wheel::Seat>,
-    pub doodles: Vec<Doodle>,
+    pub messages: Vec<ChatMessage>,
 }
 
 #[derive(Default)]
-pub struct Doodles {
+pub struct NerdoChat {
     inner: Mutex<Inner>,
     /// None in tests: nothing is written down.
     file: Option<PathBuf>,
@@ -94,11 +96,16 @@ fn encode(image: &RgbaImage) -> Result<String, String> {
     Ok(BASE64.encode(&png))
 }
 
-impl Doodles {
-    pub fn load() -> Doodles {
-        let file = pairing::data_dir().join("doodles.json");
+impl NerdoChat {
+    pub fn load() -> NerdoChat {
+        let file = pairing::data_dir().join("nerdochat.json");
+        // It was called Doodles until 2027.1.7.
+        if !file.exists() {
+            let _ = std::fs::rename(file.with_file_name("doodles.json"), &file);
+            let _ = std::fs::remove_dir_all(file.with_file_name("doodles"));
+        }
         let kept = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Doodles { inner: Mutex::new(Inner { kept, ..Default::default() }), file: Some(file) }
+        NerdoChat { inner: Mutex::new(Inner { kept, ..Default::default() }), file: Some(file) }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -112,7 +119,7 @@ impl Doodles {
     }
 
     /// Keeps one, if it is new and sound. Returns whether it was.
-    pub fn take(&self, mut d: Doodle) -> bool {
+    pub fn take(&self, mut d: ChatMessage) -> bool {
         let named = !d.id.is_empty() && d.id.len() <= 32 && d.id.bytes().all(|b| b.is_ascii_alphanumeric());
         if !named || d.from.len() > 64 || usize::from(d.colour) >= COLOURS.len() || picture(&d.png).is_none() {
             return false;
@@ -120,16 +127,16 @@ impl Doodles {
         let now = now();
         d.name = wheel::tidy(&d.name);
         d.text = d.text.chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect();
-        // A clock that runs ahead would keep its doodles on top for ever.
+        // A clock that runs ahead would keep its messages on top for ever.
         d.at = d.at.min(now + 60_000);
         let mut inner = self.lock();
         let full = inner.kept.len() >= KEPT;
-        if inner.kept.iter().any(|k| k.doodle.id == d.id) || (full && inner.kept[0].doodle.at >= d.at) {
+        if inner.kept.iter().any(|k| k.message.id == d.id) || (full && inner.kept[0].message.at >= d.at) {
             return false;
         }
         let heard = inner.kept.iter().map(|k| k.heard + 1).max().unwrap_or(0).max(now);
-        inner.kept.push(Kept { doodle: d, heard });
-        inner.kept.sort_by_key(|k| k.doodle.at);
+        inner.kept.push(Kept { message: d, heard });
+        inner.kept.sort_by_key(|k| k.message.at);
         let extra = inner.kept.len().saturating_sub(KEPT);
         inner.kept.drain(..extra);
         self.save(&inner);
@@ -143,12 +150,12 @@ impl Doodles {
         self.save(&inner);
     }
 
-    pub fn all(&self) -> Vec<Doodle> {
-        self.lock().kept.iter().map(|k| k.doodle.clone()).collect()
+    pub fn all(&self) -> Vec<ChatMessage> {
+        self.lock().kept.iter().map(|k| k.message.clone()).collect()
     }
 
     /// Those not in `told`, which then are.
-    pub fn untold(&self, told: &mut HashSet<String>) -> Vec<Doodle> {
+    pub fn untold(&self, told: &mut HashSet<String>) -> Vec<ChatMessage> {
         self.all().into_iter().filter(|d| told.insert(d.id.clone())).collect()
     }
 
@@ -172,17 +179,17 @@ impl Doodles {
         }
     }
 
-    fn after(&self, rev: u64) -> (u64, Vec<Doodle>) {
+    fn after(&self, rev: u64) -> (u64, Vec<ChatMessage>) {
         let inner = self.lock();
         let newest = inner.kept.iter().map(|k| k.heard).max().unwrap_or(0);
         // A Show that is ahead knew another group's. It gets this one from the start.
         let rev = if rev > newest { 0 } else { rev };
-        (newest, inner.kept.iter().filter(|k| k.heard > rev).map(|k| k.doodle.clone()).collect())
+        (newest, inner.kept.iter().filter(|k| k.heard > rev).map(|k| k.message.clone()).collect())
     }
 
-    /// Writes each doodle as a picture an AI app can open, and returns where.
-    pub fn export(&self) -> Result<Vec<(Doodle, PathBuf)>, String> {
-        let folder = pairing::data_dir().join("doodles");
+    /// Writes each message as a picture an AI app can open, and returns where.
+    pub fn export(&self) -> Result<Vec<(ChatMessage, PathBuf)>, String> {
+        let folder = pairing::data_dir().join("nerdochat");
         // Only ever holds what was written here before.
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -196,22 +203,22 @@ impl Doodles {
     }
 }
 
-/// The wheel's group is the doodles' group.
+/// The wheel's group is NerdoChat's group.
 impl wheel::Wheel {
-    pub fn doodles_after(&self, rev: u64) -> View {
-        let (rev, doodles) = self.doodles.after(rev);
-        let (me, here) = (self.me(), self.doodles.here());
+    pub fn nerdochat_after(&self, rev: u64) -> View {
+        let (rev, messages) = self.nerdochat.after(rev);
+        let (me, here) = (self.me(), self.nerdochat.here());
         let mut people = self.people();
-        let inner = self.doodles.lock();
+        let inner = self.nerdochat.lock();
         for p in &mut people {
             p.here = if p.id == me { here } else { inner.peers.get(&p.id).is_some_and(|t| t.elapsed() < PEER_HERE) };
         }
-        View { rev, me, group: self.group().is_some(), people, doodles }
+        View { rev, me, group: self.group().is_some(), people, messages }
     }
 
-    pub fn send_doodle(&self, colour: u8, png: String, text: String) -> bool {
+    pub fn send_nerdochat(&self, colour: u8, png: String, text: String) -> bool {
         let id = wheel::random_hex::<8>();
-        let sent = self.doodles.take(Doodle { id, from: self.me(), name: self.name(), colour, at: now(), png, text });
+        let sent = self.nerdochat.take(ChatMessage { id, from: self.me(), name: self.name(), colour, at: now(), png, text });
         if sent {
             self.changed.send_modify(|n| *n += 1);
         }
@@ -259,51 +266,58 @@ pub fn draw(strokes: &[Vec<(i32, i32)>], path: Option<&str>) -> Result<String, S
 mod tests {
     use super::*;
 
-    fn doodle(id: &str, at: u64) -> Doodle {
-        Doodle { id: id.into(), at, png: draw(&[vec![(0, 20), (50, 20)]], None).unwrap(), ..Default::default() }
+    fn message(id: &str, at: u64) -> ChatMessage {
+        ChatMessage { id: id.into(), at, png: draw(&[vec![(0, 20), (50, 20)]], None).unwrap(), ..Default::default() }
     }
 
     #[test]
     fn keeps_the_latest_once_each() {
-        let d = Doodles::default();
-        assert!(d.take(doodle("a", 5)));
-        assert!(!d.take(doodle("a", 5)), "heard from a second friend");
+        let d = NerdoChat::default();
+        assert!(d.take(message("a", 5)));
+        assert!(!d.take(message("a", 5)), "heard from a second friend");
         let (rev, first) = d.after(0);
         assert_eq!(first.len(), 1);
-        assert!(d.take(doodle("b", 3)), "older, but only arrives now");
+        assert!(d.take(message("b", 3)), "older, but only arrives now");
         assert_eq!(d.after(rev).1.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["b"]);
         assert_eq!(d.after(u64::MAX).1.len(), 2, "after changing groups");
         for i in 0..KEPT as u64 {
-            d.take(doodle(&format!("n{i}"), 10 + i));
+            d.take(message(&format!("n{i}"), 10 + i));
         }
         assert_eq!(d.all().len(), KEPT);
-        assert!(!d.take(doodle("a", 5)), "one that was dropped doesn't come back");
+        assert!(!d.take(message("a", 5)), "one that was dropped doesn't come back");
         let mut told = HashSet::from(["n0".to_string()]);
         assert_eq!((d.untold(&mut told).len(), d.untold(&mut told).len()), (KEPT - 1, 0));
     }
 
     #[test]
-    fn refuses_what_isnt_a_doodle() {
-        let d = Doodles::default();
+    fn reads_what_was_kept_as_doodles() {
+        let old = serde_json::json!([{ "doodle": message("a", 5), "heard": 7 }]);
+        let kept: Vec<Kept> = serde_json::from_value(old).unwrap();
+        assert_eq!((kept[0].message.id.as_str(), kept[0].heard), ("a", 7));
+    }
+
+    #[test]
+    fn refuses_what_isnt_a_message() {
+        let d = NerdoChat::default();
         let small = encode(&RgbaImage::new(10, 10)).unwrap();
         let huge = encode(&RgbaImage::new(4000, 10)).unwrap();
         for bad in [
-            Doodle { png: small, ..doodle("a", 1) },
-            Doodle { png: huge, ..doodle("a", 1) },
-            Doodle { png: "AAAA".into(), ..doodle("a", 1) },
-            Doodle { colour: 16, ..doodle("a", 1) },
-            Doodle { id: "../a".into(), ..doodle("a", 1) },
+            ChatMessage { png: small, ..message("a", 1) },
+            ChatMessage { png: huge, ..message("a", 1) },
+            ChatMessage { png: "AAAA".into(), ..message("a", 1) },
+            ChatMessage { colour: 16, ..message("a", 1) },
+            ChatMessage { id: "../a".into(), ..message("a", 1) },
         ] {
             assert!(!d.take(bad));
         }
-        assert!(d.take(Doodle { name: "a\nb".into(), at: u64::MAX, ..doodle("a", 1) }));
+        assert!(d.take(ChatMessage { name: "a\nb".into(), at: u64::MAX, ..message("a", 1) }));
         let kept = &d.all()[0];
         assert!(kept.name == "ab" && kept.at <= now() + 60_000);
     }
 
     #[test]
     fn pictures_and_lines_become_ink() {
-        let path = std::env::temp_dir().join(format!("homedeck-doodle-{}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("homedeck-nerdochat-{}.png", std::process::id()));
         RgbaImage::from_pixel(100, 100, Rgba([0, 0, 0, 255])).save(&path).unwrap();
         let png = draw(&[vec![(-5, 2), (300, 2)]], path.to_str());
         std::fs::remove_file(&path).unwrap();
@@ -320,8 +334,8 @@ mod tests {
             me: "p1".into(),
             group: true,
             people: vec![wheel::Seat { id: "p1".into(), name: "Ann".into(), here: true, online: true }],
-            doodles: vec![Doodle { id: "d1".into(), from: "p1".into(), name: "Ann".into(), colour: 11, at: 1_000, png: "iVBO".into(), text: "Hi".into() }],
+            messages: vec![ChatMessage { id: "d1".into(), from: "p1".into(), name: "Ann".into(), colour: 11, at: 1_000, png: "iVBO".into(), text: "Hi".into() }],
         };
-        assert_eq!(serde_json::to_value(view).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/doodles.json")).unwrap());
+        assert_eq!(serde_json::to_value(view).unwrap(), serde_json::from_str::<serde_json::Value>(include_str!("../../contract/nerdochat.json")).unwrap());
     }
 }

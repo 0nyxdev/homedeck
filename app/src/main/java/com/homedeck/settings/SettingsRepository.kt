@@ -26,6 +26,7 @@ internal val Context.homeDeckStore: DataStore<Preferences> by preferencesDataSto
         DiagLog.log("settings", "file damaged; starting afresh")
         emptyPreferences()
     },
+    produceMigrations = { listOf(doodlesToNerdoChat) },
 )
 
 class SettingsRepository(context: Context) {

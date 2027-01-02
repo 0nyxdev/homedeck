@@ -132,7 +132,7 @@ private val specs: List<Spec> = listOf(
     Spec("pageOrder", "Screens", "Page order (left to right, with the clock in the middle until you move a page)", "order",
         get = { it.pageOrder },
         set = { s, v ->
-            val names = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val names = v.split(',').map { pageNamed(it.trim()) }.filter { it.isNotEmpty() }
             require(names.distinct() == names && names.all { n -> Page.entries.any { it.name == n } }) { "Unknown page in the page order" }
             s.copy(pageOrder = names.joinToString(","))
         }),
@@ -210,10 +210,10 @@ private val specs: List<Spec> = listOf(
     bool("musicOpens", "Connections", "Open it when music starts", { it.musicOpens }) { copy(musicOpens = it) },
     bool("musicBars", "Connections", "Bars that move with the music", { it.musicBars }) { copy(musicBars = it) },
     bool("musicLyrics", "Connections", "Lyrics (from lrclib.net, which sees the artist and title)", { it.musicLyrics }) { copy(musicLyrics = it) },
-    bool("doodlePage", "Connections", "Doodles page, for drawing to friends", { it.doodlePage }) { copy(doodlePage = it) },
-    bool("doodleOpens", "Connections", "Open it when a doodle arrives", { it.doodleOpens }) { copy(doodleOpens = it) },
-    bool("doodleSounds", "Connections", "Doodle sounds (never in quiet hours)", { it.doodleSounds }) { copy(doodleSounds = it) },
-    choice<DoodleColour>("doodleColour", "Connections", "Your doodle colour", { it.label }, { it.doodleColour }) { copy(doodleColour = it) },
+    bool("nerdoChatPage", "Connections", "NerdoChat page, for drawing to friends", { it.nerdoChatPage }) { copy(nerdoChatPage = it) },
+    bool("nerdoChatOpens", "Connections", "Open it when a message arrives", { it.nerdoChatOpens }) { copy(nerdoChatOpens = it) },
+    bool("nerdoChatSounds", "Connections", "NerdoChat sounds (never in quiet hours)", { it.nerdoChatSounds }) { copy(nerdoChatSounds = it) },
+    choice<NerdoChatColour>("nerdoChatColour", "Connections", "Your NerdoChat colour", { it.label }, { it.nerdoChatColour }) { copy(nerdoChatColour = it) },
     bool("homePage", "Connections", "Home page, with Home Assistant and Uptime Kuma", { it.homePage }) { copy(homePage = it) },
     Spec("homeEntities", "Connections", "Home Assistant entities to show (e.g. light.desk, climate.home)", "text",
         get = { it.homeEntities }, set = { s, v -> s.copy(homeEntities = v.trim()) }),
@@ -254,7 +254,7 @@ private val exportKeys = setOf(
     "clockMediaControls", "showPageIndicators", "pageOrder", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours", "offHours", "offStartHour", "offEndHour",
-    "ambientDim", "cameraCoverDims", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "musicPage", "musicOpens", "musicBars", "musicLyrics", "doodlePage", "doodleOpens", "doodleSounds", "doodleColour", "autoUpdate",
+    "ambientDim", "cameraCoverDims", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "musicPage", "musicOpens", "musicBars", "musicLyrics", "nerdoChatPage", "nerdoChatOpens", "nerdoChatSounds", "nerdoChatColour", "autoUpdate",
     "homePage", "homeEntities", "homeGroups", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 ) + BACKGROUND_PAGES.keys.map { "background$it" }
@@ -274,7 +274,8 @@ internal fun exportSettings(s: Settings): JsonObject = buildJsonObject {
 /** Applies an exported file over [current]; a field the file omits returns to its default. Other keys are ignored. */
 internal fun importSettings(current: Settings, file: JsonObject): Result<Settings> {
     val defaults = specs.filter { it.key in exportKeys }.associate { it.key to it.get(Settings()) }
-    val values = file.filterKeys { it in exportKeys }.mapValues { (key, v) ->
+    // Files from before 2027.1.7 have NerdoChat under its old name, Doodles.
+    val values = file.mapKeys { (key, _) -> key.replaceFirst(Regex("^doodle"), "nerdoChat") }.filterKeys { it in exportKeys }.mapValues { (key, v) ->
         val p = v as? JsonPrimitive ?: throw IllegalArgumentException("Bad value for $key")
         when {
             p is JsonNull -> ""
