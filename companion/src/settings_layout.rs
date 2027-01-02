@@ -63,7 +63,7 @@ pub const PAGES: &[Page] = &[
         group("Pages shown", "With every page off, quick controls still show.", &["clockPage", "pcPage", "quickPage", "glucosePage", "gamesPage", "wheelPage"]),
         group("Order", "", &["pageOrder"]),
         group("Now playing", "The music on this PC, full screen. It opens from the clock.", &["musicPage", "musicOpens", "musicBars", "musicLyrics"]),
-        group("Doodles", "Draw and write to the friends on your game wheel. Invite them under Game wheel.", &["doodlePage", "doodleOpens", "doodleSounds", "doodleColour"]),
+        group("NerdoChat", "Draw and write to the friends on your game wheel. Invite them under Game wheel.", &["nerdoChatPage", "nerdoChatOpens", "nerdoChatSounds", "nerdoChatColour"]),
         group("Home page", "Sign in to Home Assistant under Connections first. Uptime Kuma needs a published status page.",
             &["homePage", "homeEntities", "homeGroups", "kumaUrl"]),
     ] },
@@ -139,7 +139,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
         "alarmHigh" | "alarmNoData" if off("alarmEnabled") => Some("alarmEnabled"),
         "homeEntities" | "homeGroups" | "kumaUrl" if off("homePage") => Some("homePage"),
         "musicOpens" | "musicBars" | "musicLyrics" if off("musicPage") => Some("musicPage"),
-        "doodleOpens" | "doodleSounds" | "doodleColour" if off("doodlePage") => Some("doodlePage"),
+        "nerdoChatOpens" | "nerdoChatSounds" | "nerdoChatColour" if off("nerdoChatPage") => Some("nerdoChatPage"),
         "haWeatherEntity" if off("clockWeather") => Some("clockWeather"),
         k if k.starts_with("background") && value("clockBackdrop").is_some_and(|v| v == "NONE") => Some("clockBackdrop"),
         _ => None,
@@ -149,7 +149,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
     key.starts_with("background") || matches!(key, "offStartHour" | "offEndHour" | "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
-        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity" | "musicOpens" | "musicBars" | "musicLyrics" | "doodleOpens" | "doodleSounds" | "doodleColour")
+        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity" | "musicOpens" | "musicBars" | "musicLyrics" | "nerdoChatOpens" | "nerdoChatSounds" | "nerdoChatColour")
 }
 
 /// Words people look for that the label doesn't use.
@@ -173,7 +173,7 @@ fn also_called(key: &str) -> &'static str {
         "defaultPanel" => "home page default",
         "haBaseUrl" => "ha smart home token",
         "musicPage" => "spotify song album art full screen",
-        "doodlePage" => "pictochat draw friends chat message",
+        "nerdoChatPage" => "pictochat draw friends chat message",
         "musicBars" => "visualiser visualizer spectrum",
         "homeGroups" => "ha smart home rooms area",
         "homePage" | "homeEntities" => "ha smart home lights heating",

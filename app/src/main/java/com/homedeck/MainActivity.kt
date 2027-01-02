@@ -82,11 +82,11 @@ import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
 import com.homedeck.device.nextDark
 import com.homedeck.device.roomScale
-import com.homedeck.doodle.DoodleEvent
-import com.homedeck.doodle.DoodlePage
-import com.homedeck.doodle.DoodleSounds.Sound
-import com.homedeck.doodle.rememberDoodleSounds
-import com.homedeck.doodle.rememberDoodles
+import com.homedeck.nerdochat.NerdoChatEvent
+import com.homedeck.nerdochat.NerdoChatPage
+import com.homedeck.nerdochat.NerdoChatSounds.Sound
+import com.homedeck.nerdochat.rememberNerdoChat
+import com.homedeck.nerdochat.rememberNerdoChatSounds
 import com.homedeck.games.GamesPage
 import com.homedeck.glucose.GlucosePollService
 import com.homedeck.glucose.GlucoseState
@@ -566,15 +566,15 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
     val latest by rememberUpdatedState(settings)
     fun atNight() = LocalDateTime.now().let { latest.inQuietHours(it) || latest.screenOffHours(it) }
-    val doodleSound = rememberDoodleSounds {
-        !latest.doodleSounds || covered || app.muteButton.value || AlarmController.status.value.sounding != null || atNight()
+    val nerdoChatSound = rememberNerdoChatSounds {
+        !latest.nerdoChatSounds || covered || app.muteButton.value || AlarmController.status.value.sounding != null || atNight()
     }
-    val doodles = rememberDoodles(pcPairing, settings.doodlePage, room = { !covered && !settingsShown && currentPage() == Page.DOODLES }) { events ->
+    val nerdoChat = rememberNerdoChat(pcPairing, settings.nerdoChatPage, room = { !covered && !settingsShown && currentPage() == Page.NERDOCHAT }) { events ->
         // As with music: nobody is moved off something they are using, nor is the clock changed at night.
-        if (DoodleEvent.DOODLE in events && latest.doodleOpens && currentPage() == Page.CLOCK && !settingsShown && !covered && !pongus && !pagerState.isScrollInProgress && !atNight()) goTo(Page.DOODLES)
-        doodleSound(when {
-            DoodleEvent.DOODLE in events -> Sound.ARRIVED
-            DoodleEvent.ENTER in events -> Sound.ENTER
+        if (NerdoChatEvent.MESSAGE in events && latest.nerdoChatOpens && currentPage() == Page.CLOCK && !settingsShown && !covered && !pongus && !pagerState.isScrollInProgress && !atNight()) goTo(Page.NERDOCHAT)
+        nerdoChatSound(when {
+            NerdoChatEvent.MESSAGE in events -> Sound.ARRIVED
+            NerdoChatEvent.ENTER in events -> Sound.ENTER
             else -> Sound.LEAVE
         })
     }
@@ -681,7 +681,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         silent = { app.muteButton.value },
                         onTurning = { wheelTurning = it },
                     )
-                    Page.DOODLES -> DoodlePage(doodles, settings.doodleColour, doodleSound)
+                    Page.NERDOCHAT -> NerdoChatPage(nerdoChat, settings.nerdoChatColour, nerdoChatSound)
                     Page.MUSIC -> NowPlayingPage(pcMedia, settings, onPage = { !covered && !settingsShown && currentPage() == Page.MUSIC })
                     Page.HOME -> HomePage(app.home, settings, onPage = { !covered && !settingsShown && currentPage() == Page.HOME })
                     Page.GAMES -> GamesPage(pcPairing, onPage = { !covered && !settingsShown && currentPage() == Page.GAMES })

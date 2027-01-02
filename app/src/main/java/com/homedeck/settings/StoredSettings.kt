@@ -1,5 +1,6 @@
 package com.homedeck.settings
 
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -66,10 +67,10 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     flag("music_opens", Settings::musicOpens) { copy(musicOpens = it) },
     flag("music_bars", Settings::musicBars) { copy(musicBars = it) },
     flag("music_lyrics", Settings::musicLyrics) { copy(musicLyrics = it) },
-    flag("doodle_page", Settings::doodlePage) { copy(doodlePage = it) },
-    flag("doodle_opens", Settings::doodleOpens) { copy(doodleOpens = it) },
-    flag("doodle_sounds", Settings::doodleSounds) { copy(doodleSounds = it) },
-    choice("doodle_colour", Settings::doodleColour) { copy(doodleColour = it) },
+    flag("nerdochat_page", Settings::nerdoChatPage) { copy(nerdoChatPage = it) },
+    flag("nerdochat_opens", Settings::nerdoChatOpens) { copy(nerdoChatOpens = it) },
+    flag("nerdochat_sounds", Settings::nerdoChatSounds) { copy(nerdoChatSounds = it) },
+    choice("nerdochat_colour", Settings::nerdoChatColour) { copy(nerdoChatColour = it) },
     flag("clock_page", Settings::clockPage) { copy(clockPage = it) },
     flag("pc_page", Settings::pcPage) { copy(pcPage = it) },
     flag("quick_page", Settings::quickPage) { copy(quickPage = it) },
@@ -154,6 +155,27 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
         { withAlarmSound(type, it) },
         { sound -> sound.takeIf(::validSoundName) },
     )
+}
+
+/** NerdoChat was called Doodles until 2027.1.7: what was saved under the old names moves to the new ones, once. */
+internal val doodlesToNerdoChat = object : DataMigration<Preferences> {
+    private val flags = listOf("page", "opens", "sounds").map { booleanPreferencesKey("doodle_$it") to booleanPreferencesKey("nerdochat_$it") }
+    private val colour = stringPreferencesKey("doodle_colour") to stringPreferencesKey("nerdochat_colour")
+    private val order = stringPreferencesKey("page_order")
+
+    override suspend fun shouldMigrate(currentData: Preferences) = (flags + colour).any { it.first in currentData }
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        flags.forEach { move(it) }
+        move(colour)
+        this[order]?.let { this[order] = it.split(',').joinToString(",", transform = ::pageNamed) }
+    }
+
+    override suspend fun cleanUp() = Unit
+
+    private fun <T : Any> MutablePreferences.move(names: Pair<Preferences.Key<T>, Preferences.Key<T>>) {
+        remove(names.first)?.let { this[names.second] = it }
+    }
 }
 
 internal fun Preferences.toSettings(): Settings = storedSettings.fold(Settings()) { s, setting -> setting.read(s, this) }

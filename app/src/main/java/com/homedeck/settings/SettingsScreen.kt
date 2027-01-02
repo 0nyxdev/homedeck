@@ -600,7 +600,7 @@ internal fun SettingsScreen(
                                 ToggleRow("Games", d.gamesPage) { d = d.copy(gamesPage = it) }
                                 ToggleRow("Game Night Wheel", d.wheelPage) { d = d.copy(wheelPage = it) }
                                 ToggleRow("Now playing", d.musicPage) { d = d.copy(musicPage = it) }
-                                ToggleRow("Doodles", d.doodlePage) { d = d.copy(doodlePage = it) }
+                                ToggleRow("NerdoChat", d.nerdoChatPage) { d = d.copy(nerdoChatPage = it) }
                                 ToggleRow("Home", d.homePage) { d = d.copy(homePage = it) }
                             }
                             Group("Order", footer = "Left to right. The clock is in the middle until you move a page.") {
@@ -667,10 +667,10 @@ internal fun SettingsScreen(
                                 ToggleRow("Bars that move with the music", d.musicBars) { d = d.copy(musicBars = it) }
                                 ToggleRow("Lyrics", d.musicLyrics) { d = d.copy(musicLyrics = it) }
                             }
-                            if (d.doodlePage) Group("Doodles", footer = "They go to the friends on your game wheel. Invite people in HomeDeck Companion, under Game wheel.") {
-                                ToggleRow("Open when a doodle arrives", d.doodleOpens) { d = d.copy(doodleOpens = it) }
-                                ToggleRow("Sounds", d.doodleSounds) { d = d.copy(doodleSounds = it) }
-                                ChoiceRow("Your colour", d.doodleColour, DoodleColour.entries, { it.label }) { d = d.copy(doodleColour = it) }
+                            if (d.nerdoChatPage) Group("NerdoChat", footer = "They go to the friends on your game wheel. Invite people in HomeDeck Companion, under Game wheel.") {
+                                ToggleRow("Open when a message arrives", d.nerdoChatOpens) { d = d.copy(nerdoChatOpens = it) }
+                                ToggleRow("Sounds", d.nerdoChatSounds) { d = d.copy(nerdoChatSounds = it) }
+                                ChoiceRow("Your colour", d.nerdoChatColour, NerdoChatColour.entries, { it.label }) { d = d.copy(nerdoChatColour = it) }
                             }
                             Group("PC companion", footer = "Controls whatever is playing on the PC: Spotify, browsers, VLC and more.") {
                                 ToggleRow("Media controls on clock", d.clockMediaControls) { d = d.copy(clockMediaControls = it) }

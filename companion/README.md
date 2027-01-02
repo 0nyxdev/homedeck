@@ -88,9 +88,9 @@ All requests need `Authorization: Bearer <token>`, except the pairing routes mar
 | POST | `/v1/wheel/launch` | Starts the game it landed on here, or opens its Steam page: 204, 404 nothing to start, 500 `{error}` |
 | POST | `/v1/wheel/name` | Body `{name}`: what the others see |
 | POST | `/v1/wheel/games/{id}` | Adds an installed Steam game: 204, 404 unknown, 409 `{error}` already listed or full |
-| GET | `/v1/doodles/{rev}`, `/v1/doodles/room/{rev}` | Doodles that arrived after `rev` (0: all), and who is there: `{rev, me, group, people, doodles}`. `room` counts as having the page open |
-| POST | `/v1/doodles` | Body `{colour, png}`: sends one, 208 by 80 in base64. 204, or 400 when it isn't one |
-| POST | `/v1/doodles/leave` | This Show closed the page: 204 |
+| GET | `/v1/nerdochat/{rev}`, `/v1/nerdochat/room/{rev}` | Messages that arrived after `rev` (0: all), and who is there: `{rev, me, group, people, messages}`. `room` counts as having the page open |
+| POST | `/v1/nerdochat` | Body `{colour, png}`: sends one, 208 by 80 in base64. 204, or 400 when it isn't one |
+| POST | `/v1/nerdochat/leave` | This Show closed the page: 204 |
 | GET | `/v1/audio` | What the PC is playing, as endless 48 kHz stereo 16-bit little-endian PCM; 404 while turned off |
 
 ## AI apps (MCP)
@@ -101,7 +101,7 @@ With "Let AI apps change settings" on (App settings, off by default), AI apps on
 claude mcp add --scope user homedeck -- "%LOCALAPPDATA%\Programs\HomeDeck Companion\homedeck-companion.exe" --mcp
 ```
 
-Tools: `get_settings`, `change_settings`, `set_background_picture`, `get_buttons`, `set_buttons`, `get_wheel`, `change_wheel`, `get_doodles`, `send_doodle` (`src/mcp.rs`). The messages go to the running companion through a named pipe only the same Windows user can write to; nothing listens on the network. Logins, the patient ID and glucose readings are never given out. Changes on the Glucose and Alarms pages are refused until the app says the user confirmed them. Buttons that run commands can't be made this way.
+Tools: `get_settings`, `change_settings`, `set_background_picture`, `get_buttons`, `set_buttons`, `get_wheel`, `change_wheel`, `get_nerdochat`, `send_nerdochat` (`src/mcp.rs`). The messages go to the running companion through a named pipe only the same Windows user can write to; nothing listens on the network. Logins, the patient ID and glucose readings are never given out. Changes on the Glucose and Alarms pages are refused until the app says the user confirmed them. Buttons that run commands can't be made this way.
 
 ## Releases
 

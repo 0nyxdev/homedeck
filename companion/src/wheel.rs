@@ -361,7 +361,7 @@ pub struct Wheel {
     /// Told of every change here that the others should hear about.
     pub changed: tokio::sync::watch::Sender<u64>,
     /// What the same friends draw for each other.
-    pub doodles: crate::doodles::Doodles,
+    pub nerdochat: crate::nerdochat::NerdoChat,
 }
 
 impl Wheel {
@@ -372,7 +372,7 @@ impl Wheel {
             let _ = std::fs::rename(file(), file().with_extension("bad"));
         }
         let mut wheel = Wheel::from(read.and_then(Result::ok).unwrap_or_default());
-        wheel.doodles = crate::doodles::Doodles::load();
+        wheel.nerdochat = crate::nerdochat::NerdoChat::load();
         Arc::new(wheel)
     }
 
@@ -693,7 +693,7 @@ impl Wheel {
             i.saved.doc = Doc { people: [(me, mine), (host.clone(), Person::default())].into(), ..Default::default() };
             i.saved.group = Some(secret);
             i.peers.clear();
-            self.doodles.clear();
+            self.nerdochat.clear();
             true
         }).then_some(()).ok_or("You're already in that group.")
     }
@@ -718,7 +718,7 @@ impl Wheel {
             }
             i.saved.doc.round = Round { n: i.saved.doc.round.n, ..Default::default() };
             i.peers.clear();
-            self.doodles.clear();
+            self.nerdochat.clear();
             true
         });
     }
@@ -868,18 +868,18 @@ mod tests {
         }
     }
 
-    /// Over the real network: `cargo test -- --ignored doodles_reach`.
+    /// Over the real network: `cargo test -- --ignored nerdochat_reaches`.
     #[test]
     #[ignore]
-    fn doodles_reach_a_friend_and_wait_for_one_who_was_off() {
+    fn nerdochat_reaches_a_friend_and_wait_for_one_who_was_off() {
         let [ann, bob] = ["Ann", "Bob"].map(|name| {
             let w = Arc::new(Wheel::from(Saved::default()));
             w.set_name(name);
             w
         });
         bob.join(&ann.invite()).unwrap();
-        let png = || crate::doodles::draw(&[vec![(9, 30), (90, 60)]], None).unwrap();
-        assert!(ann.send_doodle(3, png(), "before".into()));
+        let png = || crate::nerdochat::draw(&[vec![(9, 30), (90, 60)]], None).unwrap();
+        assert!(ann.send_nerdochat(3, png(), "before".into()));
         crate::wheel_net::spawn(ann.clone());
         crate::wheel_net::spawn(bob.clone());
         let wait = |what: &str, done: &dyn Fn() -> bool| {
@@ -889,13 +889,13 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(100));
             }
         };
-        wait("the one sent while Bob was off", &|| bob.doodles.all().iter().any(|d| d.text == "before" && d.name == "Ann"));
-        assert!(bob.send_doodle(4, png(), String::new()));
-        wait("Bob's answer", &|| ann.doodles.all().len() == 2);
-        bob.doodles_after(0);
-        bob.doodles.enter(true);
+        wait("the one sent while Bob was off", &|| bob.nerdochat.all().iter().any(|d| d.text == "before" && d.name == "Ann"));
+        assert!(bob.send_nerdochat(4, png(), String::new()));
+        wait("Bob's answer", &|| ann.nerdochat.all().len() == 2);
+        bob.nerdochat_after(0);
+        bob.nerdochat.enter(true);
         bob.changed.send_modify(|n| *n += 1);
-        wait("Bob coming in", &|| ann.doodles_after(0).people.iter().any(|p| p.name == "Bob" && p.here));
+        wait("Bob coming in", &|| ann.nerdochat_after(0).people.iter().any(|p| p.name == "Bob" && p.here));
     }
 
     #[test]

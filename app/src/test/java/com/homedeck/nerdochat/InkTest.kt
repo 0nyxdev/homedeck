@@ -1,4 +1,4 @@
-package com.homedeck.doodle
+package com.homedeck.nerdochat
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

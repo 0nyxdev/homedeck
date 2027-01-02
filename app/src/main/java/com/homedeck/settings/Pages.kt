@@ -4,7 +4,7 @@ package com.homedeck.settings
 internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) {
     /** Turned on in the companion, not in Settings. */
     SCREEN("panel-screen", { false }),
-    DOODLES("panel-doodles", { it.doodlePage }),
+    NERDOCHAT("panel-nerdochat", { it.nerdoChatPage }),
     WHEEL("panel-wheel", { it.wheelPage }),
     GAMES("panel-games", { it.gamesPage }),
     PC("panel-pc", { it.pcPage }),
@@ -15,10 +15,13 @@ internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) 
     QUICK("panel-quick", { it.quickPage }),
 }
 
+/** A page's name as it is now, for a page order from before one was renamed. */
+internal fun pageNamed(name: String) = if (name == "DOODLES") Page.NERDOCHAT.name else name
+
 internal val Page.label get() = when (this) {
     Page.SCREEN -> "PC screen"
     Page.MUSIC -> "Now playing"
-    Page.DOODLES -> "Doodles"
+    Page.NERDOCHAT -> "NerdoChat"
     else -> BACKGROUND_PAGES.getValue(name)
 }
 
