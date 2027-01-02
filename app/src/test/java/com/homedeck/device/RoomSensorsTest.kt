@@ -5,6 +5,7 @@ import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inAlarmHours
 import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.screenOffHours
 import com.homedeck.settings.withAlarmHoursMode
 import kotlinx.coroutines.flow.toList
 import org.junit.Assert.assertEquals
@@ -102,6 +103,18 @@ class QuietHoursTest {
         assertFalse(noSat.inQuietHours(at(6, 3)))
         assertTrue(noSat.inQuietHours(at(5, 3)))
         assertFalse(s.copy(quietDays = 0).inQuietHours(at(0, 23)))
+    }
+
+    @Test
+    fun theScreenIsOffOnlyInItsOwnHours() {
+        assertFalse("off by default", s.screenOffHours(at(1, 3)))
+        val off = s.copy(offHours = true, offStartHour = 0, offEndHour = 7)
+        assertFalse("still only dimmed", off.screenOffHours(at(0, 23)))
+        assertTrue(off.screenOffHours(at(1, 0)))
+        assertFalse(off.screenOffHours(at(1, 7)))
+        assertTrue("past midnight", off.copy(offStartHour = 23).screenOffHours(at(1, 3)))
+        assertFalse("equal start and end means none", off.copy(offEndHour = 0).screenOffHours(at(1, 0)))
+        assertTrue("quiet hours can be off hours too", s.copy(blankDuringQuietHours = true).screenOffHours(at(0, 23)))
     }
 
     @Test

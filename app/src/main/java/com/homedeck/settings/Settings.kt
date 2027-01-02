@@ -148,6 +148,10 @@ data class Settings(
     val inactivityDimMinutes: Int = 0,
     val screenTimeoutMinutes: Int = 0,
     val blankDuringQuietHours: Boolean = false,
+    /** The screen is fully off from [offStartHour] until [offEndHour], apart from quiet hours. */
+    val offHours: Boolean = false,
+    val offStartHour: Int = 0,
+    val offEndHour: Int = 7,
     /** Nights quiet hours start on, one bit per day: bit 0 Monday to bit 6 Sunday. */
     val quietDays: Int = ALL_DAYS,
     val quietWeekendSeparate: Boolean = false,
@@ -157,7 +161,7 @@ data class Settings(
     val alarmQuietHours: Boolean = false,
     /** Scale the day and night brightness with the room's light. */
     val ambientDim: Boolean = true,
-    /** A lit room (not dark by [darkLux]) keeps the day look and brightness through the night hours. */
+    /** A lit room (not dark by [darkLux]) keeps the screen on, with the day look and brightness, through the night and off hours. */
     val litRoomOverridesNight: Boolean = true,
     /** The night look and brightness while the camera cover is closed, whatever the hour or the light. */
     val cameraCoverDims: Boolean = true,
@@ -268,7 +272,8 @@ fun Settings.validationError(): String? = when {
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"
     hysteresisMgDl !in SettingsLimits.HYSTERESIS_MGDL -> "Hysteresis must be 0-30 mg/dL"
     nightDimStartHour !in SettingsLimits.HOURS || nightDimEndHour !in SettingsLimits.HOURS ||
-        quietWeekendStartHour !in SettingsLimits.HOURS || quietWeekendEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
+        quietWeekendStartHour !in SettingsLimits.HOURS || quietWeekendEndHour !in SettingsLimits.HOURS ||
+        offStartHour !in SettingsLimits.HOURS || offEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
     quietDays !in SettingsLimits.DAYS -> "Unknown quiet days"
     darkScreenOffMinutes !in SettingsLimits.DARK_OFF_MINUTES -> "Dark screen-off must be 1-60 minutes"
     alarmFromHour !in SettingsLimits.HOURS || alarmToHour !in SettingsLimits.HOURS ||

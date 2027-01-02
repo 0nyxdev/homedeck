@@ -100,6 +100,7 @@ import com.homedeck.settings.OnboardingScreen
 import com.homedeck.settings.Page
 import com.homedeck.settings.Settings
 import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.screenOffHours
 import com.homedeck.settings.page
 import com.homedeck.settings.pagesShown
 import com.homedeck.settings.restingPage
@@ -226,7 +227,18 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     // Only read in snapshot flows: reading it in composition would recompose every page on each touch.
     val touches = remember { mutableIntStateOf(0) }
     var dimmed by remember { mutableStateOf(false) }
-    val scheduledStandby = settings.onboardingComplete && settings.blankDuringQuietHours && quiet
+    // Room light: scales brightness, and a dark room can turn the screen off after two minutes untouched.
+    // Read only inside derived state and snapshot flows, so a lux change redraws nothing unless brightness or darkness changes.
+    val lux = app.roomLux.collectAsState()
+    var roomDark by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.darkLux) {
+        snapshotFlow { lux.value }.collect { l -> if (l != null) roomDark = nextDark(roomDark, l, settings.darkLux) }
+    }
+    // A lamp on in the night hours: the screen stays on with its day look until the room goes dark again.
+    val litRoom by remember(settings.litRoomOverridesNight) {
+        derivedStateOf { settings.litRoomOverridesNight && lux.value != null && !roomDark }
+    }
+    val scheduledStandby = settings.onboardingComplete && settings.screenOffHours(hour) && !litRoom
     val standbyMinutes = when {
         !settings.onboardingComplete -> 0
         scheduledStandby -> max(settings.screenTimeoutMinutes, 1)
@@ -255,13 +267,6 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         }
     }
 
-    // Room light: scales brightness, and a dark room can turn the screen off after two minutes untouched.
-    // Read only inside derived state and snapshot flows, so a lux change redraws nothing unless brightness or darkness changes.
-    val lux = app.roomLux.collectAsState()
-    var roomDark by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.darkLux) {
-        snapshotFlow { lux.value }.collect { l -> if (l != null) roomDark = nextDark(roomDark, l, settings.darkLux) }
-    }
     val dark = settings.onboardingComplete && settings.darkScreenOff && roomDark
     var darkBlanked by remember { mutableStateOf(false) }
     LaunchedEffect(dark, settings.darkScreenOffMinutes) {
@@ -288,10 +293,6 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         derivedStateOf { lux.value?.takeIf { settings.ambientDim }?.let { roomScale(it, settings.fullLux) } ?: 1f }
     }
 
-    // A lamp on in the night hours: day look and brightness until the room goes dark again.
-    val litRoom by remember(settings.litRoomOverridesNight) {
-        derivedStateOf { settings.litRoomOverridesNight && lux.value != null && !roomDark }
-    }
     val covered by app.coverDims.collectAsState()
     val night = covered || resolveNight(settings.themeMode, quiet && !litRoom)
     val palette: Palette = rememberAnimatedPalette(
@@ -549,7 +550,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     }
 
     val latest by rememberUpdatedState(settings)
-    fun atNight() = latest.inQuietHours(LocalDateTime.now())
+    fun atNight() = LocalDateTime.now().let { latest.inQuietHours(it) || latest.screenOffHours(it) }
     val doodleSound = rememberDoodleSounds {
         !latest.doodleSounds || covered || app.muteButton.value || AlarmController.status.value.sounding != null || atNight()
     }

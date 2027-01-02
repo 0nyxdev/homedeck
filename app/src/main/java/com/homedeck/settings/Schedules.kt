@@ -68,6 +68,11 @@ fun Settings.inQuietHours(at: LocalDateTime): Boolean {
         (yesterday != null && yesterday.wraps && at.hour < yesterday.to)
 }
 
+/** Whether [at] is in hours the screen is fully off, before the room's light has its say. Equal start and end means none. */
+fun Settings.screenOffHours(at: LocalDateTime): Boolean =
+    (blankDuringQuietHours && inQuietHours(at)) ||
+        (offHours && offStartHour != offEndHour && inHours(at.dayOfWeek, at.hour) { HourWindow(offStartHour, offEndHour) })
+
 /** The hour the quiet hours in force at [at] end. Only meaningful inside quiet hours. */
 private fun Settings.quietEndHour(at: LocalDateTime): Int {
     val yesterday = quietWindow(at.dayOfWeek.minus(1))

@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- Off hours: the screen can turn fully off at hours you choose, apart from quiet hours. Turn it on under Quiet hours. A lit room keeps the screen on, now also when it is set to turn off in quiet hours.
 - A Doodles page: draw and write to the friends on your game wheel, like on an old handheld. Turn it on under Pages, and it opens by itself when one of them sends something.
 - A Now playing page for the music on your PC: the cover in full, its colours, bars that move with the sound, and lyrics if you want them. Turn it on under Pages, and it opens by itself when music starts.
 - Sensors on the Home page, such as how much power the PC uses, have a graph of the last hour behind them.

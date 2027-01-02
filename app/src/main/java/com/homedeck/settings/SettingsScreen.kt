@@ -378,12 +378,20 @@ internal fun SettingsScreen(
                                 }
                                 ToggleRow("Turn screen off", d.blankDuringQuietHours) { d = d.copy(blankDuringQuietHours = it) }
                             }
+                            Group("Off hours", footer = "The screen is completely off. A tap wakes it for a minute, and a lit room keeps it on.") {
+                                val hourText = { h: Int -> "%02d:00".format(h) }
+                                ToggleRow("Screen off at set hours", d.offHours) { d = d.copy(offHours = it) }
+                                if (d.offHours) {
+                                    ChoiceRow("From", d.offStartHour, (0..23).toList(), hourText) { d = d.copy(offStartHour = it) }
+                                    ChoiceRow("Until", d.offEndHour, (0..23).toList(), hourText) { d = d.copy(offEndHour = it) }
+                                }
+                            }
                             Group(
                                 "Room light",
                                 footer = "Uses the light sensor above the screen. In the dark, a tap wakes the screen until the timer runs out again.",
                             ) {
                                 ToggleRow("Dim with room light", d.ambientDim) { d = d.copy(ambientDim = it) }
-                                ToggleRow("Lit room overrides night dimming", d.litRoomOverridesNight) { d = d.copy(litRoomOverridesNight = it) }
+                                ToggleRow("Lit room overrides night and off hours", d.litRoomOverridesNight) { d = d.copy(litRoomOverridesNight = it) }
                                 ToggleRow("Screen off in the dark", d.darkScreenOff) { d = d.copy(darkScreenOff = it) }
                                 if (d.darkScreenOff) IntRow("Off after", d.darkScreenOffMinutes, "min") { d = d.copy(darkScreenOffMinutes = it) }
                                 if (d.ambientDim || d.darkScreenOff || d.litRoomOverridesNight) {

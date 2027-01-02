@@ -76,7 +76,7 @@ class StoredSettingsTest {
             day_brightness default_panel doodle_colour doodle_opens doodle_page doodle_sounds full_lux games_page glucose_enabled glucose_page ha_base_url ha_weather_entity
             high_mgdl history_retention_days home_entities home_groups home_page hysteresis_mgdl inactivity_dim_minutes kuma_url
             lit_room_overrides_night llu_patient_id low_mgdl music_bars music_lyrics music_opens music_page mute_hours mute_screen_control muted_brightness night_brightness
-            night_end night_start night_style onboarding_complete page_order pc_page poll_interval_seconds quick_page quiet_days
+            night_end night_start night_style off_end off_hours off_start onboarding_complete page_order pc_page poll_interval_seconds quick_page quiet_days
             quiet_weekend quiet_weekend_end quiet_weekend_start remote_support screen_timeout_minutes show_page_indicators
             stale_minutes theme_mode units urgent_low_mgdl volume_keys_pc wheel_page
         """.trimIndent().replace('\n', ' ')
