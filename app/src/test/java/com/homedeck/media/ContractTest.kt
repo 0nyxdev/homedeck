@@ -57,6 +57,12 @@ class ContractTest {
     )
 
     @Test
+    fun readsTheGameNight() = assertEquals(
+        NightView("p1", listOf(NightGuest("p1", "Ann", true)), Night("3-p1", 1_799_438_400_000, "p1", "on")),
+        answer("night") { it.night() }.first,
+    )
+
+    @Test
     fun readsNerdoChat() = assertEquals(
         NerdoChatView(7, "p1", true, listOf(WheelSeat("p1", "Ann", here = true, online = true)), listOf(ChatMessage("d1", "p1", "Ann", 11, 1_000, "iVBO", "Hi"))),
         answer("nerdochat") { it.nerdoChat(3, room = true) }.first,

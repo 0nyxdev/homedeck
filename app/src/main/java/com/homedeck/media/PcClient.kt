@@ -100,6 +100,17 @@ internal class PcClient(private val pairing: PcPairing, door: PcDoor = PcDoor.sh
     /** This Show has left the wheel page. */
     suspend fun wheelLeave() = run("v1/wheel", "leave", "")
 
+    suspend fun night(): NightView = getJson(authorized(pairing.url.resolve("v1/night")!!).get().build())
+
+    /** Does yes, no or cancel, and returns the plan as it is after. */
+    suspend fun night(action: String): NightView = getJson(authorized(pairing.url.resolve("v1/night/$action")!!).post(ByteArray(0).toRequestBody()).build())
+
+    suspend fun proposeNight(at: Long): NightView =
+        getJson(authorized(pairing.url.resolve("v1/night")!!).post("""{"at":$at}""".toRequestBody("application/json".toMediaType())).build())
+
+    /** Opens the calendar's own page for it on the PC, filled in. */
+    suspend fun nightCalendar(calendar: String) = run("v1/night/calendar", calendar, "The PC could not open it.")
+
     /** Messages that came after [rev]. [room]: the page is open here, which the others are told. */
     suspend fun nerdoChat(rev: Long, room: Boolean): NerdoChatView =
         getJson(authorized(pairing.url.resolve("v1/nerdochat/${if (room) "room/" else ""}$rev")!!).get().build(), limit = 1_000_000)

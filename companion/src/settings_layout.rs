@@ -43,7 +43,7 @@ pub const PAGES: &[Page] = &[
         group("Style", "", &["clockFont", "clockBold", "clockColorRgb"]),
         group("Background", "A pattern or your own picture, behind the pages you choose.",
             &["clockBackdrop", "backgroundCLOCK", "backgroundPC", "backgroundHOME", "backgroundGLUCOSE", "backgroundGAMES", "backgroundWHEEL", "backgroundQUICK"]),
-        group("Shown with the clock", "", &["clockShowGlucose", "clockMediaControls", "clockWeather", "haWeatherEntity"]),
+        group("Shown with the clock", "", &["clockShowGlucose", "clockMediaControls", "clockWeather", "haWeatherEntity", "calendars"]),
     ] },
     Page { name: "Glucose", glyph: "\u{E95E}", about: "Readings, units, and the levels that count as low or high", groups: &[
         group("Readings", "The LibreLinkUp login is entered on the Echo Show itself.", &["glucoseEnabled", "lluPatientId"]),
@@ -177,6 +177,7 @@ fn also_called(key: &str) -> &'static str {
         "musicBars" => "visualiser visualizer spectrum",
         "homeGroups" => "ha smart home rooms area",
         "homePage" | "homeEntities" => "ha smart home lights heating",
+        "calendars" => "google outlook ics events agenda appointments",
         "kumaUrl" => "monitor services down",
         _ => "",
     }

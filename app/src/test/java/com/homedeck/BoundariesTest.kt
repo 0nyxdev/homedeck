@@ -8,6 +8,7 @@ import java.io.File
 class BoundariesTest {
     private val uses = mapOf(
         "admin" to "",
+        "agenda" to "",
         "alarm" to "glucose settings ui",
         "device" to "",
         "diagnostics" to "alarm glucose",
@@ -17,10 +18,10 @@ class BoundariesTest {
         "media" to "alarm diagnostics home link settings ui",
         "nerdochat" to "media settings wheel",
         "remote" to "diagnostics link",
-        "settings" to "admin alarm diagnostics glucose home link update",
+        "settings" to "admin agenda alarm diagnostics glucose home link update",
         "ui" to "glucose link settings",
         "update" to "alarm",
-        "wheel" to "media ui",
+        "wheel" to "agenda media ui",
         "widget" to "",
     ).mapValues { it.value.split(' ').filter(String::isNotEmpty).toSet() }
 

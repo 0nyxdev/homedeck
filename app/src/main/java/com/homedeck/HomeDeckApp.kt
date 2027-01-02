@@ -11,6 +11,9 @@ import android.net.ConnectivityManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import com.homedeck.agenda.CalendarEvent
+import com.homedeck.agenda.calendarLinks
+import com.homedeck.agenda.fetchCalendar
 import com.homedeck.ui.clock.ClockWallpaper
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmFeed
@@ -33,6 +36,7 @@ import com.homedeck.settings.Settings
 import com.homedeck.settings.inQuietHours
 import com.homedeck.settings.screenOffHours
 import com.homedeck.settings.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +113,7 @@ open class HomeDeckApp : Application() {
         }
         watchMutedMedia()
         watchWeather()
+        watchCalendars()
         bridgeGlucoseToAlarms()
         // Remote support follows its setting; a no-op unless HomeDeck is device owner.
         settingsRepo.settings.map { it.remoteSupport }.distinctUntilChanged()
@@ -247,6 +252,36 @@ open class HomeDeckApp : Application() {
                     weather.value = now?.getOrNull()
                     val refused = (now?.exceptionOrNull() as? HomeAssistantException)?.refused == true
                     delay(if (now?.isSuccess == true || refused) 15 * 60_000L else 60_000L)
+                }
+            }
+        }
+    }
+
+    /** What is in the calendars for the next two weeks; null without one. */
+    internal val agenda = MutableStateFlow<List<CalendarEvent>?>(null)
+    /** None of the links gave a calendar yet, and not for want of a network. */
+    val calendarWrong = MutableStateFlow(false)
+
+    private fun watchCalendars() {
+        scope.launch {
+            settingsRepo.settings.map { calendarLinks(it.calendars) }.distinctUntilChanged().collectLatest { links ->
+                agenda.value = null
+                calendarWrong.value = false
+                if (links.isEmpty()) return@collectLatest
+                // What each last said stays while it can't be reached.
+                val known = mutableMapOf<String, List<CalendarEvent>>()
+                while (true) {
+                    var wrong = false
+                    for (link in links) try {
+                        known[link] = fetchCalendar(link)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (link !in known && (e is IllegalArgumentException || e.message?.startsWith("HTTP 4") == true)) wrong = true
+                    }
+                    calendarWrong.value = wrong
+                    if (known.isNotEmpty()) agenda.value = known.values.flatten().distinct().sortedBy { it.start }
+                    delay(if (known.size == links.size) 10 * 60_000L else 2 * 60_000L)
                 }
             }
         }

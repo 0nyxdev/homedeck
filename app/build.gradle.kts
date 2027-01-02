@@ -118,6 +118,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    // When repeating calendar events happen.
+    implementation(libs.lib.recur)
 
     testImplementation(libs.okhttp.tls)
     testImplementation(libs.junit)

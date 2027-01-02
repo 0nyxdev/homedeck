@@ -81,6 +81,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.homedeck.media.PcClient
+import com.homedeck.media.PcPairing
+import com.homedeck.ui.clock.formatClockTime
+import com.homedeck.wheel.NIGHT_TITLE
+import com.homedeck.wheel.NightPage
+import com.homedeck.wheel.NightState
+import com.homedeck.wheel.agendaLine
+import com.homedeck.wheel.news
+import com.homedeck.wheel.nightLine
+import com.homedeck.wheel.nightWhen
+import java.io.File
+import java.time.ZoneId
 import com.homedeck.update.UpdateState
 import com.homedeck.alarm.AlarmController
 import com.homedeck.alarm.AlarmType
@@ -467,9 +479,9 @@ internal fun UpdateButton(update: UpdateState, modifier: Modifier, onClick: () -
     }
 }
 
-/** A small bell in the corner while a NerdoChat message waits. It swings as one arrives ([arrived] goes up), then hangs still. Never over the PC's screen. */
+/** A small bell in the corner while something waits to be seen. It swings for each new thing ([news] changes), then hangs still. Never over the PC's screen. */
 @Composable
-private fun NerdoChatBell(arrived: Int, pagerState: PagerState, pages: List<Page>, modifier: Modifier, onClick: () -> Unit) {
+private fun Bell(news: String, label: String, pagerState: PagerState, pages: List<Page>, modifier: Modifier, onClick: () -> Unit) {
     val shown by remember(pages) { derivedStateOf {
         // Both pages in a swipe: not over the edge of the PC's screen either.
         val at = pagerState.currentPage
@@ -478,10 +490,10 @@ private fun NerdoChatBell(arrived: Int, pagerState: PagerState, pages: List<Page
     } }
     if (!shown) return
     val swing = remember { Animatable(0f) }
-    LaunchedEffect(arrived) {
+    LaunchedEffect(news) {
         for (to in listOf(22f, -22f, 18f, -18f, 12f, -12f, 6f, 0f)) swing.animateTo(to, tween(130))
     }
-    Box(modifier.size(48.dp, 36.dp).clickable(role = Role.Button, onClickLabel = "Open NerdoChat", onClick = onClick).semantics { contentDescription = "New NerdoChat message" }) {
+    Box(modifier.size(48.dp, 36.dp).clickable(role = Role.Button, onClickLabel = "Open it", onClick = onClick).semantics { contentDescription = label }) {
         Icon(
             Icons.Filled.Notifications, null, tint = LocalPalette.current.text,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 6.dp).size(20.dp).graphicsLayer {
@@ -528,6 +540,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var pongus by remember { mutableStateOf(false) }
     var overview by remember { mutableStateOf(false) }
+    /** The game night screen, over the page it was opened from. */
+    var nightOpen by rememberSaveable { mutableStateOf(false) }
     val graphics = LocalGraphicsContext.current
     // Not the PC's screen: that is video, and only there while its page is.
     val shots = remember { (Page.entries - Page.SCREEN).associateWith { graphics.createGraphicsLayer() } }
@@ -580,7 +594,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
             delay(1_000)
             val playback = pcMedia.playback?.takeIf { pcShown() } ?: continue
             when (watch.see(playback.available && playback.playing, SystemClock.elapsedRealtime())) {
-                MusicWatch.Change.Started -> if (currentPage() == Page.CLOCK && !covered && !pongus && !pagerState.isScrollInProgress) {
+                MusicWatch.Change.Started -> if (currentPage() == Page.CLOCK && !covered && !pongus && !nightOpen && !pagerState.isScrollInProgress) {
                     opened = true
                     goTo(Page.MUSIC)
                 }
@@ -601,13 +615,13 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     /** The count of touches when the last message arrived, until someone has seen it; -1 when nothing is waiting. */
     var unseen by rememberSaveable { mutableIntStateOf(-1) }
     var arrived by remember { mutableIntStateOf(0) }
-    val nerdoChat = rememberNerdoChat(pcPairing, settings.nerdoChatPage, room = { !covered && !settingsShown && currentPage() == Page.NERDOCHAT }) { events ->
+    val nerdoChat = rememberNerdoChat(pcPairing, settings.nerdoChatPage, room = { !covered && !settingsShown && !nightOpen && currentPage() == Page.NERDOCHAT }) { events ->
         if (NerdoChatEvent.MESSAGE in events) {
             unseen = touches.intValue
             arrived++
         }
         // As with music: nobody is moved off something they are using, nor is the clock changed at night.
-        if (NerdoChatEvent.MESSAGE in events && latest.nerdoChatOpens && currentPage() == Page.CLOCK && !settingsShown && !covered && !pongus && !pagerState.isScrollInProgress && !atNight()) goTo(Page.NERDOCHAT)
+        if (NerdoChatEvent.MESSAGE in events && latest.nerdoChatOpens && currentPage() == Page.CLOCK && !settingsShown && !covered && !pongus && !nightOpen && !pagerState.isScrollInProgress && !atNight()) goTo(Page.NERDOCHAT)
         nerdoChatSound(when {
             NerdoChatEvent.MESSAGE in events -> Sound.ARRIVED
             NerdoChatEvent.ENTER in events -> Sound.ENTER
@@ -618,6 +632,33 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     // Seen once the page is touched: it also opens by itself, and returns to the clock, with nobody there.
     LaunchedEffect(Unit) {
         snapshotFlow { unseen >= 0 && touches.intValue != unseen && currentPage() == Page.NERDOCHAT && !covered }.collect { if (it) unseen = -1 }
+    }
+
+    val agendaNow = rememberNowMillis()
+    val zone = ZoneId.systemDefault()
+    val clockTime = { t: java.time.LocalTime -> formatClockTime(t, settings.clock24h, false, settings.clockLeadingZero) + if (settings.clock24h) "" else if (t.hour < 12) " am" else " pm" }
+    val events by app.agenda.collectAsState()
+    val night = remember(pcPairing) { NightState(pcPairing?.let(PcPairing::parse)?.let(::PcClient), File(app.filesDir, "night.json")) }
+    val nightOn = settings.wheelPage && pcPairing != null
+    LaunchedEffect(night, nightOn) {
+        if (nightOn) snapshotFlow { nightOpen }.collectLatest { open ->
+            while (true) {
+                night.refresh()
+                delay(if (open) 1_500 else 10_000)
+            }
+        }
+    }
+    val nightNews = if (nightOn) night.view?.news(agendaNow.value, zone, night.seen) else null
+    LaunchedEffect(nightNews, nightOpen) {
+        if (nightNews == null) return@LaunchedEffect
+        if (nightOpen && !covered) night.look(nightNews) else nerdoChatSound(Sound.ARRIVED)
+    }
+    // Left open with nobody there, it makes way for the clock as any page does.
+    LaunchedEffect(nightOpen) {
+        if (nightOpen) snapshotFlow { touches.intValue }.collectLatest {
+            delay(settings.autoReturnMinutes.coerceAtLeast(2) * MINUTE_MS)
+            nightOpen = false
+        }
     }
 
     LaunchedEffect(pagerState) {
@@ -633,6 +674,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
             settingsOpen = false
             pongus = false
             overview = false
+            nightOpen = false
             val at = pages.indexOf(page).takeIf { it >= 0 } ?: return@collectLatest
             if (offset != null) {
                 // Under a finger on the phone. Not animated: the next position is there before an animation has drawn a frame.
@@ -645,7 +687,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
     // For the phone's picture of this screen. Nothing typed in Settings, nor a pairing code there, is ever in it.
     LaunchedEffect(pagerState) {
-        snapshotFlow { currentPage().takeUnless { pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f || settingsShown || covered || pongus || overview } }.collect { app.pageStill.value = it }
+        snapshotFlow { currentPage().takeUnless { pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f || settingsShown || covered || pongus || overview || nightOpen } }.collect { app.pageStill.value = it }
     }
     val window = LocalActivity.current?.window
     DisposableEffect(window) {
@@ -685,6 +727,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     BackHandler {
         when {
             pongus -> pongus = false
+            nightOpen -> nightOpen = false
             overview -> overview = false
             settingsOpen -> settingsOpen = false
             currentPage() != restingPage() -> goTo(restingPage())
@@ -700,7 +743,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         translationY = (shift.second / 3).dp.roundToPx().toFloat()
     }
     val picture = rememberBackgroundPicture(settings, app.wallpaper.file.collectAsState().value)
-    Box(modifier = Modifier.fillMaxSize().onPinchIn { if (!settingsOpen && !pongus && !covered) overview = true }) {
+    Box(modifier = Modifier.fillMaxSize().onPinchIn { if (!settingsOpen && !pongus && !nightOpen && !covered) overview = true }) {
         // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
         // a visible stutter, and there are only a few pages.
         // Keyed, so turning the games or glucose page on or off leaves the page on screen where it is.
@@ -718,9 +761,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                 when (page) {
                     Page.WHEEL -> WheelPage(
                         pcPairing,
-                        onPage = { !covered && !settingsShown && currentPage() == Page.WHEEL },
+                        onPage = { !covered && !settingsShown && !nightOpen && currentPage() == Page.WHEEL },
                         silent = { app.muteButton.value },
                         onTurning = { wheelTurning = it },
+                        night = night.view?.night?.let { "$NIGHT_TITLE ${nightWhen(it.at, agendaNow.value, zone, clockTime)}" } ?: NIGHT_TITLE,
+                        onNight = { nightOpen = true },
                     )
                     Page.NERDOCHAT -> NerdoChatPage(nerdoChat, settings.nerdoChatColour, nerdoChatSound)
                     Page.MUSIC -> NowPlayingPage(pcMedia, settings, onPage = { !covered && !settingsShown && currentPage() == Page.MUSIC })
@@ -738,6 +783,12 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onTap = { secretTap(null) },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         weather = app.weather.collectAsState().value,
+                        agenda = listOfNotNull(
+                            if (nightOn) nightLine(night.view, agendaNow.value, zone, clockTime) else null,
+                            events?.let { agendaLine(it, night.view?.night, agendaNow.value, zone, clockTime) },
+                            if (app.calendarWrong.collectAsState().value) "Check the calendar link in Settings" else null,
+                        ).joinToString("  ·  ").ifEmpty { null },
+                        onAgendaTap = { nightOpen = true }.takeIf { nightOn && night.view?.night != null },
                         mediaControls = pcMedia?.takeIf { settings.clockMediaControls }?.let { state ->
                             { ClockPcMedia(state, onOpen = { goTo(Page.PC) }) }
                         },
@@ -773,7 +824,13 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
             PhoneIndicator(app, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 3.dp))
         }
 
-        if (unseen >= 0 && Page.NERDOCHAT in pages) NerdoChatBell(arrived, pagerState, pages, Modifier.align(Alignment.BottomEnd).then(shifted)) { goTo(Page.NERDOCHAT) }
+        // One bell for both. It opens what it rings for, the game night first, and then rings for the other.
+        val chat = unseen >= 0 && Page.NERDOCHAT in pages
+        if (nightNews != null || chat) Bell(nightNews ?: "$arrived", if (nightNews != null) "$NIGHT_TITLE news" else "New NerdoChat message", pagerState, pages, Modifier.align(Alignment.BottomEnd).then(shifted)) {
+            if (nightNews != null) nightOpen = true else goTo(Page.NERDOCHAT)
+        }
+
+        if (nightOpen) NightPage(night, events, agendaNow.value, clockTime, onClose = { nightOpen = false })
 
         if (overview) PageOverview(pages, currentPage(), shots, onClose = { overview = false }, onPick = {
             overview = false

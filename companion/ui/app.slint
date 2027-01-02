@@ -1,6 +1,6 @@
 import { Switch, LineEdit, ComboBox, ScrollView, AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ButtonRow, WheelGame, WheelPerson, TileRect, HaDeviceRow, GroupRow, AppMatch, PageRow } from "types.slint";
+import { ButtonRow, WheelGame, WheelPerson, NightRow, TileRect, HaDeviceRow, GroupRow, AppMatch, PageRow } from "types.slint";
 import { Card, GroupTitle, NavHeading, PillButton, NavItem, IconButton, SettingRow, Step, FieldControl, LinkRow } from "widgets.slint";
 export { TrayMenu } from "tray_menu.slint";
 export { ButtonRow, WheelGame, WheelPerson, TileRect, FieldRow, HaDeviceRow, GroupRow, AppMatch, PageRow } from "types.slint";
@@ -176,6 +176,13 @@ export component AppWindow inherits Window {
     callback wheel-remove(string);
     callback wheel-update(string, string, string) -> bool;
     callback wheel-import();
+    in property <NightRow> night;
+    in property <[string]> night-days;
+    in property <[string]> night-times;
+    callback night-propose(int, int);
+    callback night-answer(bool);
+    callback night-cancel();
+    callback night-calendar(string);
 
     // Echo Show settings
     in property <[GroupRow]> show-groups;
@@ -1216,6 +1223,39 @@ export component AppWindow inherits Window {
                                 title: "Leave the group";
                                 description: "You keep a copy of the list as it is now.";
                                 PillButton { destructive: true; label: "Leave"; clicked => { root.wheel-leave(); } }
+                            }
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    GroupTitle { title: "Game night"; hint: "It's on once everyone says yes. Your Echo Shows tell everyone, and remind you on the day."; }
+                    Card {
+                        VerticalLayout {
+                            if root.night.when != "": SettingRow {
+                                property <bool> sure;
+                                title: root.night.when;
+                                description: root.night.said;
+                                if !root.night.in: PillButton { primary: true; label: "I'm in"; clicked => { root.night-answer(true); } }
+                                if !root.night.out: PillButton { label: root.night.in ? "I can't now" : "Can't"; clicked => { root.night-answer(false); } }
+                                PillButton {
+                                    destructive: true;
+                                    label: sure ? "Yes, for everyone" : "Call it off";
+                                    clicked => { if sure { root.night-cancel(); } sure = !sure; }
+                                }
+                            }
+                            if root.night.on: SettingRow {
+                                divider: true;
+                                title: "Add to your calendar";
+                                description: "Opens a filled-in event in your browser. Save it there.";
+                                PillButton { label: "Google"; clicked => { root.night-calendar("google"); } }
+                                PillButton { label: "Outlook"; clicked => { root.night-calendar("outlook"); } }
+                            }
+                            SettingRow {
+                                divider: root.night.when != "";
+                                title: root.night.when == "" ? "Propose a time" : "Another time";
+                                description: root.night.when == "" ? "" : "Replaces this one and asks everyone again.";
+                                night-day := ComboBox { width: 170px; accessible-label: "Day"; model: root.night-days; }
+                                night-time := ComboBox { width: 90px; accessible-label: "Time"; model: root.night-times; current-index: 40; }
+                                PillButton { y: 3px; primary: root.night.when == ""; label: "Ask everyone"; clicked => { root.night-propose(night-day.current-index, night-time.current-index); } }
                             }
                         }
                     }

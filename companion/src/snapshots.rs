@@ -1,7 +1,7 @@
 //! `--snapshot DIR`: renders each tab, the button editor and a few states to PNGs, then exits.
 //! For the README and visual checks; it runs without the server, beside the real companion.
 
-use crate::{server, show_settings, AppWindow, WheelGame, WheelPerson};
+use crate::{server, show_settings, AppWindow, NightRow, WheelGame, WheelPerson};
 use slint::ComponentHandle;
 use std::time::Duration;
 
@@ -133,6 +133,9 @@ pub fn run(ui: &AppWindow, shared: &server::Shared, dir: &std::path::Path) -> Re
             ui.set_wheel_name_edit("Jo".into());
             ui.set_wheel_editing("Gang Beasts".into());
             ui.set_tab(3);
+        })),
+        ("wheel-night", Box::new(|ui: &AppWindow| {
+            ui.set_night(NightRow { when: "Friday 8 January, 20:00".into(), said: "It's on! Everyone's in.".into(), on: true, r#in: true, out: false });
         })),
         ("settings", Box::new(|ui: &AppWindow| {
             ui.set_tab(2);

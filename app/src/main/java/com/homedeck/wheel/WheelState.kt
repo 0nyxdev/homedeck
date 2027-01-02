@@ -135,7 +135,7 @@ internal fun drawnName(ms: Long, chosen: Int, count: Int): Int {
 }
 
 private const val CONNECTING = "Connecting to your PC…"
-private val LENIENT = Json { ignoreUnknownKeys = true }
+internal val LENIENT = Json { ignoreUnknownKeys = true }
 
 /** Follows the companion's wheel, and does what is tapped here. */
 internal class WheelState(

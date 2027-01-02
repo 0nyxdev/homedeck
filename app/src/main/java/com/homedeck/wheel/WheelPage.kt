@@ -188,14 +188,14 @@ private const val TIP_X = HUB_X + RADIUS * (1 - RIM) + 6
 
 /** Pick a game with friends: someone at random spins, and everyone votes on where it lands. */
 @Composable
-internal fun WheelPage(code: String?, onPage: () -> Boolean, silent: () -> Boolean, onTurning: (Boolean) -> Unit) {
+internal fun WheelPage(code: String?, onPage: () -> Boolean, silent: () -> Boolean, onTurning: (Boolean) -> Unit, night: String = NIGHT_TITLE, onNight: () -> Unit = {}) {
     val saved = File(LocalContext.current.cacheDir, "wheel.json")
     val state = remember(code) { code?.let(PcPairing::parse)?.let { WheelState(PcClient(it), saved = saved) } }
-    WheelPage(state, onPage, silent, onTurning)
+    WheelPage(state, onPage, silent, onTurning, night, onNight)
 }
 
 @Composable
-internal fun WheelPage(state: WheelState?, onPage: () -> Boolean, silent: () -> Boolean = { true }, onTurning: (Boolean) -> Unit = {}) {
+internal fun WheelPage(state: WheelState?, onPage: () -> Boolean, silent: () -> Boolean = { true }, onTurning: (Boolean) -> Unit = {}, night: String = NIGHT_TITLE, onNight: () -> Unit = {}) {
     val lifecycle = (LocalContext.current as LifecycleOwner).lifecycle
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(state, lifecycle) {
@@ -229,7 +229,7 @@ internal fun WheelPage(state: WheelState?, onPage: () -> Boolean, silent: () -> 
                 )
             }
         } else {
-            Game(state, view, units, { shown }, silent, onTurning)
+            Game(state, view, units, { shown }, silent, onTurning, night, onNight)
         }
     }
 }
@@ -249,7 +249,7 @@ private fun Coming(units: Units, onPage: () -> Boolean) = with(units) {
 }
 
 @Composable
-private fun Game(state: WheelState, view: WheelView, units: Units, shown: () -> Boolean, silent: () -> Boolean, onTurning: (Boolean) -> Unit) = with(units) {
+private fun Game(state: WheelState, view: WheelView, units: Units, shown: () -> Boolean, silent: () -> Boolean, onTurning: (Boolean) -> Unit, night: String, onNight: () -> Unit) = with(units) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // The only thing that changes every frame. Read it while drawing, never while composing.
@@ -330,7 +330,7 @@ private fun Game(state: WheelState, view: WheelView, units: Units, shown: () -> 
             AnimatedContent(side, Modifier.fillMaxSize(), { passing() }, label = "side") { on ->
                 Column(Modifier.fillMaxSize(), Arrangement.Center) {
                     when (on) {
-                        Side.LOBBY -> Lobby(state, view, units, rest)
+                        Side.LOBBY -> Lobby(state, view, units, rest, night, onNight)
                         Side.DRAW -> Drawing(state, view, clock, scene != Scene.DRAW, units) { scope.launch { state.act("spin") } }
                         Side.SPIN -> NowShowing(state, clock, { latest }, { art }, units)
                         Side.NONE -> {}
@@ -593,14 +593,14 @@ private fun DrawScope.name(art: WheelArt, index: Int, left: Offset, colour: Colo
 }
 
 @Composable
-private fun Lobby(state: WheelState, view: WheelView, units: Units, rest: FocusRequester) = with(units) {
+private fun Lobby(state: WheelState, view: WheelView, units: Units, rest: FocusRequester, night: String, onNight: () -> Unit) = with(units) {
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf(false) }
     AnimatedContent(naming || view.myName.isEmpty(), Modifier.fillMaxSize(), { rising() }, label = "naming") { asking ->
         if (asking) {
             NameField(view.myName, units) { name -> rest.requestFocus(); naming = false; scope.launch { state.rename(name) } }
         } else Column(Modifier.fillMaxSize(), Arrangement.Center) {
-            Column(Modifier.padding(start = 28.u), Arrangement.spacedBy(20.u)) {
+            Column(Modifier.padding(start = 28.u), Arrangement.spacedBy(14.u)) {
                 Text("What are we\nplaying?", color = Cream, fontSize = 52.t, lineHeight = 54.t, fontWeight = FontWeight.Bold, fontFamily = Display)
                 val here = view.people.filter { it.here }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.u)) {
@@ -619,7 +619,8 @@ private fun Lobby(state: WheelState, view: WheelView, units: Units, rest: FocusR
                     },
                     color = Quiet, fontSize = 18.t, lineHeight = 24.t,
                 )
-                if (view.slices.isNotEmpty()) BigButton("Start", Cream, units, Modifier.fillMaxWidth()) { if (view.round == null) scope.launch { state.act("start") } }
+                if (view.slices.isNotEmpty()) BigButton("Start", Cream, units, Modifier.fillMaxWidth(), height = 84) { if (view.round == null) scope.launch { state.act("start") } }
+                BigButton(night, Color(0xFF4A4260), units, Modifier.fillMaxWidth(), height = 64, ink = Cream, onClick = onNight)
             }
         }
     }
@@ -660,7 +661,7 @@ private fun seatColour(view: WheelView, id: String): Color =
 private fun WheelView.nameOf(id: String) = people.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: "Someone"
 
 @Composable
-private fun Player(seat: WheelSeat, view: WheelView, units: Units, modifier: Modifier = Modifier, lit: Boolean = true, vote: Boolean? = null) = with(units) {
+internal fun Player(seat: WheelSeat, view: WheelView, units: Units, modifier: Modifier = Modifier, lit: Boolean = true, vote: Boolean? = null) = with(units) {
     val pop = remember { Animatable(0f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(.45f, 220f)) }
     val glow by animateFloatAsState(if (lit) 1f else .35f, label = "lit")

@@ -81,6 +81,7 @@
 {"key": "haBaseUrl", "section": "Connections", "label": "Home Assistant URL (a new one needs signing in again)", "value": "https://ha.example:8123", "type": "text"},
 {"key": "clockWeather", "section": "Connections", "label": "Weather on clock (from Home Assistant)", "value": "true", "type": "bool"},
 {"key": "haWeatherEntity", "section": "Connections", "label": "Weather entity (auto, or one such as weather.home)", "value": "weather.home", "type": "text"},
+{"key": "calendars", "section": "Connections", "label": "Calendar links (the private iCal link from Google or Outlook, blank = off)", "value": "", "type": "text"},
 {"key": "clockMediaControls", "section": "Connections", "label": "PC media controls on clock", "value": "true", "type": "bool"},
 {"key": "remoteSupport", "section": "Connections", "label": "Remote support (Tailscale)", "value": "false", "type": "bool"},
 {"key": "volumeKeysPc", "section": "Connections", "label": "Volume buttons control the PC while its music shows", "value": "true", "type": "bool"},

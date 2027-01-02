@@ -200,6 +200,9 @@ private val specs: List<Spec> = listOf(
     bool("clockWeather", "Connections", "Weather on clock (from Home Assistant)", { it.haWeatherEntity.isNotBlank() }) { withClockWeather(it) },
     Spec("haWeatherEntity", "Connections", "Weather entity (auto, or one such as weather.home)", "text",
         get = { it.haWeatherEntity }, set = { s, v -> s.copy(haWeatherEntity = v.trim()) }),
+    // Not exported: the links are keys.
+    Spec("calendars", "Connections", "Calendar links (the private iCal link from Google or Outlook, blank = off)", "text",
+        get = { it.calendars }, set = { s, v -> s.copy(calendars = v.trim()) }),
     bool("clockMediaControls", "Connections", "PC media controls on clock", { it.clockMediaControls }) { copy(clockMediaControls = it) },
     bool("remoteSupport", "Connections", "Remote support (Tailscale)", { it.remoteSupport }) { copy(remoteSupport = it) },
     bool("volumeKeysPc", "Connections", "Volume buttons control the PC while its music shows", { it.volumeKeysPc }) { copy(volumeKeysPc = it) },

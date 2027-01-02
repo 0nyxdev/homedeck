@@ -139,6 +139,25 @@ internal data class WheelView(
     val myName get() = people.firstOrNull { it.id == me }?.name.orEmpty()
 }
 
+@Serializable
+internal data class NightGuest(val id: String, val name: String = "", val answer: Boolean? = null)
+
+@Serializable
+internal data class Night(
+    /** Another one for each proposal. */
+    val id: String,
+    /** Milliseconds since 1970. */
+    val at: Long,
+    /** Who proposed it. */
+    val by: String = "",
+    /** "asked" until everyone has answered, "on" once all said yes, "off" when someone can't. */
+    val state: String = "asked",
+)
+
+/** The game night the group plans. [people] are those asked, or the whole group while there is none. */
+@Serializable
+internal data class NightView(val me: String, val people: List<NightGuest> = emptyList(), val night: Night? = null)
+
 /** One message. What is written by hand or by key is in the picture; [text] is for this Show to write. */
 @Serializable
 internal data class ChatMessage(

@@ -1,6 +1,6 @@
 //! The Game wheel page: who is in the group, and the list of games everyone in it can change.
 
-use crate::{games, on_ui, server, wheel, AppWindow, WheelGame, WheelPerson};
+use crate::{action, games, night, on_ui, server, wheel, AppWindow, NightRow, WheelGame, WheelPerson};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 use std::time::Duration;
@@ -10,9 +10,14 @@ pub fn wheel_controls(ui: &AppWindow, shared: &server::Shared) {
     ui.set_wheel_games(ModelRc::from(games_shown.clone()));
     ui.set_wheel_people(ModelRc::from(people_shown.clone()));
 
+    let days_shown = Rc::new(VecModel::<SharedString>::default());
+    ui.set_night_days(ModelRc::from(days_shown.clone()));
+    let times: Vec<SharedString> = (0..48).map(|n| format!("{:02}:{:02}", n / 2, n % 2 * 30).into()).collect();
+    ui.set_night_times(ModelRc::new(VecModel::from(times)));
+
     let refresh = {
         let (weak, wheel) = (ui.as_weak(), shared.wheel.clone());
-        let (mut last_games, mut last_people) = (Vec::new(), Vec::new());
+        let (mut last_games, mut last_people, mut last_days, mut last_night) = (Vec::new(), Vec::new(), Vec::new(), NightRow::default());
         move || {
             let Some(ui) = weak.upgrade() else { return };
             let list: Vec<WheelGame> = wheel.list().into_iter().map(|g| WheelGame {
@@ -41,6 +46,23 @@ pub fn wheel_controls(ui: &AppWindow, shared: &server::Shared) {
             if people != last_people {
                 people_shown.set_vec(people.clone());
                 last_people = people;
+            }
+            let days = night::days();
+            if days != last_days {
+                days_shown.set_vec(days.iter().map(SharedString::from).collect::<Vec<_>>());
+                last_days = days;
+            }
+            let view = wheel.night();
+            let planned = NightRow {
+                when: view.night.as_ref().map(|n| night::spoken(n.at)).unwrap_or_default().into(),
+                said: view.said().into(),
+                on: view.night.as_ref().is_some_and(|n| n.state == "on"),
+                r#in: view.mine() == Some(true),
+                out: view.mine() == Some(false),
+            };
+            if planned != last_night {
+                ui.set_night(planned.clone());
+                last_night = planned;
             }
             ui.set_wheel_group(wheel.group().is_some());
             let name = SharedString::from(wheel.name());
@@ -124,6 +146,34 @@ pub fn wheel_controls(ui: &AppWindow, shared: &server::Shared) {
     ui.on_wheel_remove(move |id| {
         wheel.remove(&id);
         show();
+    });
+
+    let (wheel, show, say) = (shared.wheel.clone(), again.clone(), toast.clone());
+    ui.on_night_propose(move |day, time| {
+        let at = night::on_day(day.max(0) as u64, time.max(0) as u16);
+        if !at.is_some_and(|at| wheel.propose_night(at)) {
+            say("That time has passed. Pick a later one.");
+        }
+        show();
+    });
+
+    let (wheel, show) = (shared.wheel.clone(), again.clone());
+    ui.on_night_answer(move |yes| {
+        wheel.answer_night(yes);
+        show();
+    });
+
+    let (wheel, show) = (shared.wheel.clone(), again.clone());
+    ui.on_night_cancel(move || {
+        wheel.cancel_night();
+        show();
+    });
+
+    let (wheel, say) = (shared.wheel.clone(), toast.clone());
+    ui.on_night_calendar(move |which| {
+        if let Some(Err(why)) = wheel.night_calendar(&which).map(|page| action::run(&page)) {
+            say(&why);
+        }
     });
 
     let (wheel, show, say) = (shared.wheel.clone(), again.clone(), toast);

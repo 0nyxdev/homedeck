@@ -26,6 +26,15 @@ export struct WheelPerson {
     here: bool,
 }
 
+// The game night friends plan; `when` is "" while there is none.
+export struct NightRow {
+    when: string,
+    said: string,
+    on: bool,
+    in: bool,
+    out: bool,
+}
+
 // A tile on the Show's screen, in the Show's units.
 export struct TileRect {
     x: float,
