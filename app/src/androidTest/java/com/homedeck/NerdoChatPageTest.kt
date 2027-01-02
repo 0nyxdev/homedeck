@@ -16,6 +16,7 @@ import com.homedeck.nerdochat.status
 import com.homedeck.settings.Page
 import com.homedeck.settings.Settings
 import com.homedeck.settings.ThemeMode
+import com.homedeck.settings.pagesShown
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -122,7 +123,7 @@ class NerdoChatPageTest {
                 }
                 mock.start(InetAddress.getByName("127.0.0.1"), 0)
                 runBlocking {
-                    app.settingsRepo.save(Settings(onboardingComplete = true, glucoseEnabled = false, themeMode = ThemeMode.DAY, nerdoChatPage = true,
+                    app.settingsRepo.save(Settings(onboardingComplete = true, glucoseEnabled = false, themeMode = ThemeMode.DAY, nerdoChatPage = true, nerdoChatOpens = true, wheelPage = true, gamesPage = true, musicPage = true,
                         nightDimStartHour = 0, nightDimEndHour = 0, quietDays = 0))
                     app.settingsRepo.setPcPairing("https://localhost:${mock.port}|$fingerprint|$token")
                 }
@@ -164,10 +165,13 @@ class NerdoChatPageTest {
                     SystemClock.sleep(1_500)
                     app.pcScreen.value = true
                     SystemClock.sleep(1_000)
-                    runBlocking { app.pageMoves.emit(PageMove(Page.SCREEN, null)) }
-                    assertTrue("A bell over the PC's screen", device.wait(Until.gone(bell), 3_000))
-                    runBlocking { app.pageMoves.emit(PageMove(Page.CLOCK, null)) }
-                    assertTrue("The bell did not come back", device.wait(Until.hasObject(bell), 3_000))
+                    for (page in pagesShown(runBlocking { app.settingsRepo.settings.first() }, pcScreen = true) + Page.CLOCK) {
+                        runBlocking { app.pageMoves.emit(PageMove(page, null)) }
+                        val without = page == Page.SCREEN || page == Page.NERDOCHAT
+                        assertTrue("The bell on $page", device.wait(if (without) Until.gone(bell) else Until.hasObject(bell), 3_000))
+                        SystemClock.sleep(900)
+                        assertEquals("The bell on $page, settled", !without, device.hasObject(bell))
+                    }
                     device.findObject(bell).click()
                     assertTrue("The bell did not open the page", device.wait(Until.hasObject(By.desc("Drawing paper and keyboard")), 5_000) && device.wait(Until.gone(bell), 3_000))
                     SystemClock.sleep(1_500)
