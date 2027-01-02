@@ -34,7 +34,8 @@ internal class NerdoChatState(
     val log = mutableStateListOf<LogItem>()
     var me by mutableStateOf<String?>(null)
         private set
-    var alone by mutableStateOf(false)
+    /** The friends who have the page open too. Null until that is known. */
+    var others by mutableStateOf<List<String>?>(null)
         private set
     /** Why there is nothing to show. */
     var message by mutableStateOf("Connecting to your PC…")
@@ -67,7 +68,7 @@ internal class NerdoChatState(
         log += new.filter { it.key !in known }
         rev = view.rev
         me = view.people.firstOrNull { it.id == view.me }?.name.orEmpty()
-        alone = view.people.size < 2
+        others = if (room) view.people.filter { it.here && it.id != view.me }.map { it.name.ifEmpty { "Friend" } } else null
         if (room) events += people(view)
         if (log.size > LOG) log.removeRange(0, log.size - LOG)
         events
@@ -101,6 +102,7 @@ internal class NerdoChatState(
 
     suspend fun leave() {
         here = null
+        others = null
         quietly { client.nerdoChatLeave() }
     }
 

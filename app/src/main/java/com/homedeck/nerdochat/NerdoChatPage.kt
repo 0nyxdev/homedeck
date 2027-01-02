@@ -158,12 +158,13 @@ private fun Log(state: NerdoChatState, font: Paint, px: Int, chosen: String?, mo
     }.clipToBounds()) {
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(u * 15, u * TOP, u * 15, u * (TOP + 1)), verticalArrangement = Arrangement.spacedBy(u * 4, Alignment.Bottom)) {
             item("title") {
-                Spacer(Modifier.fillMaxWidth().height(u * (if (state.alone) 108 else 60)).semantics { contentDescription = if (state.alone) ALONE.joinToString(" ") else "NerdoChat" }.drawBehind {
+                val status = state.others?.let { status(it, font) }.orEmpty()
+                Spacer(Modifier.fillMaxWidth().height(u * 78).semantics { contentDescription = "NerdoChat. $status" }.drawBehind {
                     drawIntoCanvas {
                         it.nativeCanvas.scale(px.toFloat(), px.toFloat())
                         it.nativeCanvas.title(font)
                         font.color = Dark.toArgb()
-                        if (state.alone) ALONE.forEachIndexed { i, line -> it.nativeCanvas.drawText(line, ((PAPER_W + 2 - font.width(line)) / 2).toFloat(), 68f + i * 15, font) }
+                        it.nativeCanvas.drawText(status, ((PAPER_W + 2 - font.width(status)) / 2).toFloat(), 68f, font)
                     }
                 })
             }
@@ -196,7 +197,12 @@ private fun Log(state: NerdoChatState, font: Paint, px: Int, chosen: String?, mo
     }
 }
 
-private val ALONE = listOf("Only you so far. Invite friends", "in HomeDeck Companion, under", "Game wheel.")
+/** Who is here, by name when that fits on the line. */
+internal fun status(others: List<String>, font: Paint): String = when (others.size) {
+    0 -> "Just you here"
+    1 -> "${others[0]} is here"
+    else -> "${others.dropLast(1).joinToString()} and ${others.last()} are here".takeIf { font.width(it) <= PAPER_W } ?: "${others.size} friends here"
+}
 
 private const val TITLE = "NerdoChat"
 
