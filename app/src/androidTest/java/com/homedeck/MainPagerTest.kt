@@ -10,6 +10,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
@@ -74,6 +78,24 @@ class MainPagerTest {
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-clock") }
         rule.onRoot().performTouchInput { swipeRight() }
         rule.waitUntil(timeoutMillis = 5_000) { shown("panel-pc") }
+    }
+
+    /** Every page is really pictured, not only the one on screen; a tap goes there, and the pinch swiped nothing. */
+    @Test
+    fun aPinchShowsEveryPageAndATapGoesThere() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitUntil(5_000) { shown("panel-clock") }
+        rule.onRoot().performTouchInput { pinch(Offset(200f, 240f), Offset(430f, 240f), Offset(760f, 240f), Offset(530f, 240f)) }
+        rule.waitUntil(5_000) { shown("page-overview") }
+        rule.waitForIdle()
+        for (tag in listOf("pc", "clock", "glucose", "quick")) {
+            val tile = rule.onNodeWithTag("overview-panel-$tag").captureToImage().toPixelMap()
+            val seen = (10 until tile.width - 10 step 2).flatMap { x -> (10 until tile.height - 40 step 2).map { y -> tile[x, y] } }.toSet()
+            assertTrue("$tag is empty", seen.size > 5)
+        }
+        Thread.sleep(2_000) // for a screenshot
+        rule.onNodeWithTag("overview-panel-quick").performClick()
+        rule.waitUntil(5_000) { shown("panel-quick") && !shown("page-overview") }
     }
 
     /** Skipping glucose in setup asks first, then leaves out its page; turning it on later reopens setup for the login. */

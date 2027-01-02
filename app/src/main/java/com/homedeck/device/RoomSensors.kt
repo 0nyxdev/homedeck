@@ -8,13 +8,17 @@ import android.hardware.SensorManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.io.File
 import kotlin.math.log10
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -29,19 +33,32 @@ fun roomLux(context: Context): Flow<Float> = callbackFlow {
         close()
         return@callbackFlow
     }
-    var smoothed = -1f
     val listener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-            val lux = event.values[0].coerceAtLeast(0f)
-            smoothed = if (smoothed < 0f) lux else smoothed + (lux - smoothed) * 0.3f
-            trySend(if (smoothed < 10f) (smoothed * 10).roundToInt() / 10f else smoothed.roundToInt().toFloat())
+            trySend(event.values[0].coerceAtLeast(0f))
         }
 
         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
     }
     manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
     awaitClose { manager.unregisterListener(listener) }
-}.distinctUntilChanged()
+}.settling().distinctUntilChanged()
+
+/**
+ * Moves towards the last reading, a step at once and then one every [stepMs] until it is there. The sensor says nothing
+ * while the light stays the same, so waiting for its next reading would leave a dark room looking lit.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun Flow<Float>.settling(stepMs: Long = 200): Flow<Float> = flow {
+    var at = -1f
+    emitAll(this@settling.transformLatest { lux ->
+        do {
+            at = if (at < 0f || abs(lux - at) < .1f) lux else at + (lux - at) * 0.3f
+            emit(if (at < 10f) (at * 10).roundToInt() / 10f else at.roundToInt().toFloat())
+            delay(stepMs)
+        } while (at != lux)
+    })
+}
 
 /**
  * Whether the sliding cover is over the camera. LineageOS switches the cover's own event off (`disabled_switches 9`), so this
@@ -71,4 +88,4 @@ internal fun roomScale(lux: Float, fullLux: Int): Float {
  * A [darkLux] of 0 never counts as dark.
  */
 internal fun nextDark(wasDark: Boolean, lux: Float, darkLux: Int): Boolean =
-    if (wasDark) lux <= max(darkLux * 3, darkLux + 2) else lux < darkLux
+    darkLux > 0 && if (wasDark) lux <= max(darkLux * 3, darkLux + 2) else lux < darkLux

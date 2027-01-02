@@ -5,11 +5,13 @@ import com.homedeck.settings.alarmHoursText
 import com.homedeck.settings.alarmsQuietUntil
 import com.homedeck.settings.inAlarmHours
 import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.screenOffHours
 import com.homedeck.settings.withAlarmHoursMode
 import kotlinx.coroutines.flow.toList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.toList
 import org.junit.Test
 
 class RoomSensorsTest {
@@ -34,6 +36,14 @@ class RoomSensorsTest {
         assertTrue(roomScale(2f, 30) < roomScale(10f, 30))
     }
 
+    /** As read on a real Show when the lamp went off: the last reading is the last there is. */
+    @Test
+    fun theLightSettlesOnTheLastReading() = kotlinx.coroutines.runBlocking {
+        val seen = kotlinx.coroutines.flow.flowOf(29f, 4f, 3f, 1f, 0f).settling(stepMs = 1).toList()
+        assertEquals(0f, seen.last(), 0f)
+        assertTrue("gently: $seen", seen.zipWithNext().all { (a, b) -> b <= a && a - b < 10f })
+    }
+
     @Test
     fun darknessHasHysteresis() {
         assertTrue(nextDark(false, 0.5f, 1))
@@ -42,6 +52,7 @@ class RoomSensorsTest {
         assertTrue(nextDark(true, 3f, 1))
         assertFalse(nextDark(true, 4f, 1))
         assertFalse("0 never counts as dark", nextDark(false, 0f, 0))
+        assertFalse("nor stays dark", nextDark(true, 0f, 0))
         // A higher dark level from Settings moves both edges.
         assertTrue(nextDark(false, 9f, 10))
         assertTrue(nextDark(true, 29f, 10))
@@ -102,6 +113,18 @@ class QuietHoursTest {
         assertFalse(noSat.inQuietHours(at(6, 3)))
         assertTrue(noSat.inQuietHours(at(5, 3)))
         assertFalse(s.copy(quietDays = 0).inQuietHours(at(0, 23)))
+    }
+
+    @Test
+    fun theScreenIsOffOnlyInItsOwnHours() {
+        assertFalse("off by default", s.screenOffHours(at(1, 3)))
+        val off = s.copy(offHours = true, offStartHour = 0, offEndHour = 7)
+        assertFalse("still only dimmed", off.screenOffHours(at(0, 23)))
+        assertTrue(off.screenOffHours(at(1, 0)))
+        assertFalse(off.screenOffHours(at(1, 7)))
+        assertTrue("past midnight", off.copy(offStartHour = 23).screenOffHours(at(1, 3)))
+        assertFalse("equal start and end means none", off.copy(offEndHour = 0).screenOffHours(at(1, 0)))
+        assertTrue("quiet hours can be off hours too", s.copy(blankDuringQuietHours = true).screenOffHours(at(0, 23)))
     }
 
     @Test

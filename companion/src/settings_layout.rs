@@ -31,10 +31,12 @@ pub const PAGES: &[Page] = &[
         group("Room light", "Uses the light sensor above the Echo Show's screen.",
             &["ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkScreenOffMinutes", "darkLux", "fullLux"]),
     ] },
-    Page { name: "Quiet hours", glyph: "\u{E708}", about: "When the screen dims for the night", groups: &[
+    Page { name: "Quiet hours", glyph: "\u{E708}", about: "When the screen dims or turns off for the night", groups: &[
         group("Schedule", "Days are the nights quiet hours start on, so Friday covers early Saturday.",
             &["nightDimStartHour", "nightDimEndHour", "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour"]),
         group("During quiet hours", "", &["blankDuringQuietHours"]),
+        group("Off hours", "The screen is completely off. The top button wakes it for a minute, and a lit room keeps it on.",
+            &["offHours", "offStartHour", "offEndHour"]),
     ] },
     Page { name: "Clock", glyph: "\u{E823}", about: "How the clock looks and what it shows", groups: &[
         group("Time", "", &["clock24h", "clockShowSeconds", "clockLeadingZero"]),
@@ -128,6 +130,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
     match key {
         "quietWeekendStartHour" | "quietWeekendEndHour" if off("quietWeekendSeparate") => Some("quietWeekendSeparate"),
         "darkScreenOffMinutes" if off("darkScreenOff") => Some("darkScreenOff"),
+        "offStartHour" | "offEndHour" if off("offHours") => Some("offHours"),
         "darkLux" | "fullLux" if off("ambientDim") && off("darkScreenOff") && off("litRoomOverridesNight") => Some("ambientDim"),
         "alarmFromHour" | "alarmToHour" | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour"
             if is_not("alarmHoursMode", "SET_HOURS") => Some("alarmHoursMode"),
@@ -145,7 +148,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
 
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
-    key.starts_with("background") || matches!(key, "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
+    key.starts_with("background") || matches!(key, "offStartHour" | "offEndHour" | "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
         | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity" | "musicOpens" | "musicBars" | "musicLyrics" | "doodleOpens" | "doodleSounds" | "doodleColour")
 }
 
@@ -154,7 +157,7 @@ fn also_called(key: &str) -> &'static str {
     match key {
         "themeMode" => "dark mode light mode night",
         "nightDimStartHour" | "nightDimEndHour" | "quietDays" => "night bedtime sleep schedule",
-        "blankDuringQuietHours" => "night bedtime sleep black",
+        "blankDuringQuietHours" | "offHours" | "offStartHour" | "offEndHour" => "night bedtime sleep black",
         "ambientDim" | "darkLux" | "fullLux" => "sensor brightness ambient",
         "inactivityDimMinutes" | "screenTimeoutMinutes" => "timeout sleep",
         "clock24h" => "12-hour am pm time format",

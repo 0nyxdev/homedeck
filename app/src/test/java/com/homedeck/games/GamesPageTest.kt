@@ -132,7 +132,8 @@ class GamesPageTest {
         assertEquals("one gap between the two rows", 12, (150..350).count { !blueAt(100, it) })
         repeat(3) { rule.onNodeWithTag("games-grid").performTouchInput { swipeUp(durationMillis = 120) } }
         still()
-        assertTrue("after scrolling", (100..300 step 10).count { blueAt(100, it) } > 12)
+        // Covers load on threads of their own, in real time.
+        rule.waitUntil("covers after scrolling", 10_000) { (100..300 step 10).count { blueAt(100, it) } > 12 }
     }
 
     @Test

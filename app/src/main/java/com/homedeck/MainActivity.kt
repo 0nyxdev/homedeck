@@ -55,7 +55,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
@@ -100,6 +103,7 @@ import com.homedeck.settings.OnboardingScreen
 import com.homedeck.settings.Page
 import com.homedeck.settings.Settings
 import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.screenOffHours
 import com.homedeck.settings.page
 import com.homedeck.settings.pagesShown
 import com.homedeck.settings.restingPage
@@ -226,7 +230,18 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
     // Only read in snapshot flows: reading it in composition would recompose every page on each touch.
     val touches = remember { mutableIntStateOf(0) }
     var dimmed by remember { mutableStateOf(false) }
-    val scheduledStandby = settings.onboardingComplete && settings.blankDuringQuietHours && quiet
+    // Room light: scales brightness, and a dark room can turn the screen off after two minutes untouched.
+    // Read only inside derived state and snapshot flows, so a lux change redraws nothing unless brightness or darkness changes.
+    val lux = app.roomLux.collectAsState()
+    var roomDark by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.darkLux) {
+        snapshotFlow { lux.value }.collect { l -> if (l != null) roomDark = nextDark(roomDark, l, settings.darkLux) }
+    }
+    // A lamp on in the night hours: the screen stays on with its day look until the room goes dark again.
+    val litRoom by remember(settings.litRoomOverridesNight) {
+        derivedStateOf { settings.litRoomOverridesNight && lux.value != null && !roomDark }
+    }
+    val scheduledStandby = settings.onboardingComplete && settings.screenOffHours(hour) && !litRoom
     val standbyMinutes = when {
         !settings.onboardingComplete -> 0
         scheduledStandby -> max(settings.screenTimeoutMinutes, 1)
@@ -255,13 +270,6 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         }
     }
 
-    // Room light: scales brightness, and a dark room can turn the screen off after two minutes untouched.
-    // Read only inside derived state and snapshot flows, so a lux change redraws nothing unless brightness or darkness changes.
-    val lux = app.roomLux.collectAsState()
-    var roomDark by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.darkLux) {
-        snapshotFlow { lux.value }.collect { l -> if (l != null) roomDark = nextDark(roomDark, l, settings.darkLux) }
-    }
     val dark = settings.onboardingComplete && settings.darkScreenOff && roomDark
     var darkBlanked by remember { mutableStateOf(false) }
     LaunchedEffect(dark, settings.darkScreenOffMinutes) {
@@ -282,16 +290,19 @@ private fun HomeContent(app: HomeDeckApp, settings: Settings) {
         }
     }
     LaunchedEffect(Unit) { app.screenOff.collect { blanked = true } }
+    // The cover alone leaves the backlight glowing. Never with an alarm or another app in front.
+    LaunchedEffect(blanked && scheduledStandby) {
+        while (blanked && scheduledStandby) {
+            delay(2_000)
+            if (MainActivity.showingRecently() && AlarmController.status.value.sounding == null) app.sleepForOffHours()
+        }
+    }
     val muted by app.muteButton.collectAsState()
     val off = blanked || darkBlanked || (settings.muteScreenControl && muted)
     val scale by remember(settings.ambientDim, settings.fullLux) {
         derivedStateOf { lux.value?.takeIf { settings.ambientDim }?.let { roomScale(it, settings.fullLux) } ?: 1f }
     }
 
-    // A lamp on in the night hours: day look and brightness until the room goes dark again.
-    val litRoom by remember(settings.litRoomOverridesNight) {
-        derivedStateOf { settings.litRoomOverridesNight && lux.value != null && !roomDark }
-    }
     val covered by app.coverDims.collectAsState()
     val night = covered || resolveNight(settings.themeMode, quiet && !litRoom)
     val palette: Palette = rememberAnimatedPalette(
@@ -487,6 +498,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val scope = rememberCoroutineScope()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var pongus by remember { mutableStateOf(false) }
+    var overview by remember { mutableStateOf(false) }
+    val graphics = LocalGraphicsContext.current
+    // Not the PC's screen: that is video, and only there while its page is.
+    val shots = remember { (Page.entries - Page.SCREEN).associateWith { graphics.createGraphicsLayer() } }
+    DisposableEffect(Unit) { onDispose { shots.values.forEach(graphics::releaseGraphicsLayer) } }
     val recentTaps = remember { mutableListOf<Pair<Page?, Long>>() }
     val pcPairing by app.settingsRepo.pcPairing.collectAsState(initial = null)
     // Page reads stay out of this scope (derived state, snapshot flows, PageDots): recomposing here
@@ -549,7 +565,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     }
 
     val latest by rememberUpdatedState(settings)
-    fun atNight() = latest.inQuietHours(LocalDateTime.now())
+    fun atNight() = LocalDateTime.now().let { latest.inQuietHours(it) || latest.screenOffHours(it) }
     val doodleSound = rememberDoodleSounds {
         !latest.doodleSounds || covered || app.muteButton.value || AlarmController.status.value.sounding != null || atNight()
     }
@@ -575,6 +591,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         app.pageMoves.collectLatest { (page, offset) ->
             settingsOpen = false
             pongus = false
+            overview = false
             val at = pages.indexOf(page).takeIf { it >= 0 } ?: return@collectLatest
             if (offset != null) {
                 // Under a finger on the phone. Not animated: the next position is there before an animation has drawn a frame.
@@ -587,7 +604,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
 
     // For the phone's picture of this screen. Nothing typed in Settings, nor a pairing code there, is ever in it.
     LaunchedEffect(pagerState) {
-        snapshotFlow { currentPage().takeUnless { pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f || settingsShown || covered || pongus } }.collect { app.pageStill.value = it }
+        snapshotFlow { currentPage().takeUnless { pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f || settingsShown || covered || pongus || overview } }.collect { app.pageStill.value = it }
     }
     val window = LocalActivity.current?.window
     DisposableEffect(window) {
@@ -600,6 +617,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         MainActivity.homeEvents.collect {
             settingsOpen = false
             pongus = false
+            overview = false
             app.updater.prompt.value = false
             pagerState.animateScrollToPage(pages.indexOf(restingPage()))
         }
@@ -626,6 +644,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     BackHandler {
         when {
             pongus -> pongus = false
+            overview -> overview = false
             settingsOpen -> settingsOpen = false
             currentPage() != restingPage() -> goTo(restingPage())
         }
@@ -640,13 +659,21 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         translationY = (shift.second / 3).dp.roundToPx().toFloat()
     }
     val picture = rememberBackgroundPicture(settings, app.wallpaper.file.collectAsState().value)
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().onPinchIn { if (!settingsOpen && !pongus && !covered) overview = true }) {
         // Every page stays composed: composing one when a swipe brings it into range costs the Show 40-70 ms,
         // a visible stutter, and there are only a few pages.
         // Keyed, so turning the games or glucose page on or off leaves the page on screen where it is.
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = pages.size - 1, key = { pages[it].tag }) { position ->
             val page = pages[position]
-            Box(modifier = PageLayer.testTag(page.tag)) { PageBackground(settings, page.name, picture, { !covered && !settingsShown && currentPage() == page }) { Box(shifted) {
+            val shot = shots[page]
+            // Recorded only for the overview; otherwise drawn as if this weren't here.
+            val recorded = Modifier.drawWithContent {
+                if (overview && shot != null) {
+                    shot.record { this@drawWithContent.drawContent() }
+                    drawLayer(shot)
+                } else drawContent()
+            }
+            Box(modifier = PageLayer.testTag(page.tag).then(recorded)) { PageBackground(settings, page.name, picture, { !covered && !settingsShown && currentPage() == page }) { Box(shifted) {
                 when (page) {
                     Page.WHEEL -> WheelPage(
                         pcPairing,
@@ -704,6 +731,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         if (settings.glucoseEnabled && settings.alarmPhoneBluetooth.isNotBlank() && settings.alarmEnabled && !muted) {
             PhoneIndicator(app, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 3.dp))
         }
+
+        if (overview) PageOverview(pages, currentPage(), shots, onClose = { overview = false }, onPick = {
+            overview = false
+            scope.launch { pagerState.scrollToPage(pages.indexOf(it)) }
+        })
 
         if (settingsOpen) {
             SettingsOverlay(app, settings, glucose, pcPairing, onClose = { settingsOpen = false })
