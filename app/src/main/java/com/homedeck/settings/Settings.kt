@@ -32,6 +32,15 @@ enum class NerdoChatColour(val label: String, val argb: Int) {
     NAVY("Navy", 0xFF000092.toInt()), PURPLE("Purple", 0xFF8A00D3.toInt()), VIOLET("Violet", 0xFFD300EB.toInt()), MAGENTA("Magenta", 0xFFFB0092.toInt()),
 }
 enum class ClockFont { SANS, SERIF, MONO }
+enum class ClockStyle(val label: String) {
+    PLAIN("Classic"), FLIP("Flip clock"), ANALOGUE("Analogue"), SEGMENTS("LED segments"), DOTS("Dot matrix"), PIXEL("Retro pixels"), NIXIE("Nixie tubes"), NEON("Neon sign"), BUBBLE("Bubble"),
+    DUO("Bold and light"), OUTLINE("Outline"), HANDHELD("Handheld"), TERMINAL("Terminal"), RINGS("Rings"), WORDS("In words"), WORD_GRID("Word grid"), BINARY("Binary"),
+    DIGITAL_WATCH("Digital watch"), GREEN_SCREEN("Green screen"), ARCADE("Arcade"), BRICKS("Bricks"), SYNTHWAVE("Synthwave"), GLITCH("Glitch"), DRUMS("Rolling drums"), DICE("Dice"),
+    SUNSET("Sunset"), STICKER("Sticker"), FILLING("Filling up"), ORBIT("Orbit"), BARS("Progress bars"), ROMAN("Roman numerals"), HANDWRITTEN("Handwritten"),
+    GLASS("Glass"), PILLS("Pills"), HAIRLINE("Hairline"), NARROW("Tall and narrow"), DOT_RING("Dot ring"), ONE_HAND("One hand"),
+}
+/** What falls and piles up on the clock page. */
+enum class ClockSeason(val label: String) { AUTO("By the time of year"), WINTER("Winter snow"), SPRING("Spring petals"), SUMMER("Summer rain"), AUTUMN("Autumn leaves") }
 enum class ClockBackdrop { NONE, AURORA, STARS, PICTURE }
 
 /** The pages that can have the background, by the name of their Page, with what Settings calls them. */
@@ -125,12 +134,16 @@ data class Settings(
     val clock24h: Boolean = true,
     val clockShowSeconds: Boolean = false,
     val clockLeadingZero: Boolean = true,
+    val clockStyle: ClockStyle = ClockStyle.PLAIN,
+    /** This and [clockBold] are for the plain style; the others have their own. */
     val clockFont: ClockFont = ClockFont.SANS,
     val clockBold: Boolean = false,
     /** Drawn behind the pages in [backgroundPages], moving slowly: a pattern, or the picture chosen in the companion. */
     val clockBackdrop: ClockBackdrop = ClockBackdrop.NONE,
     /** Keys of [BACKGROUND_PAGES]. */
     val backgroundPages: Set<String> = setOf("CLOCK"),
+    val clockSeasonOn: Boolean = false,
+    val clockSeason: ClockSeason = ClockSeason.AUTO,
     /** 0xRRGGBB, or null for the theme colour. */
     val clockColorRgb: Int? = null,
     val clockShowGlucose: Boolean = true,

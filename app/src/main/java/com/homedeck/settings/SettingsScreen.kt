@@ -424,8 +424,11 @@ internal fun SettingsScreen(
                                 ToggleRow("24-hour time", d.clock24h) { d = d.copy(clock24h = it) }
                                 ToggleRow("Show seconds", d.clockShowSeconds) { d = d.copy(clockShowSeconds = it) }
                                 ToggleRow("Leading zero", d.clockLeadingZero) { d = d.copy(clockLeadingZero = it) }
-                                ToggleRow("Bold", d.clockBold) { d = d.copy(clockBold = it) }
-                                ChoiceRow("Font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
+                                ChoiceRow("Style", d.clockStyle, ClockStyle.entries, { it.label }) { d = d.copy(clockStyle = it) }
+                                if (d.clockStyle == ClockStyle.PLAIN) {
+                                    ToggleRow("Bold", d.clockBold) { d = d.copy(clockBold = it) }
+                                    ChoiceRow("Font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
+                                }
                                 TextRow("Colour", clockColorHex, placeholder = "Theme (hex RRGGBB)") { clockColorHex = it }
                                 ToggleRow("Show glucose", d.clockShowGlucose) { d = d.copy(clockShowGlucose = it) }
                             }
@@ -434,6 +437,10 @@ internal fun SettingsScreen(
                                 if (d.clockBackdrop != ClockBackdrop.NONE) BACKGROUND_PAGES.forEach { (page, name) ->
                                     ToggleRow("$name page", page in d.backgroundPages) { d = d.withBackground(page, it) }
                                 }
+                            }
+                            Group("Seasons on the clock", footer = "Snow, petals, rain or leaves that pile up, by day. Or tap the clock and use the button in the corner.") {
+                                ToggleRow("Seasons", d.clockSeasonOn) { d = d.copy(clockSeasonOn = it) }
+                                if (d.clockSeasonOn) ChoiceRow("Show", d.clockSeason, ClockSeason.entries, { it.label }) { d = d.copy(clockSeason = it) }
                             }
                             Group("Interface") {
                                 ToggleRow("Animations", d.animationsEnabled) { d = d.copy(animationsEnabled = it) }
@@ -630,7 +637,7 @@ internal fun SettingsScreen(
                                 if (d.pageOrder.isNotEmpty()) ActionRow("Put the clock back in the middle") { d = d.copy(pageOrder = "") }
                             }
                             Group("Clock appearance") {
-                                ChoiceRow("Clock font", d.clockFont, ClockFont.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { d = d.copy(clockFont = it) }
+                                ChoiceRow("Clock style", d.clockStyle, ClockStyle.entries, { it.label }) { d = d.copy(clockStyle = it) }
                             }
                             Group("Navigation", footer = "0 stays on the current screen.") {
                                 ChoiceRow("Start on", d.defaultPanel, Panel.entries, ::panelLabel) { d = d.copy(defaultPanel = it) }

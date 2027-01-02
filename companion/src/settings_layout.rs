@@ -41,7 +41,8 @@ pub const PAGES: &[Page] = &[
     ] },
     Page { name: "Clock", glyph: "\u{E823}", about: "How the clock looks and what it shows", groups: &[
         group("Time", "", &["clock24h", "clockShowSeconds", "clockLeadingZero"]),
-        group("Style", "", &["clockFont", "clockBold", "clockColorRgb"]),
+        group("Style", "", &["clockStyle", "clockFont", "clockBold", "clockColorRgb"]),
+        group("Seasons", "Snow, petals, rain or leaves that pile up, by day. Tapping the clock shows a button for it too.", &["clockSeasonOn", "clockSeason"]),
         group("Background", "A pattern or your own picture, behind the pages you choose.",
             &["clockBackdrop", "backgroundCLOCK", "backgroundPC", "backgroundHOME", "backgroundGLUCOSE", "backgroundGAMES", "backgroundWHEEL", "backgroundQUICK"]),
         group("Shown with the clock", "", &["clockShowGlucose", "clockMediaControls", "clockWeather", "haWeatherEntity", "calendars"]),
@@ -142,6 +143,8 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
         "homeEntities" | "homeGroups" | "kumaUrl" if off("homePage") => Some("homePage"),
         "musicOpens" | "musicBars" | "musicLyrics" if off("musicPage") => Some("musicPage"),
         "nerdoChatOpens" | "nerdoChatSounds" | "nerdoChatColour" if off("nerdoChatPage") => Some("nerdoChatPage"),
+        "clockFont" | "clockBold" if is_not("clockStyle", "PLAIN") => Some("clockStyle"),
+        "clockSeason" if off("clockSeasonOn") => Some("clockSeasonOn"),
         "haWeatherEntity" if off("clockWeather") => Some("clockWeather"),
         k if k.starts_with("background") && value("clockBackdrop").is_some_and(|v| v == "NONE") => Some("clockBackdrop"),
         _ => None,
@@ -151,7 +154,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
     key.starts_with("background") || matches!(key, "offStartHour" | "offEndHour" | "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "presenceHoldMinutes" | "alarmFromHour" | "alarmToHour"
-        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity" | "musicOpens" | "musicBars" | "musicLyrics" | "nerdoChatOpens" | "nerdoChatSounds" | "nerdoChatColour")
+        | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity" | "clockSeason" | "clockFont" | "clockBold" | "musicOpens" | "musicBars" | "musicLyrics" | "nerdoChatOpens" | "nerdoChatSounds" | "nerdoChatColour")
 }
 
 /// Words people look for that the label doesn't use.
@@ -164,6 +167,8 @@ fn also_called(key: &str) -> &'static str {
         "inactivityDimMinutes" | "screenTimeoutMinutes" => "timeout sleep",
         "clock24h" => "12-hour am pm time format",
         "clockColorRgb" => "color",
+        "clockSeasonOn" | "clockSeason" => "seasonal winter spring summer autumn snow leaves weather",
+        "clockStyle" => "face theme digital retro",
         "clockBackdrop" => "wallpaper picture image",
         "clockMediaControls" => "music spotify",
         "units" => "mmol mgdl",
