@@ -214,6 +214,7 @@ private val specs: List<Spec> = listOf(
     bool("autoUpdate", "Connections", "Update the Echo Show by itself (when no alarm is on and nobody is using it)", { it.autoUpdate }) { copy(autoUpdate = it) },
     bool("gamesPage", "Connections", "Games page", { it.gamesPage }) { copy(gamesPage = it) },
     bool("wheelPage", "Connections", "Game wheel page, for picking a game with friends", { it.wheelPage }) { copy(wheelPage = it) },
+    bool("petPage", "Connections", "Pet page, with a dog or cat to look after", { it.petPage }) { copy(petPage = it) },
     bool("musicPage", "Connections", "Now playing page, for the music on the PC", { it.musicPage }) { copy(musicPage = it) },
     bool("musicOpens", "Connections", "Open it when music starts", { it.musicOpens }) { copy(musicOpens = it) },
     bool("musicBars", "Connections", "Bars that move with the music", { it.musicBars }) { copy(musicBars = it) },
@@ -262,7 +263,7 @@ private val exportKeys = setOf(
     "clockMediaControls", "showPageIndicators", "pageOrder", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours", "offHours", "offStartHour", "offEndHour",
-    "ambientDim", "cameraCoverDims", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "musicPage", "musicOpens", "musicBars", "musicLyrics", "nerdoChatPage", "nerdoChatOpens", "nerdoChatSounds", "nerdoChatColour", "autoUpdate",
+    "ambientDim", "cameraCoverDims", "litRoomOverridesNight", "darkScreenOff", "darkLux", "fullLux", "haWeatherEntity", "volumeKeysPc", "gamesPage", "wheelPage", "petPage", "musicPage", "musicOpens", "musicBars", "musicLyrics", "nerdoChatPage", "nerdoChatOpens", "nerdoChatSounds", "nerdoChatColour", "autoUpdate",
     "homePage", "homeEntities", "homeGroups", "kumaUrl",
     "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour", "darkScreenOffMinutes",
 ) + BACKGROUND_PAGES.keys.map { "background$it" }

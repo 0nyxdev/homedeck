@@ -619,6 +619,7 @@ internal fun SettingsScreen(
                                 ToggleRow("Glucose", d.glucosePage) { d = d.copy(glucosePage = it) }
                                 ToggleRow("Games", d.gamesPage) { d = d.copy(gamesPage = it) }
                                 ToggleRow("Game Night Wheel", d.wheelPage) { d = d.copy(wheelPage = it) }
+                                ToggleRow("Pet", d.petPage) { d = d.copy(petPage = it) }
                                 ToggleRow("Now playing", d.musicPage) { d = d.copy(musicPage = it) }
                                 ToggleRow("NerdoChat", d.nerdoChatPage) { d = d.copy(nerdoChatPage = it) }
                                 ToggleRow("Home", d.homePage) { d = d.copy(homePage = it) }

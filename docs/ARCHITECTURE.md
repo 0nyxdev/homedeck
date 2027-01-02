@@ -14,6 +14,7 @@ Kotlin, Jetpack Compose, Room, DataStore, OkHttp, kotlinx.serialization. No DI c
 | `settings` | `Settings` (and what makes one valid), `Schedules` (quiet and alarm hours), `StoredSettings` (each setting's place in the file, listed once), `SettingsRepository` (DataStore, logins), `SecretStore` (Keystore), screens, `ConfigIO` (files), `RemoteSettings` (every setting the companion can edit, listed once) |
 | `media` | The companion's client: `PcClient` and `PcMessages` (all that is sent), `PcTls` (pinning), `PcDoor` (where the companion connects), `PcDiscovery`, and the PC page |
 | `remote` | `PhoneDoor` (where the phone app connects) and pairing with it; `PhoneSync` in the root answers |
+| `pet` | A pixel dog or cat to look after, drawn in code and kept in `pet.json` on the Show |
 | `games`, `wheel` | The Games page and the Game Night Wheel, both through `PcClient` |
 | `home` | The Home page: `HomeState` (Home Assistant tiles), `Kuma` (status page), `HaSignIn`, `HomeAssistantClient` |
 | `ui`, `widget`, `device`, `diagnostics`, `update`, `admin` | Panels and theme; room light; diagnostics; self-update; remote support |

@@ -63,6 +63,7 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     flag("auto_update", Settings::autoUpdate) { copy(autoUpdate = it) },
     flag("games_page", Settings::gamesPage) { copy(gamesPage = it) },
     flag("wheel_page", Settings::wheelPage) { copy(wheelPage = it) },
+    flag("pet_page", Settings::petPage) { copy(petPage = it) },
     flag("music_page", Settings::musicPage) { copy(musicPage = it) },
     flag("music_opens", Settings::musicOpens) { copy(musicOpens = it) },
     flag("music_bars", Settings::musicBars) { copy(musicBars = it) },

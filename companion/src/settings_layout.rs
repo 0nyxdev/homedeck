@@ -62,7 +62,7 @@ pub const PAGES: &[Page] = &[
     ] },
     Page { name: "Pages", glyph: "\u{E7C3}", about: "The start page, and moving between pages", groups: &[
         group("Navigation", "", &["defaultPanel", "autoReturnMinutes", "showPageIndicators"]),
-        group("Pages shown", "With every page off, quick controls still show.", &["clockPage", "pcPage", "quickPage", "glucosePage", "gamesPage", "wheelPage"]),
+        group("Pages shown", "With every page off, quick controls still show.", &["clockPage", "pcPage", "quickPage", "glucosePage", "gamesPage", "wheelPage", "petPage"]),
         group("Order", "", &["pageOrder"]),
         group("Now playing", "The music on this PC, full screen. It opens from the clock.", &["musicPage", "musicOpens", "musicBars", "musicLyrics"]),
         group("NerdoChat", "Draw and write to the friends on your game wheel. Invite them under Game wheel.", &["nerdoChatPage", "nerdoChatOpens", "nerdoChatSounds", "nerdoChatColour"]),
@@ -181,6 +181,7 @@ fn also_called(key: &str) -> &'static str {
         "haBaseUrl" => "ha smart home token",
         "musicPage" => "spotify song album art full screen",
         "nerdoChatPage" => "pictochat draw friends chat message",
+        "petPage" => "dog cat puppy kitten tamagotchi",
         "musicBars" => "visualiser visualizer spectrum",
         "homeGroups" => "ha smart home rooms area",
         "homePage" | "homeEntities" => "ha smart home lights heating",
