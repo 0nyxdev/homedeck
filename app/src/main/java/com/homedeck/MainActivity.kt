@@ -137,6 +137,8 @@ import com.homedeck.ui.Palette
 import com.homedeck.ui.clock.ClockPanel
 import com.homedeck.ui.clock.burnInShift
 import com.homedeck.ui.clock.PageBackground
+import com.homedeck.ui.clock.birthdayLine
+import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.clock.rememberBackgroundPicture
 import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.glucose.GlucosePanel
@@ -823,6 +825,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         weather = app.weather.collectAsState().value,
                         agenda = listOfNotNull(
+                            birthdayLine(localDateTime(agendaNow.value).toLocalDate(), settings),
                             if (nightOn) nightLine(night.view, agendaNow.value, zone, clockTime) else null,
                             events?.let { agendaLine(it, night.view?.night, agendaNow.value, zone, clockTime) },
                             if (app.calendarWrong.collectAsState().value) "Check the calendar link in Settings" else null,

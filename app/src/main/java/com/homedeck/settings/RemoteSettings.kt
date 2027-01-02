@@ -112,9 +112,13 @@ private val specs: List<Spec> = listOf(
     bool("clockShowSeconds", "Display", "Clock seconds", { it.clockShowSeconds }) { copy(clockShowSeconds = it) },
     bool("clockLeadingZero", "Display", "Clock leading zero", { it.clockLeadingZero }) { copy(clockLeadingZero = it) },
     bool("clockBold", "Display", "Bold clock", { it.clockBold }) { copy(clockBold = it) },
+    choice<ClockStyle>("clockStyle", "Display", "Clock style", { it.label }, { it.clockStyle }) { copy(clockStyle = it) },
     choice<ClockFont>("clockFont", "Display", "Clock font", { it.name.lowercase().replaceFirstChar(Char::uppercase) },
         { it.clockFont }) { copy(clockFont = it) },
     choice<ClockBackdrop>("clockBackdrop", "Display", "Background", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
+    choice<SeasonalTouches>("seasonalTouches", "Display", "Seasonal touches", { it.label }, { it.seasonalTouches }) { copy(seasonalTouches = it) },
+    // Not exported: other people's birthdays.
+    Spec("birthdays", "Display", "Birthdays (e.g. Alex 14 Mar, Sam 2 Nov)", "text", get = { it.birthdays }, set = { s, v -> s.copy(birthdays = v.trim()) }),
     background("backgroundCLOCK"),
     background("backgroundPC"),
     background("backgroundHOME"),
@@ -255,7 +259,7 @@ internal fun remoteFields(
  */
 private val exportKeys = setOf(
     "units", "haBaseUrl", "clock24h", "clockShowSeconds",
-    "clockLeadingZero", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
+    "clockLeadingZero", "clockStyle", "seasonalTouches", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
     "clockMediaControls", "showPageIndicators", "pageOrder", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours", "offHours", "offStartHour", "offEndHour",

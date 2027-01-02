@@ -30,6 +30,7 @@ class StoredSettingsTest {
             field.name == "clockColorRgb" -> 0x123456
             old is Boolean -> !old
             old is Int -> if (old > 0) old - 1 else 1
+            field.name == "birthdays" -> "Alex 14 Mar"
             field.name == "calendars" -> "https://calendar.test/a.ics"
             old is String -> "changed"
             else -> field.type.enumConstants!!.first { it != old }
@@ -97,14 +98,14 @@ class StoredSettingsTest {
             alarm_brightness alarm_enabled alarm_from_hour alarm_high alarm_hours_limited alarm_no_data alarm_phone_bluetooth
             alarm_phone_check_seconds alarm_quiet_hours alarm_snooze_minutes alarm_sound_high alarm_sound_low alarm_sound_stale
             alarm_sound_urgent_low alarm_start_full alarm_to_hour alarm_volume_percent alarm_weekend_from_hour
-            alarm_weekend_separate alarm_weekend_to_hour ambient_dim animations_enabled auto_return_minutes auto_update background_pages
+            alarm_weekend_separate alarm_weekend_to_hour ambient_dim animations_enabled auto_return_minutes auto_update background_pages birthdays
             blank_during_quiet_hours calendars camera_cover_dims clock_24h clock_backdrop clock_bold clock_color_rgb clock_font clock_leading_zero
-            clock_media_controls clock_page clock_seconds clock_show_glucose dark_lux dark_screen_off dark_screen_off_minutes
+            clock_media_controls clock_page clock_seconds clock_show_glucose clock_style dark_lux dark_screen_off dark_screen_off_minutes
             day_brightness default_panel full_lux games_page glucose_enabled glucose_page ha_base_url ha_weather_entity
             high_mgdl history_retention_days home_entities home_groups home_page hysteresis_mgdl inactivity_dim_minutes kuma_url
             lit_room_overrides_night llu_patient_id low_mgdl music_bars music_lyrics music_opens music_page mute_hours mute_screen_control muted_brightness nerdochat_colour nerdochat_opens_page nerdochat_page nerdochat_sounds night_brightness
             night_end night_start night_style off_end off_hours off_start onboarding_complete page_order pc_page poll_interval_seconds presence_bright presence_hold_minutes quick_page quiet_days
-            quiet_weekend quiet_weekend_end quiet_weekend_start remote_support screen_timeout_minutes show_page_indicators
+            quiet_weekend quiet_weekend_end quiet_weekend_start remote_support screen_timeout_minutes seasonal_touches show_page_indicators
             stale_minutes theme_mode units urgent_low_mgdl volume_keys_pc wheel_page
         """.trimIndent().replace('\n', ' ')
     }

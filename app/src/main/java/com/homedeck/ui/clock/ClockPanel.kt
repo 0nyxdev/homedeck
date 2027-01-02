@@ -31,6 +31,7 @@ import com.homedeck.glucose.GlucoseState
 import com.homedeck.glucose.MonitoringIssue
 import com.homedeck.glucose.bandOf
 import com.homedeck.glucose.formatGlucose
+import com.homedeck.settings.ClockStyle
 import com.homedeck.settings.Settings
 import com.homedeck.ui.LocalPalette
 import com.homedeck.ui.rememberNowMillis
@@ -81,6 +82,8 @@ fun ClockPanel(
             val heightForClock = (maxHeight - mediaHeight - mediaGap - footerSpace).coerceAtLeast(48.dp)
             minOf(170f, heightForClock.value * .67f, maxWidth.value / 5f)
         }
+        // Less what AM or PM takes, and the burn-in shift.
+        val room = maxWidth - if (settings.clock24h) 32.dp else 100.dp
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -93,14 +96,18 @@ fun ClockPanel(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Text(
+                    if (settings.clockStyle != ClockStyle.PLAIN) ClockFace(
+                        settings.clockStyle, now.toLocalTime(), time, settings.clockShowSeconds,
+                        (clockSize * if (mediaControls == null && settings.clockStyle in TALL) 1.6f else 1.17f).dp, room,
+                        p, settings.clockColorRgb?.let { timeColor }, settings.animationsEnabled,
+                    ) else Text(
                         text = time,
                         color = timeColor,
                         fontFamily = clockFontFamily(settings.clockFont),
                         fontWeight = if (settings.clockBold) FontWeight.Bold else FontWeight.Light,
                         fontSize = clockSize.sp,
                     )
-                    if (!settings.clock24h) {
+                    if (!settings.clock24h && settings.clockStyle !in WITHOUT_AM_PM) {
                         Text(
                             text = if (now.hour < 12) "AM" else "PM",
                             color = p.muted,
