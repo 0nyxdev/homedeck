@@ -151,12 +151,12 @@ private fun Log(state: DoodleState, font: Paint, px: Int, chosen: String?, modif
         val marks = state.log.takeLast(44)
         marks.forEachIndexed { i, item ->
             val at = state.log.size - marks.size + i
-            val y = TALL - 10f - (marks.size - i) * 5
+            val y = TALL - 3f - (marks.size - i) * 5
             val own = if (item.paper == null) Dark else Color(item.colour.argb)
             drawRect(if (at in inView) own else lerp(Ground, own, .35f), Offset(4f * px, y * px), Size((if (item.paper == null) 4f else 7f) * px, 3f * px))
         }
     }.clipToBounds()) {
-        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(u * 15, u * 6, u * 15, u * 10), verticalArrangement = Arrangement.spacedBy(u * 4, Alignment.Bottom)) {
+        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(u * 15, u * TOP, u * 15, u * (TOP + 1)), verticalArrangement = Arrangement.spacedBy(u * 4, Alignment.Bottom)) {
             item("title") {
                 Spacer(Modifier.fillMaxWidth().height(u * (if (state.alone) 108 else 60)).semantics { contentDescription = if (state.alone) ALONE.joinToString(" ") else "Doodles" }.drawBehind {
                     drawIntoCanvas {
@@ -272,18 +272,19 @@ private class Key(val label: String, val x: Int, val y: Int, val w: Int, val h: 
 
 private const val PAPER_X = 28
 private const val PAPER_Y = 5
-private const val KEYS_Y = 91
-private const val ROW = 27
-private const val TOOL_H = 27
+/** One height for keys and tools: three tools beside the paper, and the other five each beside a row of keys. */
+private const val ROW = 29
+private const val TOP = 4
+private const val KEYS_Y = TOP + 3 * ROW
 
 /** Tapped once it holds for one letter, twice for all of them. */
 private enum class Shift { NONE, ONE, ALL }
 
-private val ACTIONS = listOf(Key("CLEAR", 27, KEYS_Y + 4 * ROW, 43, ROW), Key("RETRIEVE", 70, KEYS_Y + 4 * ROW, 64, ROW), Key(" ", 134, KEYS_Y + 4 * ROW, 34, ROW), Key("↵", 168, KEYS_Y + 4 * ROW, 24, ROW), Key("SEND", 192, KEYS_Y + 4 * ROW, 45, ROW))
-private val TOOLS = List(8) { Key("$it", 1, 4 + it * (TOOL_H + 1) + if (it > 3) 4 else 0, 23, TOOL_H) }
+private val ACTIONS = listOf(Key("CLEAR", 27, KEYS_Y + 4 * ROW, 43, ROW), Key("RETRIEVE", 70, KEYS_Y + 4 * ROW, 64, ROW), Key(" ", 134, KEYS_Y + 4 * ROW, 34, ROW), Key("↵", 168, KEYS_Y + 4 * ROW, 24, ROW), Key("SEND", 192, KEYS_Y + 4 * ROW, 46, ROW))
+private val TOOLS = List(8) { Key("$it", 3, TOP + it * ROW, 21, ROW) }
 
 private fun keysOf(board: Int): List<Key> = KEYBOARDS[board].flatMapIndexed { row, letters ->
-    letters.mapIndexed { i, c -> Key(when (c) { '⌫' -> DEL; '⇧' -> CAPS; else -> if (board == 3) "$c\uFE0E" else "$c" }, 27 + i * 21, KEYS_Y + row * ROW, 21, ROW) }
+    letters.mapIndexed { i, c -> Key(when (c) { '⌫' -> DEL; '⇧' -> CAPS; else -> if (board == 3) "$c\uFE0E" else "$c" }, 27 + i * 21, KEYS_Y + row * ROW, if (i == 9) 22 else 21, ROW) }
 } + ACTIONS
 
 /** Every letter there is a key for. */
