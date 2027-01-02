@@ -25,6 +25,7 @@ Architecture note: the device CPU may be 64-bit capable, but the TWRP tree indic
 - Screen density (dpi): not verified. Do not assume 960 px = 960 dp.
 - Backlight control path (sysfs or other): not verified. Do not use a guessed path.
 - Ambient light sensor: not verified; presence unknown. Automatic brightness is omitted unless verified.
+- Front camera: works on the 2026-11-01 `cronos` LineageOS build (camera2, tested 2027-01-02). Single 176x144 captures at 2 a second cost about 6% of one core in the camera HAL, a continuous stream about 13%. The person model (`device/PersonModel.kt`) takes about 75-100 ms a look: after movement, every 2 seconds while someone is here, and once a minute otherwise. Low light and long-term use not verified.
 - Speaker output level and audibility under LineageOS: not verified.
 - Touch, Wi-Fi reconnect, boot behaviour, screen-off behaviour: not verified.
 

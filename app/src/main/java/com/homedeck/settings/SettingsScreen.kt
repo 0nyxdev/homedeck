@@ -206,6 +206,7 @@ internal fun SettingsScreen(
     phoneStatus: String? = null,
     /** The light sensor's reading now, in lux; null without a sensor or reading yet. */
     roomLux: Float? = null,
+    someoneHere: Boolean? = null,
     /** The page for the PC's screen is on, so it has a place in the order. */
     pcScreen: Boolean = false,
 ) {
@@ -403,6 +404,17 @@ internal fun SettingsScreen(
                             }
                             Group("Camera cover", footer = "The night look and brightness, at any hour. Alarms keep their own brightness.") {
                                 ToggleRow("Dim while the cover is closed", d.cameraCoverDims) { d = d.copy(cameraCoverDims = it) }
+                            }
+                            Group(
+                                "When someone is here",
+                                footer = "The camera looks for a person and turns the screen to full brightness, then back to your usual level when they leave. It is off at night, " +
+                                    "while muted, with the screen off or the cover closed. Pictures are never saved or sent.",
+                            ) {
+                                ToggleRow("Full brightness", d.presenceBright) { d = d.copy(presenceBright = it) }
+                                if (d.presenceBright) {
+                                    IntRow("Nobody here after", d.presenceHoldMinutes, "min") { d = d.copy(presenceHoldMinutes = it) }
+                                    InfoRow("Now", when (someoneHere) { true -> "Person detected"; false -> "Nobody seen"; null -> "Camera off" })
+                                }
                             }
                             Group("When idle", footer = "0 turns a timer off.") {
                                 IntRow("Dim after", d.inactivityDimMinutes, "min") { d = d.copy(inactivityDimMinutes = it) }

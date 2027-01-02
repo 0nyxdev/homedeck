@@ -86,6 +86,7 @@ See the [glucose alert audit](GLUCOSE_ALERT_AUDIT.md) for the December 2026 emul
 - [ ] OUTSTANDING: live LibreLinkUp authentication against a real follower account (including terms-acceptance handling)
 - [ ] UNVERIFIED: backlight sysfs path and permissions on LineageOS (not guessed; TWRP tree does not give it). Night dimming uses window brightness only.
 - [ ] UNVERIFIED: ambient light sensor presence
+- [ ] UNVERIFIED: brighten when someone is here (`device/HumanPresence.kt`) seeing a real person, in HomeDeck itself. Camera, model and brightness bar run on the device
 - [ ] UNVERIFIED: real speaker alarm volume and audibility
 - [ ] UNVERIFIED: 32-bit ARM runtime of the built APK on device
 - [ ] OUTSTANDING: 7-day soak test, memory/CPU measurements

@@ -18,6 +18,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Brighten when someone is here: off by default, pictures never leave memory. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
     <!-- Android 11 package visibility: LAUNCHER lets remote support see Tailscale, HOME lets Settings find other home screens. -->
     <queries>
         <intent>

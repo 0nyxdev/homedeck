@@ -124,8 +124,21 @@ open class HomeDeckApp : Application() {
         updater.start(scope)
     }
 
+    /** Whether the camera sees someone, or null while it isn't looking. Kept by the home screen. */
+    val someoneHere = MutableStateFlow<Boolean?>(null)
+
     /** Screen brightness 0-1 as last set by the home screen, or -1 before it has. */
-    @Volatile var screenBrightness = -1f
+    val screenLevel = MutableStateFlow(-1f)
+    val screenBrightness get() = screenLevel.value
+
+    /** The share of the day brightness in use for the room's light, 0-1. Kept by the home screen. */
+    val roomScale = MutableStateFlow(1f)
+
+    /** A brightness dragged to while someone is here, in place of full, until they leave. */
+    val hereLevel = MutableStateFlow<Float?>(null)
+
+    /** Goes up when the brightness bar is let go, so the screen and the bar settle on the real level even if it didn't change. */
+    val brightnessSet = MutableStateFlow(0)
 
     /** Whether the screen has its night look and brightness now. */
     val night = MutableStateFlow(false)

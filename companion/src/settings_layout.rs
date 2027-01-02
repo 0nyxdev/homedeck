@@ -27,6 +27,7 @@ pub const PAGES: &[Page] = &[
         group("Appearance", "", &["themeMode", "nightStyle", "animationsEnabled"]),
         group("Brightness", "", &["dayBrightnessPercent", "nightBrightness"]),
         group("Camera cover", "The night look and brightness, at any hour. Alarms keep their own brightness.", &["cameraCoverDims"]),
+        group("When someone is here", "The camera looks for a person. Pictures are never saved or sent.", &["presenceBright", "presenceHoldMinutes"]),
         group("When idle", "", &["inactivityDimMinutes", "screenTimeoutMinutes"]),
         group("Room light", "Uses the light sensor above the Echo Show's screen.",
             &["ambientDim", "litRoomOverridesNight", "darkScreenOff", "darkScreenOffMinutes", "darkLux", "fullLux"]),
@@ -129,6 +130,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
     let off = |k: &str| is_not(k, "true");
     match key {
         "quietWeekendStartHour" | "quietWeekendEndHour" if off("quietWeekendSeparate") => Some("quietWeekendSeparate"),
+        "presenceHoldMinutes" if off("presenceBright") => Some("presenceBright"),
         "darkScreenOffMinutes" if off("darkScreenOff") => Some("darkScreenOff"),
         "offStartHour" | "offEndHour" if off("offHours") => Some("offHours"),
         "darkLux" | "fullLux" if off("ambientDim") && off("darkScreenOff") && off("litRoomOverridesNight") => Some("ambientDim"),
@@ -148,7 +150,7 @@ pub fn idle_because(key: &str, value: impl Fn(&str) -> Option<String>) -> Option
 
 /// Settings drawn indented, under the one they depend on.
 pub fn is_child(key: &str) -> bool {
-    key.starts_with("background") || matches!(key, "offStartHour" | "offEndHour" | "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "alarmFromHour" | "alarmToHour"
+    key.starts_with("background") || matches!(key, "offStartHour" | "offEndHour" | "quietWeekendStartHour" | "quietWeekendEndHour" | "darkScreenOffMinutes" | "presenceHoldMinutes" | "alarmFromHour" | "alarmToHour"
         | "alarmWeekendSeparate" | "alarmWeekendFromHour" | "alarmWeekendToHour" | "alarmPhoneCheckSeconds" | "alarmHigh" | "alarmNoData" | "homeEntities" | "homeGroups" | "kumaUrl" | "haWeatherEntity" | "musicOpens" | "musicBars" | "musicLyrics" | "nerdoChatOpens" | "nerdoChatSounds" | "nerdoChatColour")
 }
 

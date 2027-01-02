@@ -23,6 +23,8 @@ HomeDeck handles glucose data and smart-home credentials. It is a personal devic
 - **Signing in to Home Assistant:** on its own page, in a browser that opens no other address, or in the PC's browser from the companion. HomeDeck sees a one-time code, never the password, and swaps it for a long-lived token of its own, listed in the user's Home Assistant profile and removable there. Started from the PC, only the code passes through it, to a random loopback port and checked against the attempt's own `state`; the Show makes and keeps the token. A refused token is not tried again.
 - **Home page (off by default):** switches only lights, switches, fans, input booleans, scripts, scenes, buttons and thermostats that the user listed. Locks, covers and everything else are only shown. Uptime Kuma is read from a public status page, without a login.
 
+- **Camera (off by default):** Settings → Display → When someone is here. Needs the CAMERA permission. Open only while HomeDeck is in front and not at night, muted or with the screen off. Each 176x144 picture is checked on the device for movement and a person, in memory; nothing is stored, logged or sent.
+
 ## Gaps (not yet fixed)
 
 - **Pairing trusts the first PC found.** An unpaired Show asks the first companion that answers, and only the PC confirms. A hostile device on the network could answer first. Check the PC name on the Show.

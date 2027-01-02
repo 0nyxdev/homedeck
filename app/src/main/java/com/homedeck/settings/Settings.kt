@@ -57,6 +57,7 @@ object SettingsLimits {
     val INACTIVITY_MINUTES = 0..120
     val DARK_LUX = 0..100
     val DARK_OFF_MINUTES = 1..60
+    val PRESENCE_HOLD_MINUTES = 1..60
     val DAYS = 0..ALL_DAYS
     val FULL_LUX = 2..2000
     val SCREEN_TIMEOUT_MINUTES = 0..120
@@ -168,6 +169,10 @@ data class Settings(
     val litRoomOverridesNight: Boolean = true,
     /** The night look and brightness while the camera cover is closed, whatever the hour or the light. */
     val cameraCoverDims: Boolean = true,
+    /** Full brightness outside night mode while the camera sees someone moving. */
+    val presenceBright: Boolean = false,
+    /** How long after the last movement someone still counts as here. */
+    val presenceHoldMinutes: Int = 5,
     /** Tailscale running, so the Show can be reached for remote support. Needs HomeDeck as device owner. */
     val remoteSupport: Boolean = true,
     /** Turn the screen off once the room has been dark for two minutes. */
@@ -279,6 +284,7 @@ fun Settings.validationError(): String? = when {
         quietWeekendStartHour !in SettingsLimits.HOURS || quietWeekendEndHour !in SettingsLimits.HOURS ||
         offStartHour !in SettingsLimits.HOURS || offEndHour !in SettingsLimits.HOURS -> "Night hours must be 0-23"
     quietDays !in SettingsLimits.DAYS -> "Unknown quiet days"
+    presenceHoldMinutes !in SettingsLimits.PRESENCE_HOLD_MINUTES -> "Nobody-here time must be 1-60 minutes"
     darkScreenOffMinutes !in SettingsLimits.DARK_OFF_MINUTES -> "Dark screen-off must be 1-60 minutes"
     alarmFromHour !in SettingsLimits.HOURS || alarmToHour !in SettingsLimits.HOURS ||
         alarmWeekendFromHour !in SettingsLimits.HOURS || alarmWeekendToHour !in SettingsLimits.HOURS -> "Alarm hours must be 0-23"

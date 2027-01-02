@@ -26,6 +26,21 @@ class ScreenTest {
     }
 
     @Test
+    fun someoneHereBrightensTheDayOnly() {
+        assertEquals("over the room and the idle dimming", 1f, screenLevel(s, false, false, true, false, .5f, here = 1f), 1e-4f)
+        assertEquals(.06f, screenLevel(s, false, true, false, false, 1f, here = 1f), 1e-4f)
+        assertEquals("mute still dims", .1f, screenLevel(s, false, false, false, true, 1f, here = 1f), 1e-4f)
+        assertEquals(0f, screenLevel(s, true, false, false, false, 1f, here = 1f), 0f)
+    }
+
+    @Test
+    fun theBrightnessBarAllowsForTheRoom() {
+        assertEquals(60, dayBrightnessFor(30, .5f))
+        assertEquals("never past full", 100, dayBrightnessFor(80, .5f))
+        assertEquals(.3f, level(s.copy(dayBrightnessPercent = dayBrightnessFor(30, .5f)), room = .5f), 1e-4f)
+    }
+
+    @Test
     fun onlyOffIsBlack() {
         assertEquals(0f, level(off = true, muted = true), 0f)
         assertEquals(.01f, level(s.copy(nightBrightness = 0), night = true), 1e-4f)

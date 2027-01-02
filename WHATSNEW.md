@@ -3,6 +3,8 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- Full brightness while someone is in front of the Echo Show, then back to auto when they leave. Turn it on in Settings, under Display. It uses the camera; pictures are never saved or sent.
+- The brightness bar in Quick actions shows the real brightness as it changes, and why.
 - The game wheel's button now says Plan a game night, and the reminders to invite friends are gone.
 - Plan a game night with your friends: press Game night on the game wheel and pick a day. A bell tells them, and it is on once everyone says yes. The clock shows when it is, and the bell reminds you on the day. You can also plan it in the companion, under Game wheel.
 - Your next calendar event on the clock, from Google or Outlook, without signing in: paste the private calendar link in the companion, under Clock. Add a game night to either calendar from its screen.
