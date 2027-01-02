@@ -9,6 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
@@ -30,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.graphics.graphicsLayer
@@ -463,6 +467,31 @@ internal fun UpdateButton(update: UpdateState, modifier: Modifier, onClick: () -
     }
 }
 
+/** A small bell in the corner while a NerdoChat message waits. It swings as one arrives ([arrived] goes up), then hangs still. Never over the PC's screen. */
+@Composable
+private fun NerdoChatBell(arrived: Int, pagerState: PagerState, pages: List<Page>, modifier: Modifier, onClick: () -> Unit) {
+    val shown by remember(pages) { derivedStateOf {
+        // Both pages in a swipe: not over the edge of the PC's screen either.
+        val at = pagerState.currentPage
+        val beside = at + pagerState.currentPageOffsetFraction.compareTo(0f)
+        pages.getOrNull(at) != Page.NERDOCHAT && pages.getOrNull(at) != Page.SCREEN && pages.getOrNull(beside) != Page.SCREEN
+    } }
+    if (!shown) return
+    val swing = remember { Animatable(0f) }
+    LaunchedEffect(arrived) {
+        for (to in listOf(22f, -22f, 18f, -18f, 12f, -12f, 6f, 0f)) swing.animateTo(to, tween(130))
+    }
+    Box(modifier.size(48.dp, 36.dp).clickable(role = Role.Button, onClickLabel = "Open NerdoChat", onClick = onClick).semantics { contentDescription = "New NerdoChat message" }) {
+        Icon(
+            Icons.Filled.Notifications, null, tint = LocalPalette.current.text,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 6.dp).size(20.dp).graphicsLayer {
+                rotationZ = swing.value
+                transformOrigin = TransformOrigin(.5f, 0f)
+            },
+        )
+    }
+}
+
 @Composable
 private fun PageDots(pagerState: PagerState, pages: List<Page>, modifier: Modifier, onTap: (Page) -> Unit) {
     val p = LocalPalette.current
@@ -569,7 +598,14 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
     val nerdoChatSound = rememberNerdoChatSounds {
         !latest.nerdoChatSounds || covered || app.muteButton.value || AlarmController.status.value.sounding != null || atNight()
     }
+    /** The count of touches when the last message arrived, until someone has seen it; -1 when nothing is waiting. */
+    var unseen by rememberSaveable { mutableIntStateOf(-1) }
+    var arrived by remember { mutableIntStateOf(0) }
     val nerdoChat = rememberNerdoChat(pcPairing, settings.nerdoChatPage, room = { !covered && !settingsShown && currentPage() == Page.NERDOCHAT }) { events ->
+        if (NerdoChatEvent.MESSAGE in events) {
+            unseen = touches.intValue
+            arrived++
+        }
         // As with music: nobody is moved off something they are using, nor is the clock changed at night.
         if (NerdoChatEvent.MESSAGE in events && latest.nerdoChatOpens && currentPage() == Page.CLOCK && !settingsShown && !covered && !pongus && !pagerState.isScrollInProgress && !atNight()) goTo(Page.NERDOCHAT)
         nerdoChatSound(when {
@@ -577,6 +613,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
             NerdoChatEvent.ENTER in events -> Sound.ENTER
             else -> Sound.LEAVE
         })
+    }
+
+    // Seen once the page is touched: it also opens by itself, and returns to the clock, with nobody there.
+    LaunchedEffect(Unit) {
+        snapshotFlow { unseen >= 0 && touches.intValue != unseen && currentPage() == Page.NERDOCHAT && !covered }.collect { if (it) unseen = -1 }
     }
 
     LaunchedEffect(pagerState) {
@@ -731,6 +772,8 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
         if (settings.glucoseEnabled && settings.alarmPhoneBluetooth.isNotBlank() && settings.alarmEnabled && !muted) {
             PhoneIndicator(app, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 3.dp))
         }
+
+        if (unseen >= 0 && Page.NERDOCHAT in pages) NerdoChatBell(arrived, pagerState, pages, Modifier.align(Alignment.BottomEnd).then(shifted)) { goTo(Page.NERDOCHAT) }
 
         if (overview) PageOverview(pages, currentPage(), shots, onClose = { overview = false }, onPick = {
             overview = false

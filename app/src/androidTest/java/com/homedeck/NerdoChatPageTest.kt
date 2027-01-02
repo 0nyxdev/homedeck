@@ -13,6 +13,7 @@ import com.homedeck.nerdochat.allLetters
 import com.homedeck.nerdochat.paperOf
 import com.homedeck.nerdochat.pixelPaint
 import com.homedeck.nerdochat.status
+import com.homedeck.settings.Page
 import com.homedeck.settings.Settings
 import com.homedeck.settings.ThemeMode
 import kotlinx.coroutines.flow.first
@@ -154,9 +155,29 @@ class NerdoChatPageTest {
                     device.pressBack()
                     SystemClock.sleep(2_000)
                     assertFalse("Still counted as there", inRoom.get())
+                    // It had been touched, so nothing waits. With the page kept closed, the next one rings.
+                    val bell = By.desc("New NerdoChat message")
+                    assertFalse("A bell for a message that was seen", device.hasObject(bell))
+                    runBlocking { app.settingsRepo.save(app.settingsRepo.settings.first().copy(nerdoChatOpens = false)) }
+                    messages += """{"id":"d${messages.size + 1}","from":"p2","name":"Ross","colour":8,"at":9,"png":"$smile"}"""
+                    assertTrue("No bell", device.wait(Until.hasObject(bell), 12_000))
+                    SystemClock.sleep(1_500)
+                    app.pcScreen.value = true
+                    SystemClock.sleep(1_000)
+                    runBlocking { app.pageMoves.emit(PageMove(Page.SCREEN, null)) }
+                    assertTrue("A bell over the PC's screen", device.wait(Until.gone(bell), 3_000))
+                    runBlocking { app.pageMoves.emit(PageMove(Page.CLOCK, null)) }
+                    assertTrue("The bell did not come back", device.wait(Until.hasObject(bell), 3_000))
+                    device.findObject(bell).click()
+                    assertTrue("The bell did not open the page", device.wait(Until.hasObject(By.desc("Drawing paper and keyboard")), 5_000) && device.wait(Until.gone(bell), 3_000))
+                    SystemClock.sleep(1_500)
+                    device.pressBack()
+                    SystemClock.sleep(1_500)
+                    assertFalse("The bell stayed", device.hasObject(bell))
                 }
             }
         } finally {
+            app.pcScreen.value = false
             runBlocking {
                 app.settingsRepo.setPcPairing(originalPairing)
                 app.settingsRepo.save(original)
