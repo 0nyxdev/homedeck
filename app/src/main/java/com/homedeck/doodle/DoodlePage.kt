@@ -2,8 +2,9 @@ package com.homedeck.doodle
 
 import android.graphics.Paint
 import android.graphics.Rect
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -38,8 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
@@ -51,6 +54,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -63,6 +67,7 @@ import com.homedeck.media.PcClient
 import com.homedeck.media.PcPairing
 import com.homedeck.settings.DoodleColour
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -78,6 +83,7 @@ private const val TALL = 240
 private val Ground = Color(0xFFDCDCE4)
 private val Stripe = Color(0xFFD2D2DC)
 private val Edge = Color(0xFF8E8E9C)
+private val Shade = Color(0xFFDADAE6)
 private val Dark = Color(0xFF2C2C34)
 
 /** Follows friends' doodles for as long as the page is turned on: closely while [room] says it is open, and now and then otherwise. */
@@ -108,7 +114,8 @@ internal fun rememberDoodles(code: String?, on: Boolean, room: () -> Boolean, on
 /** Draw and write to friends: what they sent on the left, and the paper, pens and letters on the right. */
 @Composable
 internal fun DoodlePage(state: DoodleState?, colour: DoodleColour, sound: (Sound) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(Ground), Alignment.Center) {
+    // Past its edges too: every page moves by a pixel or few against burn-in.
+    BoxWithConstraints(Modifier.fillMaxSize().drawBehind { drawRect(Ground, Offset(-20f, -20f), Size(size.width + 40, size.height + 40)) }, Alignment.Center) {
         // Whole pixels only, or the letters blur.
         val whole = with(LocalDensity.current) { minOf(maxHeight.roundToPx() / TALL, maxWidth.roundToPx() / (2 * HALF)) }.coerceAtLeast(1)
         val u = with(LocalDensity.current) { whole.toDp() }
@@ -122,15 +129,17 @@ internal fun DoodlePage(state: DoodleState?, colour: DoodleColour, sound: (Sound
             val context = LocalContext.current
             val font = remember { pixelPaint(context) }
             val ink = remember { Ink(font) }
-            Log(state, font, whole, Modifier.size(u * HALF, u * TALL)) { ink.copy(it); sound(Sound.COPY) }
-            Composer(state, name, colour, font, ink, whole.toFloat(), sound, Modifier.size(u * HALF, u * TALL))
+            /** The one RETRIEVE takes; the latest while none is tapped. */
+            var chosen by remember { mutableStateOf<String?>(null) }
+            Log(state, font, whole, chosen, Modifier.size(u * HALF, u * TALL)) { chosen = it.takeIf { it != chosen }; sound(Sound.TOOL) }
+            Composer(state, name, colour, font, ink, whole.toFloat(), sound, { chosen }, { chosen = null }, Modifier.size(u * HALF, u * TALL))
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** What was sent, under the page's name, with a mark for each beside it: dark for those in view. */
 @Composable
-private fun Log(state: DoodleState, font: Paint, px: Int, modifier: Modifier, onCopy: (android.graphics.Bitmap) -> Unit) {
+private fun Log(state: DoodleState, font: Paint, px: Int, chosen: String?, modifier: Modifier, onChoose: (String) -> Unit) {
     val u = with(LocalDensity.current) { px.toDp() }
     val list = rememberLazyListState()
     val last = state.log.lastOrNull()?.key
@@ -138,11 +147,29 @@ private fun Log(state: DoodleState, font: Paint, px: Int, modifier: Modifier, on
     Box(modifier.drawBehind {
         for (y in 0 until TALL step 4) drawRect(Stripe, Offset(0f, y * px * 1f), size.copy(height = 2f * px))
         drawRect(Edge, Offset((HALF - 2f) * px, 0f), size.copy(width = 1f * px))
-    }) {
-        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(u * 12, u * 6, u * 14, u * 10), verticalArrangement = Arrangement.spacedBy(u * 4, Alignment.Bottom)) {
+        val inView = list.layoutInfo.visibleItemsInfo.map { it.index - 1 }.toSet()
+        val marks = state.log.takeLast(44)
+        marks.forEachIndexed { i, item ->
+            val at = state.log.size - marks.size + i
+            val y = TALL - 10f - (marks.size - i) * 5
+            val own = if (item.paper == null) Dark else Color(item.colour.argb)
+            drawRect(if (at in inView) own else lerp(Ground, own, .35f), Offset(4f * px, y * px), Size((if (item.paper == null) 4f else 7f) * px, 3f * px))
+        }
+    }.clipToBounds()) {
+        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(u * 15, u * 6, u * 15, u * 10), verticalArrangement = Arrangement.spacedBy(u * 4, Alignment.Bottom)) {
+            item("title") {
+                Spacer(Modifier.fillMaxWidth().height(u * (if (state.alone) 108 else 60)).semantics { contentDescription = if (state.alone) ALONE.joinToString(" ") else "Doodles" }.drawBehind {
+                    drawIntoCanvas {
+                        it.nativeCanvas.scale(px.toFloat(), px.toFloat())
+                        it.nativeCanvas.title(font)
+                        font.color = Dark.toArgb()
+                        if (state.alone) ALONE.forEachIndexed { i, line -> it.nativeCanvas.drawText(line, ((PAPER_W + 2 - font.width(line)) / 2).toFloat(), 68f + i * 15, font) }
+                    }
+                })
+            }
             items(state.log, { it.key }, { it.paper == null }) { item ->
                 val paper = item.paper
-                if (paper == null) Spacer(Modifier.fillMaxWidth().height(u * LINE_H).semantics { contentDescription = item.note + item.name }.drawBehind {
+                if (paper == null) Spacer(Modifier.animateItem().fillMaxWidth().height(u * LINE_H).semantics { contentDescription = item.note + item.name }.drawBehind {
                     drawRect(Dark)
                     drawIntoCanvas {
                         it.nativeCanvas.scale(px.toFloat(), px.toFloat())
@@ -153,22 +180,49 @@ private fun Log(state: DoodleState, font: Paint, px: Int, modifier: Modifier, on
                     }
                 })
                 else Spacer(
-                    Modifier.width(u * (PAPER_W + 2)).height(u * (item.rows * LINE_H + 2))
-                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Copy to your paper") { onCopy(paper) }
-                        .semantics { contentDescription = "Doodle from ${item.name}" }
+                    Modifier.animateItem().width(u * (PAPER_W + 2)).height(u * (item.rows * LINE_H + 2))
+                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Choose for RETRIEVE") { onChoose(item.key) }
+                        .semantics { contentDescription = "Doodle from ${item.name}"; selected = item.key == chosen }
                         .drawBehind {
                             drawIntoCanvas {
                                 it.nativeCanvas.scale(px.toFloat(), px.toFloat())
                                 it.nativeCanvas.paper(1, 1, item.rows, item.colour.argb, item.name, paper, font)
+                                if (item.key == chosen) it.nativeCanvas.frame(item.rows * LINE_H + 2)
                             }
                         },
                 )
             }
         }
-        if (state.alone) {
-            Text("Only you so far. Invite friends in HomeDeck Companion, under Game wheel.", Modifier.align(Alignment.TopCenter).background(Ground).padding(8.dp), color = Dark, fontSize = 14.sp, textAlign = TextAlign.Center)
-        }
     }
+}
+
+private val ALONE = listOf("Only you so far. Invite friends", "in HomeDeck Companion, under", "Game wheel.")
+
+private const val TITLE = "Doodles"
+
+/** The page's name in big letters, each in a colour of its own, with a dark edge. */
+private fun android.graphics.Canvas.title(font: Paint) {
+    save()
+    scale(3f, 3f)
+    var x = ((PAPER_W + 2) / 3 - font.width(TITLE)) / 2f
+    TITLE.forEachIndexed { i, c ->
+        font.color = Dark.toArgb()
+        for (dx in -1..1) for (dy in -1..2) drawText("$c", x + dx / 3f, 14f + dy / 3f, font)
+        font.color = android.graphics.Color.HSVToColor(floatArrayOf(i * 360f / TITLE.length, .75f, 1f))
+        drawText("$c", x, 14f, font)
+        x += font.measureText("$c")
+    }
+    restore()
+}
+
+/** Round the chosen doodle, two pixels thick. */
+private fun android.graphics.Canvas.frame(h: Int) {
+    val w = PAPER_W + 2
+    val colour = Dark.toArgb()
+    box(0, 0, w, 2, colour)
+    box(0, h - 2, w, 2, colour)
+    box(0, 0, 2, h, colour)
+    box(w - 2, 0, 2, h, colour)
 }
 
 private val plain = Paint().apply { isAntiAlias = false }
@@ -184,8 +238,8 @@ private fun android.graphics.Canvas.round(x: Int, y: Int, w: Int, h: Int, colour
     box(x, y + 1, w, h - 2, colour)
 }
 
-/** Ruled paper with someone's name on its corner, in their colour. [x] and [y] are of the paper inside its frame. */
-private fun android.graphics.Canvas.paper(x: Int, y: Int, rows: Int, colour: Int, name: String, ink: android.graphics.Bitmap, font: Paint) {
+/** Ruled paper with someone's name on its corner, in their colour; the ink is [lift] further up, on its way out. [x] and [y] are of the paper inside its frame. */
+private fun android.graphics.Canvas.paper(x: Int, y: Int, rows: Int, colour: Int, name: String, ink: android.graphics.Bitmap, font: Paint, lift: Int = 0) {
     val h = rows * LINE_H
     val own = Color(colour)
     round(x - 1, y - 1, PAPER_W + 2, h + 2, colour)
@@ -196,7 +250,7 @@ private fun android.graphics.Canvas.paper(x: Int, y: Int, rows: Int, colour: Int
     round(x, y, tab - 2, LINE_H - 1, lerp(Color.White, own, .25f).toArgb())
     font.color = lerp(own, Color.Black, .35f).toArgb()
     drawText(name, x + 3f, y + BASELINE - 1, font)
-    drawBitmap(ink, Rect(0, 0, PAPER_W, h), Rect(x, y, x + PAPER_W, y + h), null)
+    if (lift < h) drawBitmap(ink, Rect(0, lift, PAPER_W, h), Rect(x, y, x + PAPER_W, y + h - lift), null)
 }
 
 private enum class Tool { PEN, RAINBOW, RUBBER }
@@ -225,7 +279,7 @@ private const val TOOL_H = 27
 /** Tapped once it holds for one letter, twice for all of them. */
 private enum class Shift { NONE, ONE, ALL }
 
-private val ACTIONS = listOf(Key("CLEAR", 27, KEYS_Y + 4 * ROW, 40, ROW), Key("RETRIEVE", 67, KEYS_Y + 4 * ROW, 61, ROW), Key(" ", 128, KEYS_Y + 4 * ROW, 33, ROW), Key("↵", 161, KEYS_Y + 4 * ROW, 24, ROW), Key("SEND", 185, KEYS_Y + 4 * ROW, 52, ROW))
+private val ACTIONS = listOf(Key("CLEAR", 27, KEYS_Y + 4 * ROW, 43, ROW), Key("RETRIEVE", 70, KEYS_Y + 4 * ROW, 64, ROW), Key(" ", 134, KEYS_Y + 4 * ROW, 34, ROW), Key("↵", 168, KEYS_Y + 4 * ROW, 24, ROW), Key("SEND", 192, KEYS_Y + 4 * ROW, 45, ROW))
 private val TOOLS = List(8) { Key("$it", 1, 4 + it * (TOOL_H + 1) + if (it > 3) 4 else 0, 23, TOOL_H) }
 
 private fun keysOf(board: Int): List<Key> = KEYBOARDS[board].flatMapIndexed { row, letters ->
@@ -236,7 +290,7 @@ private fun keysOf(board: Int): List<Key> = KEYBOARDS[board].flatMapIndexed { ro
 internal fun allLetters() = KEYBOARDS.indices.flatMap(::keysOf).map { it.label }.filter { it.codePointCount(0, it.length) == 1 && it !in " ↵" || it.endsWith('\uFE0E') }
 
 @Composable
-private fun Composer(state: DoodleState, name: String, colour: DoodleColour, font: Paint, ink: Ink, px: Float, sound: (Sound) -> Unit, modifier: Modifier) {
+private fun Composer(state: DoodleState, name: String, colour: DoodleColour, font: Paint, ink: Ink, px: Float, sound: (Sound) -> Unit, chosen: () -> String?, onRetrieved: () -> Unit, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var tool by remember { mutableStateOf(Tool.PEN) }
     var thick by remember { mutableStateOf(true) }
@@ -246,6 +300,8 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
     /** A letter on its way from the keyboard to the paper, and where it is. */
     var carried by remember { mutableStateOf<Pair<String, Offset>?>(null) }
     var sending by remember { mutableStateOf(false) }
+    val lift = remember { Animatable(0f) }
+    var again by remember { mutableStateOf<Job?>(null) }
     /** Typed before there is a name to send under. */
     var newName by remember { mutableStateOf("") }
     val naming by rememberUpdatedState(name.isEmpty())
@@ -277,7 +333,9 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
             val sent = state.send(own, ink)
             play(if (sent) Sound.SEND else Sound.NO)
             if (sent) {
+                lift.animateTo(PAPER_H.toFloat(), tween(220, easing = LinearEasing)) // up and away, to the other screen
                 ink.clear()
+                lift.snapTo(0f)
                 state.refresh(true)
             }
             sending = false
@@ -291,7 +349,7 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
         val worked = when (key.label) {
             "SEND" -> { send(); return null }
             "CLEAR" -> { ink.clear(); newName = ""; play(Sound.CLEAR); return null }
-            "RETRIEVE" -> state.log.lastOrNull { it.paper != null }?.takeIf { !naming }?.let { ink.copy(it.paper!!); play(Sound.COPY); return null } != null
+            "RETRIEVE" -> (state.log.firstOrNull { it.key == chosen() } ?: state.log.lastOrNull { it.paper != null })?.takeIf { !naming }?.let { ink.copy(it.paper!!); onRetrieved(); play(Sound.COPY); return null } != null
             DEL -> if (naming) newName.isNotEmpty().also { newName = newName.dropLast(1) } else ink.backspace()
             CAPS -> { shift = Shift.entries[(shift.ordinal + 1) % 3]; true }
             "↵" -> !naming && ink.newLine()
@@ -357,7 +415,17 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
                 letter = null
                 carried = null
                 val t = TOOLS.indexOfFirst { it.has(x, y) }
-                if (t >= 0) choose(t) else shown.firstOrNull { it.has(x, y) }?.let { letter = press(it) }
+                if (t >= 0) choose(t) else shown.firstOrNull { it.has(x, y) }?.let { key ->
+                    letter = press(key)
+                    again?.cancel()
+                    if (key.label == DEL) again = scope.launch {
+                        delay(450)
+                        while (pressed === key) {
+                            press(key)
+                            delay(80)
+                        }
+                    }
+                }
             }
             touch(down.id, down.position)
             do {
@@ -374,6 +442,7 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
                     c.consume()
                 }
             } while (event.changes.any { it.pressed })
+            again?.cancel()
             pressed = null
             carried = null
         }
@@ -387,6 +456,8 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
             fun face(key: Key, chosen: Boolean) {
                 c.round(key.x, key.y, key.w - 1, key.h - 1, if (chosen) accent else Edge.toArgb())
                 c.round(key.x + 1, key.y + 1, key.w - 3, key.h - 3, if (chosen) pale else 0xFFFFFFFF.toInt())
+                // Lit from above.
+                c.box(key.x + 1, key.y + key.h - 4, key.w - 3, 2, if (chosen) lerp(Color(pale), Color(accent), .25f).toArgb() else Shade.toArgb())
             }
             fun label(key: Key, text: String, colour: Int = Dark.toArgb()) {
                 font.color = colour
@@ -403,7 +474,7 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
                     else -> label(key, KEYBOARD_NAMES[i - 4])
                 }
             }
-            c.paper(PAPER_X, PAPER_Y, LINES, accent, if (naming) "Your name?" else tabName, ink.bitmap, font)
+            c.paper(PAPER_X, PAPER_Y, LINES, accent, if (naming) "Your name?" else tabName, ink.bitmap, font, lift.value.toInt())
             font.color = android.graphics.Color.BLACK
             if (naming) {
                 c.drawText(newName + "_", PAPER_X + 8f, PAPER_Y + LINE_H * 2 + BASELINE, font)
@@ -415,6 +486,7 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
                 if (key === pressed) c.round(key.x + 1, key.y + 1, key.w - 3, key.h - 3, accent)
                 val dark = if (key === pressed) 0xFFFFFFFF.toInt() else Dark.toArgb()
                 when (key.label) {
+                    " " -> c.icon(SPACE_ICON, key, dark)
                     "↵" -> c.icon(ENTER_ICON, key, dark)
                     DEL -> c.icon(DEL_ICON, key, dark)
                     CAPS -> c.icon(if (shift == Shift.ALL) ALL_CAPS_ICON else CAPS_ICON, key, dark)
@@ -443,6 +515,7 @@ private val THICK_ICON = listOf("..........", ".......###", "......####", ".....
 private val THIN_ICON = listOf("..........", "........##", ".......#..", "......#...", ".....#....", "...##.....", ".##.......", "#.........")
 private val ENTER_ICON = listOf(".........##", ".........##", "...#.....##", "..##.....##", ".##########", "###########", ".##........", "..##.......", "...#.......")
 
+private val SPACE_ICON = listOf("#............#", "#............#", "#............#", "##############")
 private val DEL_ICON = listOf("...#########", "..#........#", ".#..#...#..#", "#....#.#...#", "#.....#....#", "#....#.#...#", ".#..#...#..#", "..#........#", "...#########")
 private val CAPS_ICON = listOf(".....#.....", "....#.#....", "...#...#...", "..#.....#..", ".#.......#.", "####...####", "...#...#...", "...#...#...", "...#####...")
 private val ALL_CAPS_ICON = listOf(".....#.....", "....###....", "...#####...", "..#######..", ".#########.", "###########", "...#####...", "...#####...", "...........", "...#####...")
