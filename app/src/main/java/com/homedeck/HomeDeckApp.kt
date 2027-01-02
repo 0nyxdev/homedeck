@@ -18,6 +18,10 @@ import com.homedeck.alarm.PhoneWatch
 import com.homedeck.home.HomeAssistantClient
 import com.homedeck.home.HomeAssistantException
 import com.homedeck.device.cameraCovered
+import com.homedeck.admin.DisplayOffService
+import com.homedeck.admin.turnDisplayOff
+import com.homedeck.admin.turnDisplayOn
+import com.homedeck.device.nextDark
 import com.homedeck.device.roomLux
 import com.homedeck.diagnostics.MonitoringAudit
 import com.homedeck.glucose.GlucosePollService
@@ -27,10 +31,12 @@ import com.homedeck.glucose.LibreLinkUpClient
 import com.homedeck.glucose.LibreLinkUpCredentials
 import com.homedeck.settings.Settings
 import com.homedeck.settings.inQuietHours
+import com.homedeck.settings.screenOffHours
 import com.homedeck.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -98,6 +104,9 @@ open class HomeDeckApp : Application() {
             .launchIn(scope)
         phone.start(scope)
         watchMuteButton()
+        scope.launch { // updated in the night, with the display off
+            if (!getSystemService(PowerManager::class.java).isInteractive && settingsRepo.settings.first().screenOffHours(LocalDateTime.now())) sleepForOffHours()
+        }
         watchMutedMedia()
         watchWeather()
         bridgeGlucoseToAlarms()
@@ -267,6 +276,44 @@ open class HomeDeckApp : Application() {
         settingsRepo.setMutedUntil(if (!on) 0L else if (hours == 0) Long.MAX_VALUE else System.currentTimeMillis() + hours * 3_600_000L)
     }
 
+    /** HomeDeck turned the display off itself: not a press of the top button. */
+    @Volatile private var sleeping = false
+    private var sleep: Job? = null
+
+    /**
+     * Turns the display off until the off hours end or the room is lit. The top button or an alarm wakes it as well.
+     * Watched from here, as the pages stand still while the display is off. Without device owner the black cover has to do.
+     */
+    fun sleepForOffHours() {
+        val power = getSystemService(PowerManager::class.java)
+        if (sleep?.isActive == true) return
+        sleep = scope.launch {
+            val awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "homedeck:off-hours").apply { acquire(24 * 3_600_000L) }
+            try {
+                sleeping = true
+                // Already off after an update in the night: then there is only the waking to do.
+                if (power.isInteractive && !turnDisplayOff(this@HomeDeckApp)) {
+                    sleeping = false
+                    return@launch delay(10 * 60_000L) // the cover stays; no use asking every two seconds
+                }
+                DisplayOffService.start(this@HomeDeckApp)
+                var dark = true
+                do {
+                    delay(1_000)
+                    val s = settingsRepo.settings.first()
+                    roomLux.value?.let { dark = nextDark(dark, it, s.darkLux) }
+                    if (!s.screenOffHours(LocalDateTime.now()) || (s.litRoomOverridesNight && !dark)) turnDisplayOn(this@HomeDeckApp)
+                } while (!power.isInteractive)
+                sleeping = false
+                delay(3_000) // long enough for the pages to hear of it before they may ask again
+            } finally {
+                sleeping = false
+                DisplayOffService.stop(this@HomeDeckApp)
+                awake.release()
+            }
+        }
+    }
+
     /** The Show has woken up. */
     val screenOn = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -289,7 +336,7 @@ open class HomeDeckApp : Application() {
     private fun watchMuteButton() {
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (!MainActivity.showingRecently()) return
+                if (sleeping || !MainActivity.showingRecently()) return
                 val covered = screenBrightness == 0f
                 val pending = goAsync() // keeps the Show awake until this is done
                 scope.launch {
@@ -298,9 +345,7 @@ open class HomeDeckApp : Application() {
                         Log.i("TopButton", press.name)
                         if (press == TopButton.TOGGLE_MUTE) toggleMute()
                         if (press == TopButton.SLEEP) return@launch
-                        @Suppress("DEPRECATION") // still the only way for an app to turn the screen back on from the background
-                        val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE
-                        getSystemService(PowerManager::class.java).newWakeLock(flags, "homedeck:mute-button").acquire(1_000L)
+                        turnDisplayOn(this@HomeDeckApp)
                     } finally {
                         pending.finish()
                     }

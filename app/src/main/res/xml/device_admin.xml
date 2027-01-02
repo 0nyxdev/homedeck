@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No policies: device owner is used only to hide and show the remote-support app. -->
+<!-- Device owner is used to hide and show the remote-support app, and (force-lock) to turn the display off in off hours. -->
 <device-admin>
-    <uses-policies />
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
 </device-admin>

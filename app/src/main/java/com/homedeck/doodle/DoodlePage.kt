@@ -340,6 +340,7 @@ private fun Composer(state: DoodleState, name: String, colour: DoodleColour, fon
                 draw(at)
                 while (true) {
                     val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.isConsumed) break // it has become a pinch
                     change.historical.forEach { draw(it.position.onPaper()) }
                     draw(change.position.onPaper())
                     change.consume()

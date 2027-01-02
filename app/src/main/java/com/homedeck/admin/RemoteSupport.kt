@@ -9,7 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 
-/** Device owner receiver. Made owner once over adb (see docs); it only hides and shows Tailscale. */
+/** Device owner receiver. Made owner once over adb (see docs); it hides and shows Tailscale, and turns the display off. */
 class HomeDeckAdmin : DeviceAdminReceiver()
 
 /**

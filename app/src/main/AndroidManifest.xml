@@ -71,6 +71,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Keeps the light sensor going while the display is off in off hours. -->
+        <service
+            android:name=".admin.DisplayOffService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse" />
+
         <!-- Device owner (set once over adb) so the Remote support switch can stop and start Tailscale. -->
         <receiver
             android:name=".admin.HomeDeckAdmin"

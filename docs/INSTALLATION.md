@@ -78,6 +78,9 @@ set once with no accounts on the device:
 adb shell dpm set-device-owner com.homedeck/.admin.HomeDeckAdmin
 ```
 
+Device owner also lets off hours turn the display off for real; without it the screen only goes black. After updating from a
+version without off hours, restart the Show once, or run `adb shell dpm set-active-admin com.homedeck/.admin.HomeDeckAdmin`.
+
 Android refuses `pm clear` on the device owner. For a full reset, release ownership first (this also turns
 Tailscale back on), then clear, then set the owner again:
 

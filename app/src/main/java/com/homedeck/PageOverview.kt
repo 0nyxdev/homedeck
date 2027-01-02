@@ -1,0 +1,112 @@
+package com.homedeck
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
+import com.homedeck.settings.Page
+import com.homedeck.settings.label
+import com.homedeck.ui.LocalPalette
+import kotlinx.coroutines.delay
+import kotlin.math.max
+
+private const val CLOSES_AFTER_MS = 30_000L
+
+/** Two fingers closing. From the second finger on, what is underneath sees none of it, so a pinch never draws, taps or swipes. */
+internal fun Modifier.onPinchIn(onPinch: () -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        var widest = 0f
+        var done = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val down = event.changes.filter { it.pressed }
+            if (down.size >= 2) {
+                val apart = (down[0].position - down[1].position).getDistance()
+                widest = max(widest, apart)
+                if (!done && apart < widest * .75f && widest - apart > 48.dp.toPx()) {
+                    done = true
+                    onPinch()
+                }
+            }
+            if (widest > 0f) event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
+    }
+}
+
+/** Columns for [count] pages, for tiles as big as they can be on a screen twice as wide as it is high. */
+internal fun overviewColumns(count: Int) = generateSequence(1) { it + 1 }.first { it * it >= count }
+
+/** Every page at once, small; a tap goes to one. Leaves by itself, so it can't hide the clock all day. */
+@Composable
+internal fun PageOverview(pages: List<Page>, current: Page, shots: Map<Page, GraphicsLayer>, onPick: (Page) -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    LaunchedEffect(Unit) {
+        delay(CLOSES_AFTER_MS)
+        onClose()
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(p.background)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = onClose)
+            .padding(16.dp).testTag("page-overview"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val rows = pages.chunked(overviewColumns(pages.size))
+        val gap = 12.dp
+        val name = 24.dp
+        val width = min((maxWidth - gap * (rows[0].size - 1)) / rows[0].size, ((maxHeight - gap * (rows.size - 1)) / rows.size - name) * 2)
+        Column(verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+            for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (page in row) {
+                    val here = page == current
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(
+                        Modifier.clip(shape).clickable(onClickLabel = "Open") { onPick(page) }.testTag("overview-${page.tag}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(width, width / 2).clip(shape).drawBehind {
+                                val shot = shots[page] ?: return@drawBehind
+                                if (shot.size.width > 0) scale(size.width / shot.size.width, Offset.Zero) { drawLayer(shot) }
+                            }.border(if (here) 2.dp else 1.dp, if (here) p.text else p.muted.copy(alpha = .4f), shape),
+                            contentAlignment = Alignment.Center,
+                        ) { if (page !in shots) Text("Opens when you tap", color = p.muted, fontSize = 13.sp) }
+                        Text(
+                            page.label, Modifier.height(name).padding(top = 3.dp), color = if (here) p.text else p.muted,
+                            fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1, fontWeight = if (here) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

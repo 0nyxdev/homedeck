@@ -378,7 +378,7 @@ internal fun SettingsScreen(
                                 }
                                 ToggleRow("Turn screen off", d.blankDuringQuietHours) { d = d.copy(blankDuringQuietHours = it) }
                             }
-                            Group("Off hours", footer = "The screen is completely off. A tap wakes it for a minute, and a lit room keeps it on.") {
+                            Group("Off hours", footer = "The screen is completely off. The top button wakes it for a minute, and a lit room keeps it on.") {
                                 val hourText = { h: Int -> "%02d:00".format(h) }
                                 ToggleRow("Screen off at set hours", d.offHours) { d = d.copy(offHours = it) }
                                 if (d.offHours) {

@@ -35,7 +35,7 @@ pub const PAGES: &[Page] = &[
         group("Schedule", "Days are the nights quiet hours start on, so Friday covers early Saturday.",
             &["nightDimStartHour", "nightDimEndHour", "quietDays", "quietWeekendSeparate", "quietWeekendStartHour", "quietWeekendEndHour"]),
         group("During quiet hours", "", &["blankDuringQuietHours"]),
-        group("Off hours", "The screen is completely off. A tap wakes it for a minute, and a lit room keeps it on.",
+        group("Off hours", "The screen is completely off. The top button wakes it for a minute, and a lit room keeps it on.",
             &["offHours", "offStartHour", "offEndHour"]),
     ] },
     Page { name: "Clock", glyph: "\u{E823}", about: "How the clock looks and what it shows", groups: &[

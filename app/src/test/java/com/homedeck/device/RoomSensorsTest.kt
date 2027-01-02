@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.toList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.toList
 import org.junit.Test
 
 class RoomSensorsTest {
@@ -35,6 +36,14 @@ class RoomSensorsTest {
         assertTrue(roomScale(2f, 30) < roomScale(10f, 30))
     }
 
+    /** As read on a real Show when the lamp went off: the last reading is the last there is. */
+    @Test
+    fun theLightSettlesOnTheLastReading() = kotlinx.coroutines.runBlocking {
+        val seen = kotlinx.coroutines.flow.flowOf(29f, 4f, 3f, 1f, 0f).settling(stepMs = 1).toList()
+        assertEquals(0f, seen.last(), 0f)
+        assertTrue("gently: $seen", seen.zipWithNext().all { (a, b) -> b <= a && a - b < 10f })
+    }
+
     @Test
     fun darknessHasHysteresis() {
         assertTrue(nextDark(false, 0.5f, 1))
@@ -43,6 +52,7 @@ class RoomSensorsTest {
         assertTrue(nextDark(true, 3f, 1))
         assertFalse(nextDark(true, 4f, 1))
         assertFalse("0 never counts as dark", nextDark(false, 0f, 0))
+        assertFalse("nor stays dark", nextDark(true, 0f, 0))
         // A higher dark level from Settings moves both edges.
         assertTrue(nextDark(false, 9f, 10))
         assertTrue(nextDark(true, 29f, 10))
