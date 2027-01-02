@@ -126,14 +126,14 @@ class DoodlePageTest {
                     fun x(v: Int) = (page.left + v * u).toInt()
                     fun y(v: Int) = (page.top + v * u).toInt()
                     device.drag(x(60), y(70), x(200), y(40), 20)
-                    for ((kx, ky) in listOf(2 to 1, 7 to 1, 6 to 2)) device.click(x(37 + kx * 21), y(104 + ky * 27)) // e, i, j
-                    device.drag(x(37 + 21), y(104 + 27), x(180), y(70), 30) // w, carried
-                    device.click(x(12), y(4 + 7 * 28 + 4 + 13)) // the stamps
-                    for ((kx, ky) in listOf(0 to 0, 2 to 0, 0 to 1, 3 to 1, 7 to 0)) device.click(x(37 + kx * 21), y(104 + ky * 27))
+                    for ((kx, ky) in listOf(2 to 1, 7 to 1, 6 to 2)) device.click(x(37 + kx * 21), y(105 + ky * 29)) // e, i, j
+                    device.drag(x(37 + 21), y(105 + 29), x(180), y(70), 30) // w, carried
+                    device.click(x(12), y(4 + 7 * 29 + 14)) // the stamps
+                    for ((kx, ky) in listOf(0 to 0, 2 to 0, 0 to 1, 3 to 1, 7 to 0)) device.click(x(37 + kx * 21), y(105 + ky * 29))
                     SystemClock.sleep(900)
                     val now = device.findObject(By.desc("Drawing paper and keyboard")).visibleBounds
                     assertTrue("Drawing moved the page", kotlin.math.abs(now.left - page.left) < 20) // a few pixels each minute are against burn-in
-                    device.click(x(210), y(211))
+                    device.click(x(210), y(221))
                     assertTrue("It did not come back", device.wait(Until.hasObject(By.desc("Doodle from Matt")), 5_000))
                     assertEquals(1, posted.get())
                     // Tapping one only chooses it: what is on the paper stays until RETRIEVE.

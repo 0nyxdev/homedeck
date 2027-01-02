@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- On the Doodles page the tools line up with the keys, and both fill the page.
 - Doodles looks and feels more like the old handheld: marks for what was sent, doodles that slide up as you send them, and hold backspace to delete more. Tap a doodle to choose it for RETRIEVE, so a stray tap no longer replaces your drawing.
 - Pinch with two fingers on any page to see all your pages at once, and tap one to go there.
 - Off hours: the screen can turn fully off at hours you choose, apart from quiet hours. Turn it on under Quiet hours. A lit room keeps the screen on, now also when it is set to turn off in quiet hours.
