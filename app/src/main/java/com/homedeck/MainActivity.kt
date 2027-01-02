@@ -137,8 +137,9 @@ import com.homedeck.ui.Palette
 import com.homedeck.ui.clock.ClockPanel
 import com.homedeck.ui.clock.burnInShift
 import com.homedeck.ui.clock.PageBackground
-import com.homedeck.ui.clock.birthdayLine
-import com.homedeck.ui.clock.localDateTime
+import com.homedeck.ui.clock.SeasonButton
+import com.homedeck.ui.clock.SeasonLayer
+import com.homedeck.ui.clock.rememberTimeShape
 import com.homedeck.ui.clock.rememberBackgroundPicture
 import com.homedeck.ui.clock.localDateTime
 import com.homedeck.ui.glucose.GlucosePanel
@@ -816,16 +817,22 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                     Page.PC -> PcPage(pcMedia, pcPairing, app.settingsRepo::setPcPairing,
                         macs = app.settingsRepo.pcMacs.collectAsState(emptyList()).value, onPage = { !settingsShown && currentPage() == Page.PC })
                     Page.CLOCK -> {
+                    val onClock = { !covered && !settingsShown && currentPage() == Page.CLOCK }
+                    var clockTaps by remember { mutableIntStateOf(0) }
+                    val shape = if (settings.clockSeasonOn) rememberTimeShape() else null
+                    if (shape != null) SeasonLayer(settings.clockSeason, shape, (agendaNow.value / 60_000).toInt(), settings.clockShowSeconds, onClock, {
+                        (pagerState.currentPage + pagerState.currentPageOffsetFraction - pages.indexOf(Page.CLOCK)).coerceIn(-1f, 1f)
+                    }, Modifier.matchParentSize())
                     ClockPanel(
+                        timeModifier = shape?.modifier ?: Modifier,
                         settings = settings,
                         glucose = glucose,
                         onGlucoseTap = { goTo(Page.GLUCOSE) },
                         onLongPress = { settingsOpen = true },
-                        onTap = { secretTap(null) },
+                        onTap = { secretTap(null); clockTaps++ },
                         monitoringIssue = AlarmController.status.collectAsState().value.display.monitoringIssue,
                         weather = app.weather.collectAsState().value,
                         agenda = listOfNotNull(
-                            birthdayLine(localDateTime(agendaNow.value).toLocalDate(), settings),
                             if (nightOn) nightLine(night.view, agendaNow.value, zone, clockTime) else null,
                             events?.let { agendaLine(it, night.view?.night, agendaNow.value, zone, clockTime) },
                             if (app.calendarWrong.collectAsState().value) "Check the calendar link in Settings" else null,
@@ -836,6 +843,17 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    var seasonButton by remember { mutableStateOf(false) }
+                    LaunchedEffect(clockTaps) {
+                        if (clockTaps == 0) return@LaunchedEffect
+                        seasonButton = true
+                        delay(6_000)
+                        seasonButton = false
+                    }
+                    if (seasonButton) SeasonButton(settings.clockSeason, settings.clockSeasonOn, Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                        clockTaps++
+                        scope.launch { app.settingsRepo.update { it.copy(clockSeasonOn = !it.clockSeasonOn) } }
+                    }
                     UpdateButton(app.updater.state.collectAsState().value, Modifier.align(Alignment.TopEnd).padding(8.dp)) { app.updater.prompt.value = true }
                     }
                     Page.GLUCOSE -> GlucosePanel(

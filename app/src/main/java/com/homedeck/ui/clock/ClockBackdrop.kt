@@ -51,7 +51,6 @@ internal fun PageBackground(settings: Settings, page: String, picture: ImageBitm
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize()) {
         ClockBackdrop(style, settings.animationsEnabled, visible, picture, if (page == "CLOCK") SCRIM else PAGE_SCRIM, Modifier.matchParentSize())
-        if (page == "CLOCK") SeasonalLayer(settings, visible, Modifier.matchParentSize())
         CompositionLocalProvider(LocalPalette provides if (style == ClockBackdrop.PICTURE) p.copy(muted = lerp(p.muted, p.text, 0.7f)) else p) { content() }
     }
 }

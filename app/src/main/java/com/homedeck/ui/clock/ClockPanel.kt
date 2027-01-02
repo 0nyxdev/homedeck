@@ -60,6 +60,8 @@ fun ClockPanel(
     /** What is coming up, in a line of its own. */
     agenda: String? = null,
     onAgendaTap: (() -> Unit)? = null,
+    /** On the time itself, without the date. */
+    timeModifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
     val nowMs by rememberNowMillis(if (settings.clockShowSeconds) 1_000L else 60_000L)
@@ -95,7 +97,7 @@ fun ClockPanel(
                 modifier = Modifier.offset(x = shiftX.dp, y = shiftY.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(verticalAlignment = Alignment.Top) {
+                Row(timeModifier, verticalAlignment = Alignment.Top) {
                     if (settings.clockStyle != ClockStyle.PLAIN) ClockFace(
                         settings.clockStyle, now.toLocalTime(), time, settings.clockShowSeconds,
                         (clockSize * if (mediaControls == null && settings.clockStyle in TALL) 1.6f else 1.17f).dp, room,

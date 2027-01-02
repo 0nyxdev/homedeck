@@ -116,9 +116,8 @@ private val specs: List<Spec> = listOf(
     choice<ClockFont>("clockFont", "Display", "Clock font", { it.name.lowercase().replaceFirstChar(Char::uppercase) },
         { it.clockFont }) { copy(clockFont = it) },
     choice<ClockBackdrop>("clockBackdrop", "Display", "Background", ::backdropLabel, { it.clockBackdrop }) { copy(clockBackdrop = it) },
-    choice<SeasonalTouches>("seasonalTouches", "Display", "Seasonal touches", { it.label }, { it.seasonalTouches }) { copy(seasonalTouches = it) },
-    // Not exported: other people's birthdays.
-    Spec("birthdays", "Display", "Birthdays (e.g. Alex 14 Mar, Sam 2 Nov)", "text", get = { it.birthdays }, set = { s, v -> s.copy(birthdays = v.trim()) }),
+    bool("clockSeasonOn", "Display", "Seasons on the clock", { it.clockSeasonOn }) { copy(clockSeasonOn = it) },
+    choice<ClockSeason>("clockSeason", "Display", "Season", { it.label }, { it.clockSeason }) { copy(clockSeason = it) },
     background("backgroundCLOCK"),
     background("backgroundPC"),
     background("backgroundHOME"),
@@ -259,7 +258,7 @@ internal fun remoteFields(
  */
 private val exportKeys = setOf(
     "units", "haBaseUrl", "clock24h", "clockShowSeconds",
-    "clockLeadingZero", "clockStyle", "seasonalTouches", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
+    "clockLeadingZero", "clockStyle", "clockSeasonOn", "clockSeason", "clockFont", "clockBold", "clockBackdrop", "clockColorRgb", "clockShowGlucose",
     "clockMediaControls", "showPageIndicators", "pageOrder", "animationsEnabled", "themeMode", "nightStyle", "defaultPanel",
     "autoReturnMinutes", "nightDimStartHour", "nightDimEndHour", "nightBrightness", "dayBrightnessPercent",
     "alarmBrightnessPercent", "inactivityDimMinutes", "screenTimeoutMinutes", "blankDuringQuietHours", "offHours", "offStartHour", "offEndHour",

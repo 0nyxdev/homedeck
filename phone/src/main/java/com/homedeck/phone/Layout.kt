@@ -24,7 +24,7 @@ internal val SETTINGS_PAGES = listOf(
     page("Clock", "How it looks and what it shows",
         "Time" to "clock24h clockShowSeconds clockLeadingZero",
         "Style" to "clockStyle clockFont clockBold clockColorRgb",
-        "Seasonal touches" to "seasonalTouches birthdays",
+        "Seasons" to "clockSeasonOn clockSeason",
         "Background" to "clockBackdrop backgroundCLOCK backgroundPC backgroundHOME backgroundGLUCOSE backgroundGAMES backgroundWHEEL backgroundQUICK",
         "Shown with the clock" to "clockShowGlucose clockMediaControls clockWeather haWeatherEntity calendars"),
     page("Pages", "Which pages there are, and their order",

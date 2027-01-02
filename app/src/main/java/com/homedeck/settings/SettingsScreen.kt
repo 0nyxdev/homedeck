@@ -242,7 +242,6 @@ internal fun SettingsScreen(
         homeGroups = d.homeGroups.trim(),
         kumaUrl = d.kumaUrl.trim(),
         calendars = d.calendars.trim(),
-        birthdays = d.birthdays.trim(),
         alarmPhoneBluetooth = d.alarmPhoneBluetooth.trim(),
     )
     // Compare against the untouched form, not [settings]: unit rounding (mmol/L) would otherwise read as a change.
@@ -439,9 +438,9 @@ internal fun SettingsScreen(
                                     ToggleRow("$name page", page in d.backgroundPages) { d = d.withBackground(page, it) }
                                 }
                             }
-                            Group("Seasonal touches", footer = "Behind the clock during the day: blossom, leaves, snow, and something for the days in between. Birthdays get confetti.") {
-                                ChoiceRow("Show", d.seasonalTouches, SeasonalTouches.entries, { it.label }) { d = d.copy(seasonalTouches = it) }
-                                if (d.seasonalTouches != SeasonalTouches.OFF) TextRow("Birthdays", d.birthdays, placeholder = "Alex 14 Mar, Sam 2 Nov") { d = d.copy(birthdays = it) }
+                            Group("Seasons on the clock", footer = "Snow, petals, rain or leaves that pile up, by day. Or tap the clock and use the button in the corner.") {
+                                ToggleRow("Seasons", d.clockSeasonOn) { d = d.copy(clockSeasonOn = it) }
+                                if (d.clockSeasonOn) ChoiceRow("Show", d.clockSeason, ClockSeason.entries, { it.label }) { d = d.copy(clockSeason = it) }
                             }
                             Group("Interface") {
                                 ToggleRow("Animations", d.animationsEnabled) { d = d.copy(animationsEnabled = it) }

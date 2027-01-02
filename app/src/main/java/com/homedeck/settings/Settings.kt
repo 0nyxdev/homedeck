@@ -35,11 +35,12 @@ enum class ClockFont { SANS, SERIF, MONO }
 enum class ClockStyle(val label: String) {
     PLAIN("Classic"), FLIP("Flip clock"), ANALOGUE("Analogue"), SEGMENTS("LED segments"), DOTS("Dot matrix"), PIXEL("Retro pixels"), NIXIE("Nixie tubes"), NEON("Neon sign"), BUBBLE("Bubble"),
     DUO("Bold and light"), OUTLINE("Outline"), HANDHELD("Handheld"), TERMINAL("Terminal"), RINGS("Rings"), WORDS("In words"), WORD_GRID("Word grid"), BINARY("Binary"),
+    DIGITAL_WATCH("Digital watch"), GREEN_SCREEN("Green screen"), ARCADE("Arcade"), BRICKS("Bricks"), SYNTHWAVE("Synthwave"), GLITCH("Glitch"), DRUMS("Rolling drums"), DICE("Dice"),
+    SUNSET("Sunset"), STICKER("Sticker"), FILLING("Filling up"), ORBIT("Orbit"), BARS("Progress bars"), ROMAN("Roman numerals"), HANDWRITTEN("Handwritten"),
+    GLASS("Glass"), PILLS("Pills"), HAIRLINE("Hairline"), NARROW("Tall and narrow"), DOT_RING("Dot ring"), ONE_HAND("One hand"),
 }
-/** What falls, floats or flies behind the clock. [AUTO] goes by the date. */
-enum class SeasonalTouches(val label: String) {
-    AUTO("By the date"), OFF("Off"), SNOW("Snow"), BLOSSOM("Blossom"), LEAVES("Autumn leaves"), HEARTS("Hearts"), EASTER("Easter"), HALLOWEEN("Halloween"), FIREWORKS("Fireworks"), CONFETTI("Confetti"),
-}
+/** What falls and piles up on the clock page. */
+enum class ClockSeason(val label: String) { AUTO("By the time of year"), WINTER("Winter snow"), SPRING("Spring petals"), SUMMER("Summer rain"), AUTUMN("Autumn leaves") }
 enum class ClockBackdrop { NONE, AURORA, STARS, PICTURE }
 
 /** The pages that can have the background, by the name of their Page, with what Settings calls them. */
@@ -141,9 +142,8 @@ data class Settings(
     val clockBackdrop: ClockBackdrop = ClockBackdrop.NONE,
     /** Keys of [BACKGROUND_PAGES]. */
     val backgroundPages: Set<String> = setOf("CLOCK"),
-    val seasonalTouches: SeasonalTouches = SeasonalTouches.AUTO,
-    /** "Alex 14 Mar, Sam 2 Nov", for confetti on the day. */
-    val birthdays: String = "",
+    val clockSeasonOn: Boolean = false,
+    val clockSeason: ClockSeason = ClockSeason.AUTO,
     /** 0xRRGGBB, or null for the theme colour. */
     val clockColorRgb: Int? = null,
     val clockShowGlucose: Boolean = true,
@@ -289,7 +289,6 @@ fun Settings.validationError(): String? = when {
     entityIds(homeEntities).size > MAX_ENTITIES -> "The Home page shows up to $MAX_ENTITIES entities"
     groupsError(homeGroups) != null -> groupsError(homeGroups)
     kumaUrl.isNotBlank() && kumaApi(kumaUrl) == null -> "The Uptime Kuma address must be a status page, such as http://host:3001/status/main"
-    parseBirthdays(birthdays) == null -> "Write birthdays as a name and a day, such as Alex 14 Mar, Sam 2 Nov"
     !calendarLinksSound(calendars) -> "A calendar link must start with https:// or webcal://"
     thresholdsError(urgentLowMgDl, lowMgDl, highMgDl) != null -> thresholdsError(urgentLowMgDl, lowMgDl, highMgDl)
     staleMinutes !in SettingsLimits.STALE_MINUTES -> "Stale minutes must be 1-240"
