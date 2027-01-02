@@ -188,14 +188,14 @@ private const val TIP_X = HUB_X + RADIUS * (1 - RIM) + 6
 
 /** Pick a game with friends: someone at random spins, and everyone votes on where it lands. */
 @Composable
-internal fun WheelPage(code: String?, onPage: () -> Boolean, silent: () -> Boolean, onTurning: (Boolean) -> Unit, night: String = NIGHT_TITLE, onNight: () -> Unit = {}) {
+internal fun WheelPage(code: String?, onPage: () -> Boolean, silent: () -> Boolean, onTurning: (Boolean) -> Unit, night: String = PLAN_NIGHT, onNight: () -> Unit = {}) {
     val saved = File(LocalContext.current.cacheDir, "wheel.json")
     val state = remember(code) { code?.let(PcPairing::parse)?.let { WheelState(PcClient(it), saved = saved) } }
     WheelPage(state, onPage, silent, onTurning, night, onNight)
 }
 
 @Composable
-internal fun WheelPage(state: WheelState?, onPage: () -> Boolean, silent: () -> Boolean = { true }, onTurning: (Boolean) -> Unit = {}, night: String = NIGHT_TITLE, onNight: () -> Unit = {}) {
+internal fun WheelPage(state: WheelState?, onPage: () -> Boolean, silent: () -> Boolean = { true }, onTurning: (Boolean) -> Unit = {}, night: String = PLAN_NIGHT, onNight: () -> Unit = {}) {
     val lifecycle = (LocalContext.current as LifecycleOwner).lifecycle
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(state, lifecycle) {
@@ -612,8 +612,7 @@ private fun Lobby(state: WheelState, view: WheelView, units: Units, rest: FocusR
                 Text(
                     when {
                         view.slices.isEmpty() -> "The wheel is empty. Add games in HomeDeck Companion on your PC."
-                        !view.group -> "Invite friends from HomeDeck Companion on your PC, or play on your own."
-                        here.size == 1 && waiting == 0 -> "Waiting for friends to open their wheel."
+                        view.group && here.size == 1 && waiting == 0 -> "Waiting for friends to open their wheel."
                         waiting > 0 -> "$waiting more online. They join by opening this page."
                         else -> "${view.slices.size} games on the wheel."
                     },

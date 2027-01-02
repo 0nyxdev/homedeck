@@ -85,6 +85,7 @@ import com.homedeck.media.PcClient
 import com.homedeck.media.PcPairing
 import com.homedeck.ui.clock.formatClockTime
 import com.homedeck.wheel.NIGHT_TITLE
+import com.homedeck.wheel.PLAN_NIGHT
 import com.homedeck.wheel.NightPage
 import com.homedeck.wheel.NightState
 import com.homedeck.wheel.agendaLine
@@ -764,7 +765,7 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onPage = { !covered && !settingsShown && !nightOpen && currentPage() == Page.WHEEL },
                         silent = { app.muteButton.value },
                         onTurning = { wheelTurning = it },
-                        night = night.view?.night?.let { "$NIGHT_TITLE ${nightWhen(it.at, agendaNow.value, zone, clockTime)}" } ?: NIGHT_TITLE,
+                        night = night.view?.night?.let { "$NIGHT_TITLE ${nightWhen(it.at, agendaNow.value, zone, clockTime)}" } ?: PLAN_NIGHT,
                         onNight = { nightOpen = true },
                     )
                     Page.NERDOCHAT -> NerdoChatPage(nerdoChat, settings.nerdoChatColour, nerdoChatSound)
