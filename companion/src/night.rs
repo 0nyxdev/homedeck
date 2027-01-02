@@ -6,6 +6,8 @@ use crate::wheel::{Seat, Wheel};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx, TzSpecificLocalTimeToSystemTimeEx};
 
 const MAX_GUESTS: usize = 16;
 const HOUR: u64 = 3_600_000;
@@ -72,27 +74,49 @@ fn now() -> u64 {
 /// What the Show draws.
 #[derive(Serialize)]
 pub struct View {
-    me: String,
+    pub me: String,
     /// Those asked, or everyone in the group while nothing is planned. This one first.
-    people: Vec<Guest>,
-    night: Option<Plan>,
+    pub people: Vec<Guest>,
+    pub night: Option<Plan>,
 }
 
 #[derive(Serialize)]
-struct Guest {
-    id: String,
-    name: String,
-    answer: Option<bool>,
+pub struct Guest {
+    pub id: String,
+    pub name: String,
+    pub answer: Option<bool>,
 }
 
 #[derive(Serialize)]
-struct Plan {
+pub struct Plan {
     /// Another one for each proposal.
-    id: String,
-    at: u64,
-    by: String,
+    pub id: String,
+    pub at: u64,
+    pub by: String,
     /// "asked" until everyone has answered, "on" once all said yes, and "off" when someone can't.
-    state: &'static str,
+    pub state: &'static str,
+}
+
+impl View {
+    pub fn mine(&self) -> Option<bool> {
+        self.people.iter().find(|g| g.id == self.me)?.answer
+    }
+
+    /// How far it has come, in words.
+    pub fn said(&self) -> String {
+        let Some(plan) = &self.night else { return "Nothing is planned.".into() };
+        let name = |id: &str| match self.people.iter().find(|g| g.id == id) {
+            _ if id == self.me => "You".to_string(),
+            Some(g) if !g.name.is_empty() => g.name.clone(),
+            _ => "Someone".into(),
+        };
+        let those = |answer| self.people.iter().filter(|g| g.answer == answer).map(|g| name(&g.id)).collect::<Vec<_>>();
+        match plan.state {
+            "on" => "It's on! Everyone's in.".into(),
+            "off" => format!("{} can't make it.", those(Some(false)).join(" and ")),
+            _ => format!("{} asked. Waiting for {}.", name(&plan.by), those(None).into_iter().map(|n| if n == "You" { "you".into() } else { n }).collect::<Vec<_>>().join(", ")),
+        }
+    }
 }
 
 impl Wheel {
@@ -169,18 +193,70 @@ fn encode(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// "2027-01-08T20:00:00Z". The days-to-date sum is Howard Hinnant's `civil_from_days`.
+/// 1601, where Windows starts counting, to 1970.
+const WINDOWS_EPOCH: u64 = 11_644_473_600_000;
+
+fn date(ms: u64) -> SYSTEMTIME {
+    let ticks = (ms + WINDOWS_EPOCH) * 10_000;
+    let mut date = SYSTEMTIME::default();
+    let _ = unsafe { FileTimeToSystemTime(&FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 }, &mut date) };
+    date
+}
+
+fn millis(date: &SYSTEMTIME) -> Option<u64> {
+    let mut ticks = FILETIME::default();
+    unsafe { SystemTimeToFileTime(date, &mut ticks) }.ok()?;
+    ((u64::from(ticks.dwHighDateTime) << 32 | u64::from(ticks.dwLowDateTime)) / 10_000).checked_sub(WINDOWS_EPOCH)
+}
+
+/// "2027-01-08T20:00:00Z"
 fn utc(ms: u64) -> String {
-    let secs = ms / 1000;
-    let days = secs / 86_400 + 719_468;
-    let era = days / 146_097;
-    let doe = days % 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + u64::from(month <= 2);
-    format!("{year:04}-{month:02}-{:02}T{:02}:{:02}:{:02}Z", doy - (153 * mp + 2) / 5 + 1, secs / 3600 % 24, secs / 60 % 60, secs % 60)
+    let d = date(ms);
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", d.wYear, d.wMonth, d.wDay, d.wHour, d.wMinute, d.wSecond)
+}
+
+/// What a clock on this PC shows then, summer time included.
+fn local(ms: u64) -> SYSTEMTIME {
+    let mut shown = SYSTEMTIME::default();
+    let _ = unsafe { SystemTimeToTzSpecificLocalTimeEx(None, &date(ms), &mut shown) };
+    shown
+}
+
+fn from_local(shown: &SYSTEMTIME) -> Option<u64> {
+    let mut there = SYSTEMTIME::default();
+    unsafe { TzSpecificLocalTimeToSystemTimeEx(None, shown, &mut there) }.ok()?;
+    millis(&there)
+}
+
+/// "2027-01-08 20:00" on this PC's clock.
+pub fn parse_local(text: &str) -> Option<u64> {
+    let parts: Vec<u16> = text.trim().split(['-', ' ', 'T', ':']).map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let [year, month, day, hour, minute] = parts[..] else { return None };
+    from_local(&SYSTEMTIME { wYear: year, wMonth: month, wDay: day, wHour: hour, wMinute: minute, ..Default::default() })
+}
+
+fn day_name(d: &SYSTEMTIME) -> String {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    format!("{} {} {}", DAYS[usize::from(d.wDayOfWeek) % 7], d.wDay, MONTHS[usize::from(d.wMonth.max(1) - 1) % 12])
+}
+
+/// "Friday 8 January, 20:00", on this PC's clock.
+pub fn spoken(ms: u64) -> String {
+    let d = local(ms);
+    format!("{}, {:02}:{:02}", day_name(&d), d.wHour, d.wMinute)
+}
+
+/// The days offered, from today, as on the Show.
+pub fn days() -> Vec<String> {
+    let today = millis(&local(now())).unwrap_or_default();
+    (0..14).map(|n| if n == 0 { "Today".into() } else { day_name(&date(today + n * 24 * HOUR)) }).collect()
+}
+
+/// `half_hours` after midnight, `day` days from today.
+pub fn on_day(day: u64, half_hours: u16) -> Option<u64> {
+    let d = date(millis(&local(now()))? + day * 24 * HOUR);
+    from_local(&SYSTEMTIME { wHour: half_hours / 2, wMinute: half_hours % 2 * 30, wSecond: 0, wMilliseconds: 0, ..d })
 }
 
 #[cfg(test)]
@@ -224,6 +300,37 @@ mod tests {
         assert_eq!(utc(1_709_210_096_000), "2024-02-29T12:34:56Z");
         assert_eq!(utc(1_799_438_400_000), "2027-01-08T20:00:00Z");
         assert_eq!(encode("With Zoë & Jo."), "With%20Zo%C3%AB%20%26%20Jo.");
+    }
+
+    #[test]
+    fn local_times_go_there_and_back() {
+        for text in ["2027-01-08 20:00", "2027-07-09T19:30"] {
+            let d = local(parse_local(text).unwrap());
+            assert_eq!(format!("{}-{:02}-{:02} {}:{:02}", d.wYear, d.wMonth, d.wDay, d.wHour, d.wMinute), text.replace('T', " "));
+        }
+        assert_eq!(spoken(parse_local("2027-01-08 20:00").unwrap()), "Friday 8 January, 20:00");
+        for bad in ["", "friday", "2027-02-31 20:00", "2027-01-08", "2027-01-08 25:00"] {
+            assert_eq!(parse_local(bad), None, "{bad}");
+        }
+        assert_eq!(days().len(), 14);
+        let d = local(on_day(3, 41).unwrap());
+        assert_eq!((d.wHour, d.wMinute, day_name(&d)), (20, 30, days()[3].clone()));
+    }
+
+    #[test]
+    fn says_how_far_it_has_come() {
+        let guest = |id: &str, name: &str, answer| Guest { id: id.into(), name: name.into(), answer };
+        let mut view = View {
+            me: "a".into(),
+            people: vec![guest("a", "Ann", Some(true)), guest("b", "Bo", None), guest("c", "", Some(true))],
+            night: Some(Plan { id: "1-a".into(), at: 1, by: "a".into(), state: "asked" }),
+        };
+        assert_eq!(view.said(), "You asked. Waiting for Bo.");
+        view.people[1].answer = Some(false);
+        view.night.as_mut().unwrap().state = "off";
+        assert_eq!(view.said(), "Bo can't make it.");
+        view.night = None;
+        assert_eq!(view.said(), "Nothing is planned.");
     }
 
     #[test]

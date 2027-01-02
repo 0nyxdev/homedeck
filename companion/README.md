@@ -105,7 +105,7 @@ With "Let AI apps change settings" on (App settings, off by default), AI apps on
 claude mcp add --scope user homedeck -- "%LOCALAPPDATA%\Programs\HomeDeck Companion\homedeck-companion.exe" --mcp
 ```
 
-Tools: `get_settings`, `change_settings`, `set_background_picture`, `get_buttons`, `set_buttons`, `get_wheel`, `change_wheel`, `get_nerdochat`, `send_nerdochat` (`src/mcp.rs`). The messages go to the running companion through a named pipe only the same Windows user can write to; nothing listens on the network. Logins, the patient ID and glucose readings are never given out. Changes on the Glucose and Alarms pages are refused until the app says the user confirmed them. Buttons that run commands can't be made this way.
+Tools: `get_settings`, `change_settings`, `set_background_picture`, `get_buttons`, `set_buttons`, `get_wheel`, `change_wheel`, `get_game_night`, `plan_game_night`, `get_nerdochat`, `send_nerdochat` (`src/mcp.rs`). The messages go to the running companion through a named pipe only the same Windows user can write to; nothing listens on the network. Logins, the patient ID and glucose readings are never given out. Changes on the Glucose and Alarms pages are refused until the app says the user confirmed them. Buttons that run commands can't be made this way.
 
 ## Releases
 
