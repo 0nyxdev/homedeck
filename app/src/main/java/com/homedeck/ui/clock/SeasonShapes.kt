@@ -94,7 +94,7 @@ internal object SeasonShapes {
         close()
     }
 
-    private fun leaf(kind: Kind, colours: Pair<Color, Color>) = picture(48) {
+    private fun leaf(kind: Kind, colours: Pair<Color, Color>) = picture(76) {
         val (heart, edge) = colours
         val path = outline(kind)
         val dark = lerp(edge, Color.Black, .45f)
@@ -126,10 +126,10 @@ internal object SeasonShapes {
     }
 
     private val leaves by lazy { KINDS.map { kind -> LEAF_COLOURS.map { leaf(kind, it) } } }
-    private val petals by lazy { PETAL_COLOURS.map { picture(26) { petal(petal(1.8f, .9f), 1.8f, .9f, it) } } }
+    private val petals by lazy { PETAL_COLOURS.map { picture(40) { petal(petal(1.8f, .9f), 1.8f, .9f, it) } } }
     private val blossoms by lazy {
         PETAL_COLOURS.map { colours ->
-            picture(36) {
+            picture(56) {
                 val one = petal(.94f, 0f)
                 for (i in 0..4) rotate(i * 72f, Offset.Zero) { petal(one, .94f, 0f, colours) }
                 for (i in 0..9) rotate(i * 36f + 18, Offset.Zero) {
@@ -140,10 +140,10 @@ internal object SeasonShapes {
             }
         }
     }
-    private val soft by lazy { picture(12) { drawCircle(Brush.radialGradient(0f to Color.White, .45f to Color.White.copy(alpha = .85f), 1f to Color.Transparent, center = Offset.Zero, radius = 1f), 1f, Offset.Zero) } }
+    private val soft by lazy { picture(20) { drawCircle(Brush.radialGradient(0f to Color.White, .45f to Color.White.copy(alpha = .85f), 1f to Color.Transparent, center = Offset.Zero, radius = 1f), 1f, Offset.Zero) } }
     private val crystals by lazy {
         listOf(listOf(.45f to .3f, .7f to .2f), listOf(.35f to .2f, .6f to .32f), listOf(.62f to .34f)).map { twigs ->
-            picture(24) {
+            picture(42) {
                 for (i in 0..5) rotate(i * 60f, Offset.Zero) {
                     drawLine(Color.White, Offset.Zero, Offset(0f, -.92f), .11f, StrokeCap.Round)
                     for ((at, long) in twigs) for (way in listOf(-1, 1)) drawLine(Color.White, Offset(0f, -at), Offset(way * long * .87f, -at - long * .5f), .09f, StrokeCap.Round)
@@ -152,7 +152,7 @@ internal object SeasonShapes {
         }
     }
     private val drop by lazy {
-        picture(6, 40) {
+        picture(8, 56) {
             val path = Path().apply { moveTo(0f, -1f); cubicTo(.1f, 0f, .9f, .5f, .9f, .8f); cubicTo(.9f, 1.05f, -.9f, 1.05f, -.9f, .8f); cubicTo(-.9f, .5f, -.1f, 0f, 0f, -1f); close() }
             drawPath(path, Brush.verticalGradient(listOf(Color(0x008FC3F5), Color(0xFF8FC3F5), Color(0xFFD6ECFF)), -1f, 1f))
         }
@@ -178,14 +178,14 @@ internal object SeasonShapes {
 
     fun DrawScope.snowflake(f: Flake) {
         if (!f.loose && f.luck > CRYSTAL) {
-            val wide = (11 + 35 * (f.luck - CRYSTAL)) * density
+            val wide = (20 + 70 * (f.luck - CRYSTAL)) * density
             put(crystals[f.look % crystals.size], f.x, f.y, wide, wide, f.turn, .9f)
         } else put(soft, f.x, f.y, f.size * 2.8f, f.size * 2.8f, alpha = if (f.loose) 1f else .5f + .5f * f.luck)
     }
 
     fun DrawScope.raindrop(f: Flake) {
-        val tall = (13 + 13 * f.luck) * density
-        put(drop, f.x, f.y - tall / 2, (2.4f + f.luck) * density, tall, alpha = .45f + .4f * f.luck)
+        val tall = (24 + 20 * f.luck) * density
+        put(drop, f.x, f.y - tall / 2, (4f + 2 * f.luck) * density, tall, alpha = .45f + .4f * f.luck)
     }
 
     private const val CRYSTAL = .8f

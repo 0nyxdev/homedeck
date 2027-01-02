@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -70,6 +71,8 @@ private const val FRAME_MS = 50L
 /** How deep it gets at the bottom of the screen, and where the readings and the bell are. */
 private const val DEEP = 46f
 private const val SHALLOW = 8f
+/** Landed leaves are never higher than this, with the ridge ahead of a swipe. Sent to the graphics chip at every landing, so no taller than needed. */
+private const val HEAP = 110f
 
 /** For tests: how many seconds have already gone by when it starts. */
 internal var seasonHeadStart = 0
@@ -121,7 +124,7 @@ internal fun SeasonLayer(chosen: ClockSeason, shape: TimeShape, minute: Int, sti
     var origin by remember { mutableStateOf(Offset.Zero) }
     val frame = remember { mutableIntStateOf(0) }
     // Leaves and petals that have landed are drawn once, here, however many there are.
-    val heap = remember(size, season) { if (size == IntSize.Zero || season == ClockSeason.WINTER || season == ClockSeason.SUMMER) null else ImageBitmap(size.width, size.height) }
+    val heap = remember(size, season) { if (size == IntSize.Zero || season == ClockSeason.WINTER || season == ClockSeason.SUMMER) null else ImageBitmap(size.width, (HEAP * density.density).toInt().coerceAtMost(size.height)) }
     val drift = remember(size, season) {
         if (size == IntSize.Zero) return@remember null
         val onto = heap?.let(::Canvas)
@@ -135,7 +138,7 @@ internal fun SeasonLayer(chosen: ClockSeason, shape: TimeShape, minute: Int, sti
                 d * (DEEP * (.72f + .28f * sin(part * 9f + 1f)) * (1 - right) + SHALLOW * right)
             }
         }, onSettled = { f ->
-            if (onto != null) scope.draw(Density(d), LayoutDirection.Ltr, onto, Size(w, size.height.toFloat())) { bit(season, f) }
+            if (onto != null) scope.draw(Density(d), LayoutDirection.Ltr, onto, Size(w, size.height.toFloat())) { translate(0f, heap.height - size.height.toFloat()) { bit(season, f) } }
         }, onSwept = { from, to -> onto?.nativeCanvas?.drawRect(from, 0f, to, size.height.toFloat(), android.graphics.Paint().apply { blendMode = android.graphics.BlendMode.CLEAR }) }).apply { repeat(seasonHeadStart * 20) { step(FRAME_MS / 1000f) } }
     }
     LaunchedEffect(drift, shape.size, minute, still) {
@@ -172,7 +175,7 @@ internal fun SeasonLayer(chosen: ClockSeason, shape: TimeShape, minute: Int, sti
         when (season) {
             ClockSeason.SUMMER -> rain(drift, path)
             ClockSeason.SPRING, ClockSeason.AUTUMN -> {
-                heap?.let { drawImage(it) }
+                heap?.let { drawImage(it, Offset(0f, size.height - it.height.toFloat())) }
                 drift.resting.forEach { bit(season, it) }
                 drift.air.forEach { bit(season, it) }
             }

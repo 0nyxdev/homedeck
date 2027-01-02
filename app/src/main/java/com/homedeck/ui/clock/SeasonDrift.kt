@@ -44,13 +44,13 @@ internal class SeasonDrift(
     /** How far the page is swiped away: above 0 to the left, below 0 to the right. */
     private var swipe = 0f
 
-    private val many = when (season) { ClockSeason.SPRING -> 18; ClockSeason.SUMMER -> 55; ClockSeason.AUTUMN -> 13; else -> 80 }
+    private val many = when (season) { ClockSeason.SPRING -> 15; ClockSeason.SUMMER -> 42; ClockSeason.AUTUMN -> 11; else -> 60 }
 
     init { repeat(many) { air += fresh(chance.nextFloat() * height * .9f) } }
 
     private fun fresh(y: Float) = Flake(
         chance.nextFloat() * width, y,
-        dp * when (season) { ClockSeason.SPRING -> 12 + 6 * chance.nextFloat(); ClockSeason.AUTUMN -> 24 + 12 * chance.nextFloat(); ClockSeason.SUMMER -> 1f; else -> 1f + 2.2f * chance.nextFloat() },
+        dp * when (season) { ClockSeason.SPRING -> 22 + 11 * chance.nextFloat(); ClockSeason.AUTUMN -> 42 + 20 * chance.nextFloat(); ClockSeason.SUMMER -> 1f; else -> 1.8f + 3.2f * chance.nextFloat() },
         chance.nextInt(5), chance.nextFloat(), chance.nextFloat() * 360,
     )
 
@@ -118,12 +118,13 @@ internal class SeasonDrift(
                 ground.fill(level)
             }
             ClockSeason.SPRING, ClockSeason.AUTUMN -> {
-                f.y = height - ground[c] - f.size * .15f
+                // A big one sinks in, so the pile stays low.
+                f.y = height - ground[c] + maxOf(-f.size * .15f, f.size / 2 - PROUD * dp)
                 f.roll %= 45
                 onSettled(f)
-                pile(ground, c, if (f.loose) 0f else if (season == ClockSeason.SPRING) 6f else 17f) { deepest(it * CELL) }
+                pile(ground, c, if (f.loose) 0f else if (season == ClockSeason.SPRING) 9f else 24f) { deepest(it * CELL) }
             }
-            else -> pile(ground, c, if (f.loose) 1.5f else 1.1f) { deepest(it * CELL) }
+            else -> pile(ground, c, if (f.loose) 1.5f else 1.5f) { deepest(it * CELL) }
         }
         return true
     }
@@ -191,9 +192,9 @@ internal class SeasonDrift(
     }
 
     private fun sizeInAir() = dp * when (season) {
-        ClockSeason.SPRING -> 12 + 6 * chance.nextFloat()
-        ClockSeason.AUTUMN -> 24 + 12 * chance.nextFloat()
-        else -> 1.5f + 3 * chance.nextFloat()
+        ClockSeason.SPRING -> 22 + 11 * chance.nextFloat()
+        ClockSeason.AUTUMN -> 42 + 20 * chance.nextFloat()
+        else -> 2.5f + 4 * chance.nextFloat()
     }
 
     /**
@@ -228,7 +229,9 @@ internal class SeasonDrift(
         const val NONE = Float.MAX_VALUE
         /** How thick snow gets on the time, in dp, and how many leaves it holds. */
         const val CAP = 9f
-        const val RESTING = 16
+        const val RESTING = 12
+        /** How far a leaf on the ground sticks out above it, in dp. */
+        const val PROUD = 20f
         private const val FLYING = 170
         private const val RIDGE = 14
         private const val STEEP = .55f
