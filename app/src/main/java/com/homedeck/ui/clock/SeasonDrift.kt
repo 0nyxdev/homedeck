@@ -7,7 +7,10 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Something in the air, or a leaf or petal at rest. Places are in pixels, turns in degrees. */
-internal class Flake(var x: Float, var y: Float, val size: Float, val look: Int, val luck: Float, var turn: Float, val loose: Boolean = false, var vx: Float = 0f, var vy: Float = 150f)
+internal class Flake(var x: Float, var y: Float, val size: Float, val look: Int, val luck: Float, var turn: Float, val loose: Boolean = false, var vx: Float = 0f, var vy: Float = 150f) {
+    /** How far it has turned over, in degrees. */
+    var roll = turn * 3
+}
 
 /**
  * What falls in a [season] and where it comes to rest: on the ground, and on top of the time. Pure sums, so it can be
@@ -47,7 +50,7 @@ internal class SeasonDrift(
 
     private fun fresh(y: Float) = Flake(
         chance.nextFloat() * width, y,
-        dp * when (season) { ClockSeason.SPRING -> 7 + 4 * chance.nextFloat(); ClockSeason.AUTUMN -> 12 + 7 * chance.nextFloat(); ClockSeason.SUMMER -> 1f; else -> 1f + 2.2f * chance.nextFloat() },
+        dp * when (season) { ClockSeason.SPRING -> 12 + 6 * chance.nextFloat(); ClockSeason.AUTUMN -> 24 + 12 * chance.nextFloat(); ClockSeason.SUMMER -> 1f; else -> 1f + 2.2f * chance.nextFloat() },
         chance.nextInt(5), chance.nextFloat(), chance.nextFloat() * 360,
     )
 
@@ -69,6 +72,7 @@ internal class SeasonDrift(
                     f.x += f.vx * dp * dt
                     f.y += f.vy * dp * dt
                     f.turn += f.vx * dt
+                    f.roll += 400 * dt
                     if (f.x !in 0f..width) { air.removeAt(i); continue }
                 }
                 season == ClockSeason.SUMMER -> f.y += height * (1.3f + .5f * f.luck) * dt
@@ -76,8 +80,9 @@ internal class SeasonDrift(
                     f.y += height / (9 - 3 * f.luck) * dt * (1 - .35f * abs(swing))
                     f.x += swing * 34 * dp * dt
                     f.turn += (40 + 50 * f.luck) * swing * dt * 2
+                    f.roll += (50 + 90 * f.luck) * dt
                 }
-                else -> { f.y += height / (11 - 5 * f.luck) * dt; f.x += swing * 9 * dp * dt }
+                else -> { f.y += height / (11 - 5 * f.luck) * dt; f.x += swing * 9 * dp * dt; f.turn += (12 + 20 * f.luck) * dt }
             }
             if (!f.loose) f.x -= swipe * 900 * dp * dt
             if (f.x < 0) f.x += width else if (f.x >= width) f.x -= width
@@ -97,6 +102,7 @@ internal class SeasonDrift(
             ClockSeason.SUMMER -> { splash(f.x, top); return true }
             ClockSeason.SPRING, ClockSeason.AUTUMN -> if (resting.size < RESTING && f.luck < .6f && resting.none { abs(it.x - f.x) < f.size * .7f }) {
                 f.y = ledge[c] - f.size * .2f
+                f.roll %= 45 // it lies down
                 resting += f
                 return true
             }
@@ -113,6 +119,7 @@ internal class SeasonDrift(
             }
             ClockSeason.SPRING, ClockSeason.AUTUMN -> {
                 f.y = height - ground[c] - f.size * .15f
+                f.roll %= 45
                 onSettled(f)
                 pile(ground, c, if (f.loose) 0f else if (season == ClockSeason.SPRING) 6f else 17f) { deepest(it * CELL) }
             }
@@ -184,8 +191,8 @@ internal class SeasonDrift(
     }
 
     private fun sizeInAir() = dp * when (season) {
-        ClockSeason.SPRING -> 7 + 4 * chance.nextFloat()
-        ClockSeason.AUTUMN -> 12 + 7 * chance.nextFloat()
+        ClockSeason.SPRING -> 12 + 6 * chance.nextFloat()
+        ClockSeason.AUTUMN -> 24 + 12 * chance.nextFloat()
         else -> 1.5f + 3 * chance.nextFloat()
     }
 

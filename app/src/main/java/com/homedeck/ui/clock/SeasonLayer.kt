@@ -30,16 +30,13 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -57,6 +54,9 @@ import androidx.compose.ui.unit.sp
 import com.homedeck.settings.ClockSeason
 import com.homedeck.ui.DayPalette
 import com.homedeck.ui.LocalPalette
+import com.homedeck.ui.clock.SeasonShapes.bit
+import com.homedeck.ui.clock.SeasonShapes.raindrop
+import com.homedeck.ui.clock.SeasonShapes.snowflake
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -182,7 +182,7 @@ internal fun SeasonLayer(chosen: ClockSeason, shape: TimeShape, minute: Int, sti
 }
 
 private fun DrawScope.snow(s: SeasonDrift, path: Path) {
-    for (f in s.air) drawCircle(Color.White.copy(alpha = if (f.loose) .95f else .45f + .5f * f.luck), f.size, Offset(f.x, f.y))
+    for (f in s.air) snowflake(f)
     // On the time: a soft rounded strip over each part that has some.
     var from = -1
     for (c in 0..s.cells) {
@@ -202,7 +202,12 @@ private fun DrawScope.snow(s: SeasonDrift, path: Path) {
     }
     path.reset()
     path.moveTo(0f, size.height)
-    for (c in 0 until s.cells) path.lineTo(c * SeasonDrift.CELL, size.height - s.ground[c])
+    for (c in 0 until s.cells) {
+        // Smoothed over its neighbours, or each flake leaves a corner.
+        var sum = 0f
+        for (d in -3..3) sum += s.ground[(c + d).coerceIn(0, s.cells - 1)]
+        path.lineTo(c * SeasonDrift.CELL, size.height - sum / 7)
+    }
     path.lineTo(size.width, size.height)
     path.close()
     // Darker lower down, where the page dots are.
@@ -214,7 +219,7 @@ private val SHADE = Color(0xFF9DB2D3)
 private val WATER = Color(0xFF3E7CB8)
 
 private fun DrawScope.rain(s: SeasonDrift, path: Path) {
-    for (f in s.air) if (!f.loose) drawLine(Color(0xFF8FC3F5).copy(alpha = .25f + .35f * f.luck), Offset(f.x, f.y), Offset(f.x, f.y - (10 + 10 * f.luck) * density), 1.3f * density, StrokeCap.Round)
+    for (f in s.air) if (!f.loose) raindrop(f)
     for ((x, y, age) in s.splashes) {
         val part = age / .35f
         drawArc(Color(0xFFBFE0FF).copy(alpha = .7f * (1 - part)), 200f, 140f, false, Offset(x - 8 * density * part, y - 4 * density * part), Size(16 * density * part, 8 * density * part), style = Stroke(1.2f * density))
@@ -234,45 +239,6 @@ private fun DrawScope.rain(s: SeasonDrift, path: Path) {
         path.close()
         drawPath(path, WATER.copy(alpha = alpha))
     }
-}
-
-private val LEAVES = listOf(Color(0xFFD9542B), Color(0xFFE88A2E), Color(0xFFC23B22), Color(0xFFE3B23C), Color(0xFF8C5A2B))
-private val PETALS = listOf(Color(0xFFFFC4DA), Color(0xFFFFADCB), Color(0xFFFFDCE8), Color(0xFFF79BBF), Color(0xFFFFF0F5))
-
-/** One leaf or petal. */
-private fun DrawScope.bit(season: ClockSeason, f: Flake) {
-    val colour = (if (season == ClockSeason.AUTUMN) LEAVES else PETALS)[f.look]
-    val r = f.size / 2
-    withTransform({ translate(f.x, f.y); rotate(f.turn, Offset.Zero) }) {
-        if (season == ClockSeason.AUTUMN) {
-            drawPath(LEAF.scaled(r), colour)
-            drawLine(lerp(colour, Color.Black, .4f), Offset(-r * 1.35f, 0f), Offset(r * .75f, 0f), r * .12f, StrokeCap.Round)
-            for (side in listOf(-1, 1)) for (at in listOf(-.35f, .1f)) drawLine(lerp(colour, Color.Black, .3f), Offset(r * at, 0f), Offset(r * (at + .3f), side * r * .36f), r * .07f)
-        } else {
-            drawPath(PETAL.scaled(r), colour)
-            drawCircle(lerp(colour, Color(0xFFE0558A), .5f), r * .16f, Offset(-r * .6f, 0f))
-        }
-    }
-}
-
-private class Outline(private val build: Path.(Float) -> Unit) {
-    private val made = HashMap<Int, Path>()
-    fun scaled(r: Float): Path = made.getOrPut((r * 2).toInt()) { Path().apply { build(r) } }
-}
-
-private val LEAF = Outline { r ->
-    moveTo(-r, 0f)
-    cubicTo(-r * .5f, -r * .85f, r * .45f, -r * .7f, r, 0f)
-    cubicTo(r * .45f, r * .7f, -r * .5f, r * .85f, -r, 0f)
-    close()
-}
-private val PETAL = Outline { r ->
-    moveTo(-r, 0f)
-    cubicTo(-r * .5f, -r * .9f, r * .7f, -r * .9f, r, -r * .25f)
-    lineTo(r * .72f, 0f)
-    lineTo(r, r * .25f)
-    cubicTo(r * .7f, r * .9f, -r * .5f, r * .9f, -r, 0f)
-    close()
 }
 
 /** Turns the season on and off. It shows for a while after the clock is tapped. */

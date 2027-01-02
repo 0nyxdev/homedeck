@@ -49,7 +49,7 @@ class ClockStylesTest {
                     SystemClock.sleep(4_000)
                     val screen = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
                     File(folder, "$season.png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    val lit = (0 until screen.width / 3).count { x -> screen.getPixel(x, screen.height - 12).let { p -> maxOf(p shr 16 and 255, p shr 8 and 255, p and 255) > 60 } }
+                    val lit = (0 until screen.width / 3).count { x -> (6..18).any { up -> screen.getPixel(x, screen.height - up).let { p -> maxOf(p shr 16 and 255, p shr 8 and 255, p and 255) > 60 } } }
                     assertTrue("$season doesn't pile up: $lit", lit > screen.width / 4)
                     // Swiped away slowly, and back: nothing is left lying.
                     seasonHeadStart = 0
