@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -93,7 +95,8 @@ internal fun PageOverview(pages: List<Page>, current: Page, shots: Map<Page, Gra
         val gap = 12.dp
         val name = 24.dp
         val inView = rows.size.coerceAtMost(ROWS_IN_VIEW)
-        val width = min((maxWidth - gap * (rows[0].size - 1)) / rows[0].size, ((maxHeight - gap * (inView - 1)) / inView - name) * 2)
+        val arrow = if (rows.size > ROWS_IN_VIEW) 20.dp else 0.dp
+        val width = min((maxWidth - gap * (rows[0].size - 1)) / rows[0].size, ((maxHeight - arrow - gap * (inView - 1)) / inView - name) * 2)
         val scroll = rememberScrollState()
         val scope = rememberCoroutineScope()
         val row = with(LocalDensity.current) { (width / 2 + name + gap).roundToPx() }
@@ -105,7 +108,7 @@ internal fun PageOverview(pages: List<Page>, current: Page, shots: Map<Page, Gra
                 onClose()
             }
         }
-        Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(bottom = arrow).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
             for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (page in row) {
                     val here = page == current
@@ -129,9 +132,11 @@ internal fun PageOverview(pages: List<Page>, current: Page, shots: Map<Page, Gra
                 }
             }
         }
-        if (scroll.canScrollForward) Icon(
+        // Rounding can leave a pixel to go at the end.
+        val more by remember { derivedStateOf { scroll.maxValue - scroll.value > 4 } }
+        if (more) Icon(
             Icons.Filled.KeyboardArrowDown, "More pages below",
-            Modifier.align(Alignment.BottomCenter).offset(y = 14.dp).size(28.dp).clip(CircleShape).background(p.text)
+            Modifier.align(Alignment.BottomCenter).offset(y = 10.dp).size(26.dp).clip(CircleShape).background(p.text)
                 .clickable { scope.launch { scroll.animateScrollBy(row.toFloat()) } }.testTag("overview-more"),
             tint = p.background,
         )
