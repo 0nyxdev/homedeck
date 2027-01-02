@@ -62,6 +62,23 @@ class PetTest {
     }
 
     @Test
+    fun `every noise is heard, doesn't crackle, and starts and ends softly`() {
+        for (noise in Noise.entries) {
+            val made = noise.make()
+            assertTrue("$noise", made.maxOf { kotlin.math.abs(it.toInt()) } in 3_000..12_000)
+            assertTrue("$noise", kotlin.math.abs(made.first().toInt()) < 200 && kotlin.math.abs(made.last().toInt()) < 200)
+            assertTrue("$noise", made.size < 6 * 44_100)
+        }
+    }
+
+    @Test
+    fun `cats don't bark and dogs don't meow`() {
+        fun all(breed: Breed) = (hello(breed) + stroked(breed) + rubbed(breed) + chasing(breed) + begging(breed)).toSet()
+        val (cats, dogs) = Breed.entries.partition { it.cat }
+        assertEquals(emptySet<Noise>(), cats.flatMap(::all).toSet() intersect dogs.flatMap(::all).toSet())
+    }
+
+    @Test
     fun `it never dies, however long it is left`() {
         val back = petFrom(rex.now(100_000 * hour).saved())!!
         assertTrue(back.mood(100_000 * hour, false).startsWith("Hungry"))
