@@ -28,6 +28,8 @@ private const val OVER = 3 * 60 * MINUTE
 /** When the reminder on the day comes. */
 private const val MORNING = 9
 internal const val NIGHT_TITLE = "Game night"
+/** The wheel's button while there is none. */
+internal const val PLAN_NIGHT = "Plan a game night"
 
 private val DAY_NAME = DateTimeFormatter.ofPattern("EEE", Locale.UK)
 private val DAY_AND_MONTH = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)

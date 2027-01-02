@@ -79,7 +79,7 @@ internal fun NightPage(state: NightState, events: List<CalendarEvent>?, now: Lon
                     ) { Icon(Icons.Filled.Close, "Close", Modifier.size(28.u), tint = Cream) }
                     Text(if (picking) "When's game night?" else NIGHT_TITLE, Modifier.weight(1f), color = Cream, fontSize = 40.t, fontFamily = Display, maxLines = 1)
                 }
-                if (picking || night == null) Picker(state, view, events, now, zone, time, units) { picking = false }
+                if (picking || night == null) Picker(state, events, now, zone, time, units) { picking = false }
                 else Planned(state, view, night, zone, time, units) { state.clearMessage(); picking = true }
             }
         }
@@ -87,7 +87,7 @@ internal fun NightPage(state: NightState, events: List<CalendarEvent>?, now: Lon
 }
 
 @Composable
-private fun Picker(state: NightState, view: NightView?, events: List<CalendarEvent>?, now: Long, zone: ZoneId, time: (LocalTime) -> String, units: Units, onAsked: () -> Unit) = with(units) {
+private fun Picker(state: NightState, events: List<CalendarEvent>?, now: Long, zone: ZoneId, time: (LocalTime) -> String, units: Units, onAsked: () -> Unit) = with(units) {
     val scope = rememberCoroutineScope()
     val today = at(now, zone).toLocalDate()
     var day by remember { mutableStateOf(today) }
@@ -120,7 +120,6 @@ private fun Picker(state: NightState, view: NightView?, events: List<CalendarEve
             state.message.isNotEmpty() -> state.message
             start <= now -> "That time has passed."
             clash != null -> "You have ${clash.title} at ${time(at(clash.start, zone).toLocalTime())}."
-            (view?.people?.size ?: 1) < 2 -> "Invite friends in HomeDeck Companion on your PC, under Game wheel."
             events != null -> "You're free then. It's on once everyone says yes."
             else -> "It's on once everyone says yes."
         },
