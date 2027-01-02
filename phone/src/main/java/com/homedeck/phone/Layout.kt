@@ -29,7 +29,7 @@ internal val SETTINGS_PAGES = listOf(
         "Shown with the clock" to "clockShowGlucose clockMediaControls clockWeather haWeatherEntity calendars"),
     page("Pages", "Which pages there are, and their order",
         "Navigation" to "defaultPanel autoReturnMinutes showPageIndicators",
-        "Pages shown" to "clockPage pcPage quickPage glucosePage gamesPage wheelPage",
+        "Pages shown" to "clockPage pcPage quickPage glucosePage gamesPage wheelPage petPage",
         "Order" to "pageOrder",
         "Now playing" to "musicPage musicOpens musicBars musicLyrics",
         "NerdoChat" to "nerdoChatPage nerdoChatOpens nerdoChatSounds nerdoChatColour",

@@ -93,6 +93,7 @@
 {"key": "autoUpdate", "section": "Connections", "label": "Update the Echo Show by itself (when no alarm is on and nobody is using it)", "value": "true", "type": "bool"},
 {"key": "gamesPage", "section": "Connections", "label": "Games page", "value": "false", "type": "bool"},
 {"key": "wheelPage", "section": "Connections", "label": "Game wheel page, for picking a game with friends", "value": "false", "type": "bool"},
+{"key": "petPage", "section": "Connections", "label": "Pet page, with a dog or cat to look after", "value": "false", "type": "bool"},
 {"key": "musicPage", "section": "Connections", "label": "Now playing page, for the music on the PC", "value": "true", "type": "bool"},
 {"key": "musicOpens", "section": "Connections", "label": "Open it when music starts", "value": "true", "type": "bool"},
 {"key": "musicBars", "section": "Connections", "label": "Bars that move with the music", "value": "true", "type": "bool"},

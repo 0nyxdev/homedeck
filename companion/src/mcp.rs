@@ -735,6 +735,8 @@ mod tests {
         fields.iter_mut().find(|f| f.key == PRIVATE).unwrap().value = "patient-zero".into();
         assert!(!json!(shown_fields(&fields, "")).to_string().contains("patient-zero"));
         assert!(shown_fields(&fields, "page dots").iter().any(|f| f["key"] == "showPageIndicators"));
+        assert!(shown_fields(&fields, "pet").iter().any(|f| f["key"] == "petPage" && f["value"] == "false"));
+        assert!(shown_fields(&fields, "puppy").iter().any(|f| f["key"] == "petPage"));
     }
 
     #[test]

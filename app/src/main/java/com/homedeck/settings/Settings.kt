@@ -97,6 +97,8 @@ data class Settings(
     val gamesPage: Boolean = false,
     /** Adds the game wheel, shared with friends through the PC companion. */
     val wheelPage: Boolean = false,
+    /** Adds a page with a pixel dog or cat to look after. */
+    val petPage: Boolean = false,
     /** Adds a page for what the PC plays. */
     val musicPage: Boolean = false,
     /** That page opens from the clock when music starts, and closes when it stops. */

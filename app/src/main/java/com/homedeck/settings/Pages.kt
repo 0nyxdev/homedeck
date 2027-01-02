@@ -6,6 +6,7 @@ internal enum class Page(val tag: String, val shownWith: (Settings) -> Boolean) 
     SCREEN("panel-screen", { false }),
     NERDOCHAT("panel-nerdochat", { it.nerdoChatPage }),
     WHEEL("panel-wheel", { it.wheelPage }),
+    PET("panel-pet", { it.petPage }),
     GAMES("panel-games", { it.gamesPage }),
     PC("panel-pc", { it.pcPage }),
     MUSIC("panel-music", { it.musicPage }),
@@ -22,6 +23,7 @@ internal val Page.label get() = when (this) {
     Page.SCREEN -> "PC screen"
     Page.MUSIC -> "Now playing"
     Page.NERDOCHAT -> "NerdoChat"
+    Page.PET -> "Pet"
     else -> BACKGROUND_PAGES.getValue(name)
 }
 

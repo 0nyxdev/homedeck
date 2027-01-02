@@ -106,6 +106,7 @@ import com.homedeck.device.nextDark
 import com.homedeck.device.roomScale
 import com.homedeck.nerdochat.NerdoChatEvent
 import com.homedeck.nerdochat.NerdoChatPage
+import com.homedeck.pet.PetPage
 import com.homedeck.nerdochat.NerdoChatSounds.Sound
 import com.homedeck.nerdochat.rememberNerdoChat
 import com.homedeck.nerdochat.rememberNerdoChatSounds
@@ -808,6 +809,11 @@ private fun HomePager(app: HomeDeckApp, settings: Settings, glucose: GlucoseStat
                         onTurning = { wheelTurning = it },
                         night = night.view?.night?.let { "$NIGHT_TITLE ${nightWhen(it.at, agendaNow.value, zone, clockTime)}" } ?: PLAN_NIGHT,
                         onNight = { nightOpen = true },
+                    )
+                    Page.PET -> PetPage(
+                        File(app.filesDir, "pet.json"),
+                        onPage = { !covered && !settingsShown && !nightOpen && currentPage() == Page.PET },
+                        silent = { app.muteButton.value || atNight() },
                     )
                     Page.NERDOCHAT -> NerdoChatPage(nerdoChat, settings.nerdoChatColour, nerdoChatSound)
                     Page.MUSIC -> NowPlayingPage(pcMedia, settings, onPage = { !covered && !settingsShown && currentPage() == Page.MUSIC })

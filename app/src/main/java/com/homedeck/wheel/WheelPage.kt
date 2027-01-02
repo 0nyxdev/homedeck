@@ -598,7 +598,7 @@ private fun Lobby(state: WheelState, view: WheelView, units: Units, rest: FocusR
     var naming by remember { mutableStateOf(false) }
     AnimatedContent(naming || view.myName.isEmpty(), Modifier.fillMaxSize(), { rising() }, label = "naming") { asking ->
         if (asking) {
-            NameField(view.myName, units) { name -> rest.requestFocus(); naming = false; scope.launch { state.rename(name) } }
+            NameField(view.myName, units, "Who's playing?", "Your name", "That's me") { name -> rest.requestFocus(); naming = false; scope.launch { state.rename(name) } }
         } else Column(Modifier.fillMaxSize(), Arrangement.Center) {
             Column(Modifier.padding(start = 28.u), Arrangement.spacedBy(14.u)) {
                 Text("What are we\nplaying?", color = Cream, fontSize = 52.t, lineHeight = 54.t, fontWeight = FontWeight.Bold, fontFamily = Display)
@@ -626,7 +626,7 @@ private fun Lobby(state: WheelState, view: WheelView, units: Units, rest: FocusR
 }
 
 @Composable
-private fun NameField(current: String, units: Units, onDone: (String) -> Unit) = with(units) {
+internal fun NameField(current: String, units: Units, title: String, hint: String, button: String, longest: Int = 20, onDone: (String) -> Unit) = with(units) {
     // Selected, so typing replaces it.
     var field by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
     val name = field.text
@@ -635,22 +635,22 @@ private fun NameField(current: String, units: Units, onDone: (String) -> Unit) =
     fun done() { if (name.isNotBlank()) onDone(name.trim()) }
     // High on the page, clear of the keyboard.
     Column(Modifier.fillMaxHeight().padding(start = 28.u, top = 28.u), Arrangement.spacedBy(14.u)) {
-        Text("Who's playing?", color = Cream, fontSize = 40.t, fontWeight = FontWeight.Bold, fontFamily = Display)
+        Text(title, color = Cream, fontSize = 40.t, fontWeight = FontWeight.Bold, fontFamily = Display)
         BasicTextField(
-            field, { field = if (it.text.length <= 20) it else it.copy(it.text.take(20)) },
+            field, { field = if (it.text.length <= longest) it else it.copy(it.text.take(longest)) },
             Modifier.fillMaxWidth().focusRequester(focus).clip(RoundedCornerShape(16.u)).background(Color.White.copy(alpha = .1f)).padding(18.u)
-                .semantics { contentDescription = "Your name" },
+                .semantics { contentDescription = hint },
             textStyle = TextStyle(Cream, 26.t, FontWeight.SemiBold, fontFamily = Inter),
             singleLine = true,
             cursorBrush = SolidColor(Cream),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions { done() },
             decorationBox = { inner ->
-                if (name.isEmpty()) Text("Your name", color = Quiet, fontSize = 26.t)
+                if (name.isEmpty()) Text(hint, color = Quiet, fontSize = 26.t)
                 inner()
             },
         )
-        BigButton("That's me", Cream, units, Modifier.fillMaxWidth(), height = 72) { done() }
+        BigButton(button, Cream, units, Modifier.fillMaxWidth(), height = 72) { done() }
     }
 }
 

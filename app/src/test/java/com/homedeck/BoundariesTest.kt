@@ -17,6 +17,7 @@ class BoundariesTest {
         "home" to "settings ui",
         "media" to "alarm diagnostics home link settings ui",
         "nerdochat" to "media settings wheel",
+        "pet" to "wheel",
         "remote" to "diagnostics link",
         "settings" to "admin agenda alarm diagnostics glucose home link update",
         "ui" to "glucose link settings",
