@@ -13,8 +13,10 @@ import com.homedeck.nerdochat.allLetters
 import com.homedeck.nerdochat.paperOf
 import com.homedeck.nerdochat.pixelPaint
 import com.homedeck.nerdochat.status
+import com.homedeck.settings.Page
 import com.homedeck.settings.Settings
 import com.homedeck.settings.ThemeMode
+import com.homedeck.settings.pagesShown
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -121,7 +123,7 @@ class NerdoChatPageTest {
                 }
                 mock.start(InetAddress.getByName("127.0.0.1"), 0)
                 runBlocking {
-                    app.settingsRepo.save(Settings(onboardingComplete = true, glucoseEnabled = false, themeMode = ThemeMode.DAY, nerdoChatPage = true,
+                    app.settingsRepo.save(Settings(onboardingComplete = true, glucoseEnabled = false, themeMode = ThemeMode.DAY, nerdoChatPage = true, nerdoChatOpens = true, wheelPage = true, gamesPage = true, musicPage = true,
                         nightDimStartHour = 0, nightDimEndHour = 0, quietDays = 0))
                     app.settingsRepo.setPcPairing("https://localhost:${mock.port}|$fingerprint|$token")
                 }
@@ -154,9 +156,32 @@ class NerdoChatPageTest {
                     device.pressBack()
                     SystemClock.sleep(2_000)
                     assertFalse("Still counted as there", inRoom.get())
+                    // It had been touched, so nothing waits. With the page kept closed, the next one rings.
+                    val bell = By.desc("New NerdoChat message")
+                    assertFalse("A bell for a message that was seen", device.hasObject(bell))
+                    runBlocking { app.settingsRepo.save(app.settingsRepo.settings.first().copy(nerdoChatOpens = false)) }
+                    messages += """{"id":"d${messages.size + 1}","from":"p2","name":"Ross","colour":8,"at":9,"png":"$smile"}"""
+                    assertTrue("No bell", device.wait(Until.hasObject(bell), 12_000))
+                    SystemClock.sleep(1_500)
+                    app.pcScreen.value = true
+                    SystemClock.sleep(1_000)
+                    for (page in pagesShown(runBlocking { app.settingsRepo.settings.first() }, pcScreen = true) + Page.CLOCK) {
+                        runBlocking { app.pageMoves.emit(PageMove(page, null)) }
+                        val without = page == Page.SCREEN || page == Page.NERDOCHAT
+                        assertTrue("The bell on $page", device.wait(if (without) Until.gone(bell) else Until.hasObject(bell), 3_000))
+                        SystemClock.sleep(900)
+                        assertEquals("The bell on $page, settled", !without, device.hasObject(bell))
+                    }
+                    device.findObject(bell).click()
+                    assertTrue("The bell did not open the page", device.wait(Until.hasObject(By.desc("Drawing paper and keyboard")), 5_000) && device.wait(Until.gone(bell), 3_000))
+                    SystemClock.sleep(1_500)
+                    device.pressBack()
+                    SystemClock.sleep(1_500)
+                    assertFalse("The bell stayed", device.hasObject(bell))
                 }
             }
         } finally {
+            app.pcScreen.value = false
             runBlocking {
                 app.settingsRepo.setPcPairing(originalPairing)
                 app.settingsRepo.save(original)

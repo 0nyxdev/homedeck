@@ -68,7 +68,8 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
     flag("music_bars", Settings::musicBars) { copy(musicBars = it) },
     flag("music_lyrics", Settings::musicLyrics) { copy(musicLyrics = it) },
     flag("nerdochat_page", Settings::nerdoChatPage) { copy(nerdoChatPage = it) },
-    flag("nerdochat_opens", Settings::nerdoChatOpens) { copy(nerdoChatOpens = it) },
+    // Not "nerdochat_opens": that was saved as on for everyone while on was the default, and the bell replaced it.
+    flag("nerdochat_opens_page", Settings::nerdoChatOpens) { copy(nerdoChatOpens = it) },
     flag("nerdochat_sounds", Settings::nerdoChatSounds) { copy(nerdoChatSounds = it) },
     choice("nerdochat_colour", Settings::nerdoChatColour) { copy(nerdoChatColour = it) },
     flag("clock_page", Settings::clockPage) { copy(clockPage = it) },
@@ -159,7 +160,7 @@ internal val storedSettings: List<StoredSetting> = with(SettingsLimits) { listOf
 
 /** NerdoChat was called Doodles until 2027.1.7: what was saved under the old names moves to the new ones, once. */
 internal val doodlesToNerdoChat = object : DataMigration<Preferences> {
-    private val flags = listOf("page", "opens", "sounds").map { booleanPreferencesKey("doodle_$it") to booleanPreferencesKey("nerdochat_$it") }
+    private val flags = listOf("page", "sounds").map { booleanPreferencesKey("doodle_$it") to booleanPreferencesKey("nerdochat_$it") }
     private val colour = stringPreferencesKey("doodle_colour") to stringPreferencesKey("nerdochat_colour")
     private val order = stringPreferencesKey("page_order")
 

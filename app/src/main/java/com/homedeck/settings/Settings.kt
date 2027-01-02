@@ -96,7 +96,7 @@ data class Settings(
     /** Adds a page to draw and write to the wheel's friends on. */
     val nerdoChatPage: Boolean = false,
     /** That page opens from the clock when a friend sends something. */
-    val nerdoChatOpens: Boolean = true,
+    val nerdoChatOpens: Boolean = false,
     /** Never in quiet hours, whatever this says. */
     val nerdoChatSounds: Boolean = true,
     val nerdoChatColour: NerdoChatColour = NerdoChatColour.BLUE,

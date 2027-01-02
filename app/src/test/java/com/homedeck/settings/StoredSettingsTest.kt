@@ -63,7 +63,8 @@ class StoredSettingsTest {
     fun whatWasSavedAsDoodlesIsNerdoChatNow() = runBlocking {
         val old = preferencesOf(
             booleanPreferencesKey("doodle_page") to true,
-            booleanPreferencesKey("doodle_opens") to false,
+            booleanPreferencesKey("doodle_opens") to true,
+            booleanPreferencesKey("nerdochat_opens") to true,
             booleanPreferencesKey("doodle_sounds") to false,
             stringPreferencesKey("doodle_colour") to "RED",
             stringPreferencesKey("page_order") to "PC,DOODLES,CLOCK",
@@ -100,7 +101,7 @@ class StoredSettingsTest {
             clock_media_controls clock_page clock_seconds clock_show_glucose dark_lux dark_screen_off dark_screen_off_minutes
             day_brightness default_panel full_lux games_page glucose_enabled glucose_page ha_base_url ha_weather_entity
             high_mgdl history_retention_days home_entities home_groups home_page hysteresis_mgdl inactivity_dim_minutes kuma_url
-            lit_room_overrides_night llu_patient_id low_mgdl music_bars music_lyrics music_opens music_page mute_hours mute_screen_control muted_brightness nerdochat_colour nerdochat_opens nerdochat_page nerdochat_sounds night_brightness
+            lit_room_overrides_night llu_patient_id low_mgdl music_bars music_lyrics music_opens music_page mute_hours mute_screen_control muted_brightness nerdochat_colour nerdochat_opens_page nerdochat_page nerdochat_sounds night_brightness
             night_end night_start night_style off_end off_hours off_start onboarding_complete page_order pc_page poll_interval_seconds quick_page quiet_days
             quiet_weekend quiet_weekend_end quiet_weekend_start remote_support screen_timeout_minutes show_page_indicators
             stale_minutes theme_mode units urgent_low_mgdl volume_keys_pc wheel_page
