@@ -97,6 +97,8 @@ private val Rose = Color(0xFFFF8FAB)
 /** How far, in the room's pixels, and how long a finger rubs for another stroke. */
 private const val RUB = 12f
 private const val RUB_MS = 1_300L
+/** How long it makes noises by itself after someone came or did something. */
+private const val CHATTY_MS = 60_000L
 private const val TICK_MS = 100L
 
 private fun Pixels.image(): ImageBitmap = Bitmap.createBitmap(at, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
@@ -230,6 +232,9 @@ private fun Home(pet: Pet, units: Units, onPage: () -> Boolean, silent: () -> Bo
     val sounds = remember { PetSounds() }
     DisposableEffect(Unit) { onDispose { sounds.release() } }
     fun sound(play: PetSounds.() -> Unit) { if (!silent()) scope.launch(Dispatchers.Default) { sounds.play() } }
+    fun say(choices: List<Noise>) { if (choices.isNotEmpty()) latest.breed.let { breed -> sound { say(choices, breed) } } }
+    // Just come home, or just dressed up.
+    LaunchedEffect(Unit) { if (System.currentTimeMillis() - pet.at in 0..1_000) say(hello(pet.breed)) }
 
     // Ten steps a second, and only while the page is looked at. Read while drawing; the words change once a second.
     val step = remember { mutableIntStateOf(0) }
@@ -238,10 +243,20 @@ private fun Home(pet: Pet, units: Units, onPage: () -> Boolean, silent: () -> Bo
     LaunchedEffect(lifecycle) {
         snapshotFlow(onPage).collectLatest { on ->
             if (on) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val came = System.currentTimeMillis()
                 while (true) {
                     val ms = System.currentTimeMillis()
                     if (step.intValue % 10 == 0) { seconds.longValue = ms; light = lightAt(LocalTime.now().hour) }
+                    val before = scene.doing
                     scene.tick(SystemClock.elapsedRealtime(), latest.asleep(ms, light == Light.NIGHT), latest.breed)
+                    if (scene.doing != before) say(when {
+                        scene.doing == Doing.EAT -> noises(Doing.EAT, latest.breed)
+                        scene.doing == Doing.HAPPY -> if (before == Doing.EAT) rubbed(latest.breed) else hello(latest.breed)
+                        // Left open on a desk, it soon keeps itself to itself.
+                        ms - maxOf(came, latest.at) > CHATTY_MS -> emptyList()
+                        scene.doing == Doing.SIT && latest.now(ms).food < .25f -> begging(latest.breed)
+                        else -> noises(scene.doing, latest.breed)
+                    })
                     step.intValue++
                     delay(TICK_MS)
                 }
@@ -261,19 +276,20 @@ private fun Home(pet: Pet, units: Units, onPage: () -> Boolean, silent: () -> Bo
         when {
             scene.foodOut -> {}
             latest.full(at) -> { note = "Full to the ears!"; onPet(latest.woken(at)) }
-            else -> { onPet(latest.fed(at)); scene.feed(latest.breed, SystemClock.elapsedRealtime()); sound { munch() } }
+            else -> { onPet(latest.fed(at)); scene.feed(latest.breed, SystemClock.elapsedRealtime()); say(hello(latest.breed)) }
         }
     }
-    fun stroke() {
+    fun stroke(rubbing: Boolean = false) {
         onPet(latest.petted(System.currentTimeMillis()))
         scene.pet(SystemClock.elapsedRealtime())
-        sound { if (latest.breed.cat) purr() else yip() }
+        say(if (rubbing) rubbed(latest.breed) else stroked(latest.breed))
     }
     fun play() {
         if (scene.ballX != null) return
         onPet(latest.petted(System.currentTimeMillis()))
         scene.play(SystemClock.elapsedRealtime())
-        sound { if (latest.breed.cat) meow() else yip() }
+        sound { boing() }
+        say(chasing(latest.breed))
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -292,7 +308,7 @@ private fun Home(pet: Pet, units: Units, onPage: () -> Boolean, silent: () -> Bo
                         drag(down.id) {
                             rubbed += it.positionChange().getDistance() / k
                             it.consume()
-                            if (rubbed > RUB && it.uptimeMillis - last > RUB_MS) { stroke(); last = it.uptimeMillis; rubbed = 0f }
+                            if (rubbed > RUB && it.uptimeMillis - last > RUB_MS) { stroke(rubbing = true); last = it.uptimeMillis; rubbed = 0f }
                         }
                     }
                 }
