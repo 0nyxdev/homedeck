@@ -3,6 +3,7 @@
 One line for each change someone using HomeDeck would notice, in their words. Add new ones at the top of the list: a
 release's update pop-ups show the lines added since the release before it.
 
+- Better-looking seasons on the clock: real maple, oak, beech and aspen leaves, cherry petals and blossoms, snow crystals and raindrops, which turn over as they fall.
 - Full brightness while someone is in front of the Echo Show, then back to auto when they leave. Turn it on in Settings, under Display. It uses the camera; pictures are never saved or sent.
 - The brightness bar in Quick actions shows the real brightness as it changes, and why.
 - Seasons on the clock: snow that piles up on the ground and on the time, petals in spring, rain in summer, leaves in autumn. Swipe to another page and it is swept away. Tap the clock and press the button in the corner.
