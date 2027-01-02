@@ -3,13 +3,12 @@ package com.homedeck
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
 import com.homedeck.settings.Page
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,16 +30,38 @@ class PageOverviewTest {
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    /** With every page there is turned on, each is on the screen, apart from the others and big enough to tap. */
+    private var picked: Page? = null
+
+    private fun show(pages: List<Page>, current: Page) =
+        rule.setContent { PageOverview(pages, current, emptyMap(), onPick = { picked = it }, onClose = {}) }
+
+    private fun more() = rule.onAllNodesWithTag("overview-more").fetchSemanticsNodes().size
+
     @Test
-    fun everyPageFits() {
-        var picked: Page? = null
-        rule.setContent { PageOverview(Page.entries, Page.CLOCK, emptyMap(), onPick = { picked = it }, onClose = {}) }
-        val at = Page.entries.map { rule.onNodeWithTag("overview-${it.tag}").getUnclippedBoundsInRoot() }
-        for (b in at) assertTrue("$b", b.left >= 0.dp && b.top >= 0.dp && b.right <= 960.dp && b.bottom <= 480.dp && b.width >= 150.dp && b.height >= 90.dp)
-        for (a in at) for (b in at) assertTrue("$a $b", a === b || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)
-        println("tiles " + at.map { it.width }.toSet() + " in " + at.map { it.top }.toSet().size + " rows")
-        rule.onNodeWithTag("overview-${Page.entries.last().tag}").performClick()
-        assertEquals(Page.entries.last(), picked)
+    fun nineFitWithoutAnArrow() {
+        show(Page.entries.take(9), Page.CLOCK)
+        for (page in Page.entries.take(9)) rule.onNodeWithTag("overview-${page.tag}").assertIsDisplayed()
+        assertEquals(0, more())
+    }
+
+    @Test
+    fun theArrowGoesToTheRowBelow() {
+        assertTrue(Page.entries.size > 9)
+        val last = Page.entries.last()
+        show(Page.entries, Page.CLOCK)
+        rule.onNodeWithTag("overview-${last.tag}").assertIsNotDisplayed()
+        rule.onNodeWithTag("overview-more").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("overview-${last.tag}").assertIsDisplayed()
+        assertEquals("no more below", 0, more())
+        rule.onNodeWithTag("overview-${last.tag}").performClick()
+        assertEquals(last, picked)
+    }
+
+    @Test
+    fun itOpensWhereYouAre() {
+        show(Page.entries, Page.entries.last())
+        rule.waitForIdle()
+        rule.onNodeWithTag("overview-${Page.entries.last().tag}").assertIsDisplayed()
     }
 }

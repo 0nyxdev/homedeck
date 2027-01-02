@@ -3,6 +3,7 @@ package com.homedeck
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -12,13 +13,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +39,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.homedeck.settings.Page
 import com.homedeck.settings.label
 import com.homedeck.ui.LocalPalette
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.max
 
@@ -63,28 +76,36 @@ internal fun Modifier.onPinchIn(onPinch: () -> Unit) = pointerInput(Unit) {
     }
 }
 
-/** Columns for [count] pages, for tiles as big as they can be on a screen twice as wide as it is high. */
-internal fun overviewColumns(count: Int) = generateSequence(1) { it + 1 }.first { it * it >= count }
+private const val COLUMNS = 3
+private const val ROWS_IN_VIEW = 3
 
-/** Every page at once, small; a tap goes to one. Leaves by itself, so it can't hide the clock all day. */
+/** Every page, small, three to a row; a tap goes to one. An arrow says there are more rows below. Leaves by itself, so it can't hide the clock all day. */
 @Composable
 internal fun PageOverview(pages: List<Page>, current: Page, shots: Map<Page, GraphicsLayer>, onPick: (Page) -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
-    LaunchedEffect(Unit) {
-        delay(CLOSES_AFTER_MS)
-        onClose()
-    }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(p.background)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = onClose)
             .padding(16.dp).testTag("page-overview"),
         contentAlignment = Alignment.Center,
     ) {
-        val rows = pages.chunked(overviewColumns(pages.size))
+        val rows = pages.chunked(COLUMNS)
         val gap = 12.dp
         val name = 24.dp
-        val width = min((maxWidth - gap * (rows[0].size - 1)) / rows[0].size, ((maxHeight - gap * (rows.size - 1)) / rows.size - name) * 2)
-        Column(verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+        val inView = rows.size.coerceAtMost(ROWS_IN_VIEW)
+        val width = min((maxWidth - gap * (rows[0].size - 1)) / rows[0].size, ((maxHeight - gap * (inView - 1)) / inView - name) * 2)
+        val scroll = rememberScrollState()
+        val scope = rememberCoroutineScope()
+        val row = with(LocalDensity.current) { (width / 2 + name + gap).roundToPx() }
+        // Opens with the page you are on in view.
+        LaunchedEffect(Unit) { scroll.scrollTo(row * (pages.indexOf(current) / COLUMNS - ROWS_IN_VIEW + 1).coerceAtLeast(0)) }
+        LaunchedEffect(scroll) {
+            snapshotFlow { scroll.value }.collectLatest { // not while someone is looking through them
+                delay(CLOSES_AFTER_MS)
+                onClose()
+            }
+        }
+        Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
             for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (page in row) {
                     val here = page == current
@@ -108,5 +129,11 @@ internal fun PageOverview(pages: List<Page>, current: Page, shots: Map<Page, Gra
                 }
             }
         }
+        if (scroll.canScrollForward) Icon(
+            Icons.Filled.KeyboardArrowDown, "More pages below",
+            Modifier.align(Alignment.BottomCenter).offset(y = 14.dp).size(28.dp).clip(CircleShape).background(p.text)
+                .clickable { scope.launch { scroll.animateScrollBy(row.toFloat()) } }.testTag("overview-more"),
+            tint = p.background,
+        )
     }
 }
